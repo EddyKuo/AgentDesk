@@ -51,3 +51,25 @@ TEST(PosixOsc7501, QueryIsAnsweredBeforeDa1) {
     ASSERT_NE(da1, std::string::npos) << hex;
     EXPECT_LT(osc, da1);
 }
+
+// A program that prints and exits at once: when wait_exit returns, the snapshot already holds its
+// last output. The final snapshot used to go out after the exit was reported, so a slow machine
+// could read the screen from before the last line.
+TEST(PosixSession, LastOutputIsInTheSnapshotWhenTheExitIsReported) {
+    for (int i = 0; i < 20; ++i) {
+        SessionConfig c;
+        c.spec.executable = "/bin/sh";
+        c.spec.args = {"-c", "printf 'LAST-LINE-%s' " + std::to_string(i)};
+        c.spec.cwd = std::filesystem::temp_directory_path();
+        c.spec.size = {80, 24};
+        c.engine.rows = 24;
+        c.engine.cols = 80;
+        auto s = Session::start(c);
+        ASSERT_TRUE(s->wait_exit(10s).has_value());
+        const auto snap = s->snapshot();
+        bool found = false;
+        for (int r = 0; r < snap->rows && !found; ++r)
+            found = snap->row_text(r).find("LAST-LINE-" + std::to_string(i)) != std::string::npos;
+        EXPECT_TRUE(found) << "run " << i;
+    }
+}

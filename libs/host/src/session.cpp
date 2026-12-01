@@ -375,6 +375,9 @@ void Session::on_root_exit() {
     drain_queue();
     engine_->on_process_exit();
     refresh_agent_from_engine();
+    // The final screen goes out before the exit does: whoever waits for the exit (wait_exit, a
+    // client watching the info) must find the program's last output in the snapshot.
+    publish(true);
     {
         std::lock_guard lock(state_mutex_);
         info_.process_state = ProcessState::kExited;
@@ -387,7 +390,6 @@ void Session::on_root_exit() {
     }
     interrupt_deadline_.reset();
     exit_cv_.notify_all();
-    publish(true);
     publish_info();
 }
 
