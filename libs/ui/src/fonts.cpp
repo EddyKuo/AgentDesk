@@ -17,6 +17,7 @@
 
 #include <imgui.h>
 
+#include "agentdesk/ui/i18n.hpp"
 #include "fonts_os.hpp"
 
 namespace agentdesk::ui {
@@ -154,6 +155,22 @@ float line_height_per_em(const ImFont* font) {
     return r > 0.0f ? r : 1.0f;
 }
 
+// Han characters have different shapes in Chinese and Japanese (and between the two Chinese
+// scripts), so the CJK fallback follows the interface language. English keeps Microsoft JhengHei
+// (macOS: PingFang TC), the font used before there were languages.
+std::string cjk_font_path() {
+    switch (i18n::language()) {
+    case i18n::Lang::kZhCn:
+        return find_font({}, {L"msyh.ttc", L"msjh.ttc", L"mingliu.ttc"});
+    case i18n::Lang::kJa:
+        return find_font({}, {L"YuGothM.ttc", L"meiryo.ttc", L"msgothic.ttc", L"msjh.ttc"});
+    case i18n::Lang::kEn:
+    case i18n::Lang::kZhTw:
+        break;
+    }
+    return find_font({}, {L"msjh.ttc", L"mingliu.ttc"});
+}
+
 ImFont* load_font_file(const std::wstring& file, float size_px, bool pixel_snap) {
     if (file.empty())
         return nullptr;
@@ -161,7 +178,7 @@ ImFont* load_font_file(const std::wstring& file, float size_px, bool pixel_snap)
     if (!std::filesystem::is_regular_file(file, ec))
         return nullptr;
     const std::string nerd = find_font({L"SymbolsNerdFont-Regular.ttf"}, {});
-    const std::string cjk = find_font({}, {L"msjh.ttc", L"mingliu.ttc"});
+    const std::string cjk = cjk_font_path();
     return add(utf8(std::filesystem::path(file)), size_px, pixel_snap, cjk, nerd);
 }
 
@@ -180,7 +197,7 @@ ImFont* load_terminal_font(const std::wstring& file, float size_px) {
                            ? find_font({L"JetBrainsMono-Medium.ttf"}, {L"CascadiaMono.ttf", L"consola.ttf"})
                            : utf8(std::filesystem::path(file));
     const std::string nerd = find_font({L"SymbolsNerdFont-Regular.ttf"}, {});
-    const std::string cjk = find_font({}, {L"msjh.ttc", L"mingliu.ttc"});
+    const std::string cjk = cjk_font_path();
     ImFont* f = add(path, size_px, true, cjk, nerd);
     return f != nullptr ? f : ImGui::GetIO().Fonts->Fonts.front();
 }
@@ -196,7 +213,7 @@ FontSet load_fonts(float mono_size_px, float ui_size_px) {
     set.mono_source = find_font({L"JetBrainsMono-Medium.ttf"}, {L"CascadiaMono.ttf", L"consola.ttf"});
     const std::string mono_bold = find_font({L"JetBrainsMono-Bold.ttf"}, {L"consolab.ttf"});
     const std::string nerd = find_font({L"SymbolsNerdFont-Regular.ttf"}, {});
-    set.cjk_source = find_font({}, {L"msjh.ttc", L"mingliu.ttc"});
+    set.cjk_source = cjk_font_path();
 
     // Interface font first: the first font added is ImGui's default.
     set.ui = add(set.ui_source, ui_size_px, false, set.cjk_source, nerd);

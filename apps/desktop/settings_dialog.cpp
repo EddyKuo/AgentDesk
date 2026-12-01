@@ -436,10 +436,42 @@ bool look_fun_layouts_row(App::State& s) {
     return hit;
 }
 
+// The interface language: the system's, or one of the built-in ones, each named in itself so it
+// can be found from any language.
+bool look_language(App::State& s) {
+    settings_section(s, tr("settings.language.section"));
+    settings_row(s, tr("settings.language.label"), tr("settings.language.note"), px(220), ImGui::GetFrameHeight());
+    const auto current = ui::i18n::from_code(s.settings.language);
+    const std::string shown = current ? std::string(ui::i18n::native_name(*current)) : tr("settings.language.auto");
+    bool changed = false;
+    ImGui::SetNextItemWidth(px(220));
+    if (ImGui::BeginCombo("##language", shown.c_str())) {
+        if (ImGui::Selectable(trl("settings.language.auto"), !current)) {
+            s.settings.language = "auto";
+            changed = true;
+        }
+        for (const auto lang : ui::i18n::kLangs) {
+            const std::string name(ui::i18n::native_name(lang));
+            if (ImGui::Selectable((name + "###lang-" + std::string(ui::i18n::code(lang))).c_str(),
+                                  current == lang)) {
+                s.settings.language = std::string(ui::i18n::code(lang));
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    settings_row_done(s);
+    if (changed)
+        apply_language(s);
+    return changed;
+}
+
 bool settings_look(App::State& s) {
+    bool changed = look_language(s);
+    settings_gap(px(18));
     settings_section(s, "Layout");
     look_layout_cards(s);
-    bool changed = look_style_options(s);  // the shown style's own rows, if any
+    changed |= look_style_options(s);  // the shown style's own rows, if any
     changed |= look_tips_row(s);
     changed |= look_fun_layouts_row(s);
     settings_gap(px(18));

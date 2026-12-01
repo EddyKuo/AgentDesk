@@ -33,6 +33,7 @@
 #include "agentdesk/platform/system.hpp"
 #include "agentdesk/platform/text.hpp"
 #include "agentdesk/ui/host_client.hpp"
+#include "agentdesk/ui/i18n.hpp"
 #include "agentdesk/ui/imgui_adapter.hpp"
 #include "agentdesk/ui/keyboard.hpp"
 #include "agentdesk/ui/telemetry.hpp"
@@ -59,6 +60,7 @@ struct DevOptions {
     std::vector<std::string> run;
     std::string input;
     std::filesystem::path screenshot;  // --screenshot <png>: the last frame, written at exit
+    std::string language;              // --lang <code>: this run's interface language
 };
 
 DevOptions parse_dev_options(int argc, char** argv) {
@@ -77,6 +79,8 @@ DevOptions parse_dev_options(int argc, char** argv) {
             o.input = argv[++i];
         else if (a == "--screenshot" && i + 1 < argc)
             o.screenshot = argv[++i];
+        else if (a == "--lang" && i + 1 < argc)
+            o.language = argv[++i];
 
         else if (a == "--run" && i + 1 < argc) {
             const std::string all = argv[++i];
@@ -552,20 +556,25 @@ static NSEvent* option_as_alt(NSEvent* event) {
 
 // ---------------------------------------------------------------- startup
 
+static NSString* ns_tr(const char* key) {
+    return [NSString stringWithUTF8String:ui::i18n::tr(key)];
+}
+
+// Built again when the interface language changes (desktop_os language_changed()).
 static void build_menu() {
     NSMenu* bar = [[NSMenu alloc] init];
     NSMenuItem* app_item = [[NSMenuItem alloc] init];
     [bar addItem:app_item];
     NSMenu* app_menu = [[NSMenu alloc] initWithTitle:@"AgentDesk"];
-    [app_menu addItemWithTitle:@"Hide AgentDesk" action:@selector(hide:) keyEquivalent:@"h"];
+    [app_menu addItemWithTitle:ns_tr("mac_menu.hide") action:@selector(hide:) keyEquivalent:@"h"];
     [app_menu addItem:[NSMenuItem separatorItem]];
-    [app_menu addItemWithTitle:@"Quit AgentDesk" action:@selector(terminate:) keyEquivalent:@"q"];
+    [app_menu addItemWithTitle:ns_tr("mac_menu.quit") action:@selector(terminate:) keyEquivalent:@"q"];
     app_item.submenu = app_menu;
     NSMenuItem* window_item = [[NSMenuItem alloc] init];
     [bar addItem:window_item];
-    NSMenu* window_menu = [[NSMenu alloc] initWithTitle:@"Window"];
-    [window_menu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
-    [window_menu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
+    NSMenu* window_menu = [[NSMenu alloc] initWithTitle:ns_tr("mac_menu.window")];
+    [window_menu addItemWithTitle:ns_tr("mac_menu.minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    [window_menu addItemWithTitle:ns_tr("mac_menu.zoom") action:@selector(performZoom:) keyEquivalent:@""];
     window_item.submenu = window_menu;
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = window_menu;
@@ -696,9 +705,15 @@ int main(int argc, char** argv) {
         if (!g_shell.dev.report.empty())
             cfg.shot_signal = std::filesystem::path(g_shell.dev.report).concat(".shot");
         cfg.automated = automated;
+        cfg.language = g_shell.dev.language;
         auto app = std::make_unique<agentdesk::desktop::App>(cfg, std::make_unique<ui::HostClient>(hopts));
         g_shell.app = app.get();
         app->load_fonts();
+        build_menu();  // in the language load_fonts() set
+        [[NSNotificationCenter defaultCenter] addObserverForName:@"AgentDeskLanguageChanged"
+                                                          object:nil
+                                                           queue:nil
+                                                      usingBlock:^(NSNotification*) { build_menu(); }];
         // Sizes are in points; ImGui rasterizes fonts at the backing scale itself.
         app->apply_scale(1.0f);
 

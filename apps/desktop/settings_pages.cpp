@@ -174,6 +174,20 @@ void apply_ui_font(App::State& s) {
     ImGui::GetIO().FontDefault = s.fonts.ui;
 }
 
+// The interface language from the setting. The CJK fallback font follows the language, so the
+// fonts are loaded again when it differs; text changes on the next frame either way.
+void apply_language(App::State& s) {
+    ui::i18n::set_language(ui::i18n::resolve(s.settings.language));
+    if (ui::cjk_font_path() != s.fonts.cjk_source) {
+        s.fonts = ui::load_fonts(s.settings.font_size, 13.0f);
+        s.base_ui = nullptr;
+        ImGui::GetIO().FontDefault = s.fonts.ui;
+        apply_terminal_font(s);
+        apply_ui_font(s);
+    }
+    os::language_changed();
+}
+
 // A font family combo: a filter box, the default entry, then up to 200 matching families (a
 // computer can have thousands).
 bool font_picker(App::State& /*s*/, const char* id, std::string& family, const char* default_label,

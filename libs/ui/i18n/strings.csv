@@ -1,0 +1,10 @@
+﻿key,en,zh-TW,zh-CN,ja,context,max
+settings.language.section,Language,語言,语言,言語,Settings > Appearance: section heading,
+settings.language.label,Interface language,介面語言,界面语言,表示言語,Settings > Appearance: row label,
+settings.language.note,Menus and panels; terminals are not translated.,選單與面板；終端機內容不翻譯。,菜单与面板；终端内容不翻译。,メニューとパネル。ターミナルの内容は翻訳されません。,Settings > Appearance: row note,
+settings.language.auto,System,跟隨系統,跟随系统,システムに合わせる,Language combo: follow the system language,
+mac_menu.hide,Hide AgentDesk,隱藏 AgentDesk,隐藏 AgentDesk,AgentDesk を隠す,macOS menu bar: app menu,
+mac_menu.quit,Quit AgentDesk,結束 AgentDesk,退出 AgentDesk,AgentDesk を終了,macOS menu bar: app menu,
+mac_menu.window,Window,視窗,窗口,ウインドウ,macOS menu bar: menu title,
+mac_menu.minimize,Minimize,最小化,最小化,しまう,macOS menu bar: Window menu,
+mac_menu.zoom,Zoom,縮放,缩放,拡大/縮小,macOS menu bar: Window menu,

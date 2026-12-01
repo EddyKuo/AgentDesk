@@ -45,13 +45,16 @@ set(_ui_sources
     src/layout_tips.cpp
     src/design_tokens.cpp
     src/garden.cpp
-    ${CMAKE_CURRENT_BINARY_DIR}/layout_defaults.cpp)
+    src/i18n.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/layout_defaults.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/i18n_strings.cpp)
 # What differs per system lives in its own files (*_win.cpp; *_posix.cpp and macos/*.mm, ADR-30)
 # behind the internal headers in src/ (*_os.hpp, system_process.hpp).
 if(WIN32)
     list(APPEND _ui_sources
         src/clipboard_win.cpp
         src/fonts_win.cpp
+        src/i18n_win.cpp
         src/keyboard_win.cpp
         src/keymap_win.cpp
         src/links_win.cpp
@@ -63,6 +66,7 @@ else()
     list(APPEND _ui_sources
         src/macos/clipboard_macos.mm
         src/macos/fonts_macos.cpp
+        src/macos/i18n_macos.cpp
         src/macos/keyboard_macos.mm
         src/macos/keymap_macos.cpp
         src/macos/window_place_macos.mm
@@ -114,4 +118,25 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_defaults.cpp" CONTENT
 "// Generated from the shipped layout files by libs/ui/CMakeLists.txt. Do not edit.
 namespace agentdesk::ui::layout::detail {
 @_layout_defaults@}  // namespace agentdesk::ui::layout::detail
+" @ONLY)
+
+# The translation table (libs/ui/i18n/strings.csv, docs/design/i18n-plan.md) as bytes: one string
+# literal would pass MSVC's 64 KB limit.
+set(_i18n_csv "${CMAKE_CURRENT_SOURCE_DIR}/i18n/strings.csv")
+file(READ "${_i18n_csv}" _i18n_hex HEX)
+string(LENGTH "${_i18n_hex}" _i18n_hex_len)
+math(EXPR _i18n_size "${_i18n_hex_len} / 2")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _i18n_bytes "${_i18n_hex}")
+string(REGEX REPLACE "((0x..,){32})" "\\1\n" _i18n_bytes "${_i18n_bytes}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_i18n_csv}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/i18n_strings.cpp" CONTENT
+"// Generated from libs/ui/i18n/strings.csv by libs/ui/CMakeLists.txt. Do not edit.
+#include <cstddef>
+namespace agentdesk::ui::i18n::detail {
+extern const unsigned char kStringsCsv[];
+extern const std::size_t kStringsCsvSize;
+const unsigned char kStringsCsv[] = {
+@_i18n_bytes@0};
+const std::size_t kStringsCsvSize = @_i18n_size@;
+}  // namespace agentdesk::ui::i18n::detail
 " @ONLY)

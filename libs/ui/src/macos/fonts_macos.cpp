@@ -110,6 +110,10 @@ std::vector<std::string> mac_postscript_equivalents(std::wstring_view windows_na
     static const std::map<std::wstring_view, std::vector<std::string>> kMap = {
         {L"msjh.ttc", {"PingFangTC-Regular"}},  // what herdr's CoreText falls back to
         {L"mingliu.ttc", {"PingFangTC-Regular"}},
+        {L"msyh.ttc", {"PingFangSC-Regular"}},
+        {L"YuGothM.ttc", {"HiraginoSans-W3"}},
+        {L"meiryo.ttc", {"HiraginoSans-W3"}},
+        {L"msgothic.ttc", {"HiraginoSans-W3"}},
         {L"seguisym.ttf", {"AppleSymbols"}},
         {L"CascadiaMono.ttf", {"SFMono-Regular", "Menlo-Regular"}},
         {L"consola.ttf", {"Menlo-Regular"}},
@@ -123,6 +127,10 @@ std::vector<std::string> mac_equivalents(std::wstring_view windows_name) {
     static const std::map<std::wstring_view, std::vector<std::string>> kMap = {
         {L"msjh.ttc", {"STHeiti Medium.ttc", "Hiragino Sans GB.ttc", "Arial Unicode.ttf"}},
         {L"mingliu.ttc", {"Songti.ttc", "Arial Unicode.ttf"}},
+        {L"msyh.ttc", {"Hiragino Sans GB.ttc", "STHeiti Light.ttc", "Arial Unicode.ttf"}},
+        {L"YuGothM.ttc", {"Hiragino Sans W3.ttc", "Arial Unicode.ttf"}},
+        {L"meiryo.ttc", {"Arial Unicode.ttf"}},
+        {L"msgothic.ttc", {"Arial Unicode.ttf"}},
         {L"seguisym.ttf", {"Apple Symbols.ttf"}},
         // Apple Color Emoji is a 180 MB bitmap (sbix) font FreeType cannot draw at text sizes:
         // emoji fall back to Apple Symbols' monochrome shapes where it has them.

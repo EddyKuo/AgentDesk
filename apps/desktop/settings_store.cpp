@@ -140,6 +140,9 @@ Settings load_settings_unchecked() {
     s.last_cwd = j.value("last_cwd", "");
     s.terminal_weight = std::clamp(j.value("terminal_weight", s.terminal_weight), 100, 900);
     s.ui_font = j.value("ui_font", "");
+    s.language = j.value("language", "auto");
+    if (s.language != "auto" && !ui::i18n::from_code(s.language))
+        s.language = "auto";
     s.window_buttons = j.value("window_buttons", "mac") == "windows" ? "windows" : "mac";
     read_themes(j, s);
     s.zoom = std::clamp(j.value("zoom", 1.0f), 0.5f, 3.0f);
@@ -250,6 +253,7 @@ void save_settings(const Settings& s) {
             {"theme", s.theme},
             {"terminal_weight", s.terminal_weight},
             {"ui_font", s.ui_font},
+            {"language", s.language},
             {"appearance", s.appearance},
             {"appearance_schedule",
              [&] {

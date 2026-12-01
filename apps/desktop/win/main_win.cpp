@@ -366,6 +366,7 @@ struct DevOptions {
     std::string pipe;
     std::vector<std::string> run;
     std::string input;
+    std::string language;  // --lang <code>: this run's interface language
 };
 
 DevOptions parse_dev_options() {
@@ -382,6 +383,8 @@ DevOptions parse_dev_options() {
             o.report = argv[++i];
         else if (a == L"--pipe" && i + 1 < argc)
             o.pipe = win::to_utf8(argv[++i]);
+        else if (a == L"--lang" && i + 1 < argc)
+            o.language = win::to_utf8(argv[++i]);
         else if (a == L"--input" && i + 1 < argc)
             o.input = win::to_utf8(argv[++i]);
         else if (a == L"--run" && i + 1 < argc) {
@@ -476,6 +479,7 @@ agentdesk::desktop::AppConfig app_config(const DevOptions& dev, HWND hwnd) {
     if (!dev.report.empty())
         cfg.shot_signal = std::filesystem::path(dev.report).concat(L".shot");
     cfg.automated = dev.exit_after_ms > 0;
+    cfg.language = dev.language;
     return cfg;
 }
 

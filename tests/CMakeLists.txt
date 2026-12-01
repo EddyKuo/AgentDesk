@@ -45,6 +45,7 @@ set(_unit_sources
     unit/classic_layout_test.cpp
     unit/window_buttons_test.cpp
     unit/layout_tips_test.cpp
+    unit/i18n_test.cpp
     unit/design_tokens_test.cpp
     unit/path_text_test.cpp
     unit/terminal_view_test.cpp
@@ -96,6 +97,11 @@ gtest_discover_tests(unit_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "unit"
 add_test(NAME PlatformBoundaries
     COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/CheckPlatformBoundaries.cmake)
 set_tests_properties(PlatformBoundaries PROPERTIES LABELS "unit" TIMEOUT 60)
+# Every interface text key is in the translation table and every table key is used
+# (cmake/CheckI18nKeys.cmake).
+add_test(NAME I18nKeys
+    COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/CheckI18nKeys.cmake)
+set_tests_properties(I18nKeys PROPERTIES LABELS "unit" TIMEOUT 60)
 
 if(NOT WIN32)
     # macOS (ADR-30): the POSIX integration tests of the platform layer (real child processes in

@@ -53,5 +53,7 @@ std::filesystem::path program_files_dir();
 float first_run_zoom();
 // Whether Settings has the Keyboard page (Option as Alt; macOS only, FR-40).
 bool has_keyboard_settings();
+// The interface language changed: native parts take the new text (the macOS menu bar).
+void language_changed();
 
 }  // namespace agentdesk::desktop::os

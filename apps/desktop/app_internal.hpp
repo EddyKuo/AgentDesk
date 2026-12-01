@@ -47,6 +47,7 @@
 #include "agentdesk/ui/focus_mode.hpp"
 #include "agentdesk/ui/color_math.hpp"
 #include "agentdesk/ui/git_info.hpp"
+#include "agentdesk/ui/i18n.hpp"
 #include "agentdesk/ui/image_cache.hpp"
 #include "agentdesk/ui/imgui_adapter.hpp"
 #include "agentdesk/ui/programs.hpp"
@@ -84,6 +85,12 @@ using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 using ui::Attention;
 namespace safe = agentdesk::desktop::safe;
+// Interface text (libs/ui/i18n/strings.csv): tr() for text, trl() for widget labels.
+using agentdesk::ui::i18n::tr;
+using agentdesk::ui::i18n::trf;
+using agentdesk::ui::i18n::trl;
+using agentdesk::ui::i18n::trn;
+using agentdesk::ui::i18n::trnf;
 using ui::Dir;
 
 // ------------------------------------------------------------ themes.cpp
@@ -182,6 +189,7 @@ struct Settings {
     std::string terminal_font;   // font family; "" = JetBrains Mono (bundled)
     int terminal_weight = 500;   // terminal font weight (500: JetBrains Mono Medium)
     std::string ui_font;         // interface font family; "" = Geist (bundled)
+    std::string language = "auto";  // "auto" (the system's) or an i18n code: "en", "zh-TW", "zh-CN", "ja"
     std::string appearance = "system";  // "system", "light", "dark" or "schedule"
     // "mac": three round buttons at the top left (the layout's traffic_lights); "windows": the usual
     // minimize, maximize and close at the top right.
@@ -1455,6 +1463,7 @@ bool stepper(App::State& s, const char* id, float& v, float step, float lo, floa
 const ui::FontFamily* find_family(const std::string& name);
 void apply_terminal_font(App::State& s);
 void apply_ui_font(App::State& s);
+void apply_language(App::State& s);
 bool font_picker(App::State& /*s*/, const char* id, std::string& family, const char* default_label, float width);
 bool segmented(App::State& s, const char* id, std::string& value,
                std::initializer_list<std::pair<const char*, const char*>> options);
