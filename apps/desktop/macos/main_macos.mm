@@ -441,7 +441,10 @@ static void pump() {
         finish_and_exit();
         return;
     }
-    const bool visible = g_shell.window.occlusionState & NSWindowOcclusionStateVisible;
+    // A hidden window draws nothing, to save power. Automated runs (--exit-after-ms) draw anyway:
+    // their --run and --input steps wait for frames, and they also run behind a locked screen.
+    const bool visible =
+        (g_shell.window.occlusionState & NSWindowOcclusionStateVisible) || g_shell.dev.exit_after_ms > 0;
     if (const auto now = Clock::now(); visible || now - g_shell.last_tick >= std::chrono::milliseconds(100)) {
         g_shell.last_tick = now;
         app.tick();  // sessions, attention, mods, persistence: drawn or not

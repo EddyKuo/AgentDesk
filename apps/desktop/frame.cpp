@@ -433,6 +433,10 @@ void reload_changed_files(App::State& s) {
 void run_dev_commands(App::State& s) {
     if (!s.started_dev && !s.config.start_profile.empty())
         return;
+    // Keep frames coming until every command ran: an idle window draws no frames (macOS), and
+    // the commands wait for a later one.
+    if (s.next_dev_command < s.config.run_commands.size() && s.config.wake)
+        s.config.wake();
     if (s.next_dev_command < s.config.run_commands.size() && s.doc_loaded && !s.launch_busy &&
         Clock::now() >= s.next_dev_at && !s.sessions.empty()) {
         if (s.next_dev_at == Clock::time_point{}) {
