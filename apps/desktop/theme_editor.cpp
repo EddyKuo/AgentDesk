@@ -17,7 +17,7 @@ struct Editor {
     bool open = false;
     bool want_open = false;
     bool back_to_settings = false;
-    std::string based_on;
+    std::string based_on;  // the theme's label; "(Light)" or "(Dark)" is added when drawn
     bool start_light = false;
     std::string original;  // the file's name when editing an existing one of the person's
     char name[96] = {};
@@ -73,7 +73,7 @@ std::optional<th::ThemeFile> file_of_palette(const Palette& p, std::string* erro
         bool ok = false;
         const std::string text = read_text_file(f, &ok);
         if (!ok) {
-            *error = "the file can't be opened";
+            *error = tr("theme_editor.cannot_open");
             return std::nullopt;
         }
         return th::parse(text, error);
@@ -141,7 +141,7 @@ void open_editor(App::State& s, const Palette& from, bool in_place, bool from_se
     g_ed = Editor{};
     g_ed.want_open = true;
     g_ed.back_to_settings = from_settings;
-    g_ed.based_on = std::string(from.label) + (from.light ? " (Light)" : " (Dark)");
+    g_ed.based_on = from.label;
     g_ed.start_light = from.light;
     std::string why;
     const auto f = file_of_palette(from, &why);
@@ -193,7 +193,7 @@ std::string write_file_atomically(const std::filesystem::path& path, const std::
         if (!out) {
             out.close();
             std::filesystem::remove(tmp, ec);
-            return "Couldn't write the file (is the disk full or the folder read-only?)";
+            return tr("theme_editor.cannot_write");
         }
     }
     if (std::error_code why; !replace_file(tmp, path, &why)) {
@@ -207,7 +207,7 @@ void do_save(App::State& s) {
     const std::string name = g_ed.name;
     const auto path = user_theme_file(name);
     if (const std::string e = write_file_atomically(path, th::write(g_ed.file)); !e.empty()) {
-        g_ed.save_error = "Not saved: " + e;
+        g_ed.save_error = trf("theme_editor.not_saved", {e});
         return;
     }
     if (const std::string e = reload_theme(name); !e.empty()) {
@@ -220,7 +220,7 @@ void do_save(App::State& s) {
     g_ed.saved = g_ed.file;
     g_ed.dirty = false;
     g_ed.save_error.clear();
-    g_ed.note = "Saved as " + data_file_text("themes", name + ".json");
+    g_ed.note = trf("theme_editor.saved_as", {data_file_text("themes", name + ".json")});
     run_command(s, "theme:" + name);  // the layout shows it from now on (its light or dark half)
 }
 
@@ -254,7 +254,7 @@ void try_save(App::State& s, Confirm asked = Confirm::kNone) {
 
 // ------------------------------------------------------------------ rows
 struct Row {
-    const char* label;
+    const char* label;  // a key of the interface text (theme_editor.row.*)
     const char* key;
     bool file_field;           // background, foreground, selection, cursor of the file itself
     const char* on = nullptr;  // the background its contrast is shown against
@@ -435,7 +435,7 @@ void draw_row(App::State& s, const Row& r) {
         set_row(r, v);
     ImGui::SetCursorScreenPos(ImVec2(start.x + px(30), start.y));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(v4(g_pal->text), "%s", r.label);
+    ImGui::TextColored(v4(g_pal->text), "%s", tr(r.label));
     ImGui::SetCursorScreenPos(ImVec2(start.x + px(150), start.y));
     if (hex_field("##hex", v, r.alpha))
         set_row(r, v);
@@ -447,12 +447,12 @@ void draw_row(App::State& s, const Row& r) {
     ImGui::SameLine(0, px(4));
     if (automatic) {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(v4(g_pal->faint), "auto");
+        ImGui::TextColored(v4(g_pal->faint), "%s", tr("theme_editor.auto"));
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Worked out from the background. Change it to set your own.");
+            ImGui::SetTooltip("%s", tr("theme_editor.auto_tip"));
     } else if (!r.file_field || std::string_view(r.key) == "cursor") {
         if (icon_button(s, "##reset", ui::icon::kRefresh, ImGui::GetCursorScreenPos(), h, px(13),
-                        "Back to the worked-out colour", g_pal->dim))
+                        tr("theme_editor.reset_tip"), g_pal->dim))
             reset_row(r);
     }
     ImGui::PopID();
@@ -470,41 +470,41 @@ void group_title(App::State& s, const char* t) {
 
 void draw_rows(App::State& s) {
     static constexpr Row kBase[] = {
-        {"Background", "background", true},
-        {"Terminal text", "foreground", true, "background", true},
-        {"Selection", "selection", true},
-        {"Cursor", "cursor", true},
+        {"theme_editor.row.background", "background", true},
+        {"theme_editor.row.terminal_text", "foreground", true, "background", true},
+        {"theme_editor.row.selection", "selection", true},
+        {"theme_editor.row.cursor", "cursor", true},
     };
     static constexpr Row kInterface[] = {
-        {"Canvas", "canvas", false},
-        {"Chrome", "chrome", false},
-        {"Surface", "surface", false},
-        {"Text", "foreground", false, "canvas", true},
-        {"Muted", "muted", false, "canvas", true},
-        {"Dim", "dim", false, "canvas", true},
-        {"Accent", "accent", false, "surface", false},
-        {"Info", "info", false},
-        {"Border", "border", false, nullptr, true, true},
-        {"Hover", "hover", false, nullptr, true, true},
-        {"Selected", "selected", false, nullptr, true, true},
+        {"theme_editor.row.canvas", "canvas", false},
+        {"theme_editor.row.chrome", "chrome", false},
+        {"theme_editor.row.surface", "surface", false},
+        {"theme_editor.row.text", "foreground", false, "canvas", true},
+        {"theme_editor.row.muted", "muted", false, "canvas", true},
+        {"theme_editor.row.dim", "dim", false, "canvas", true},
+        {"theme_editor.row.accent", "accent", false, "surface", false},
+        {"theme_editor.row.info", "info", false},
+        {"theme_editor.row.border", "border", false, nullptr, true, true},
+        {"theme_editor.row.hover", "hover", false, nullptr, true, true},
+        {"theme_editor.row.selected", "selected", false, nullptr, true, true},
     };
     static constexpr Row kStatus[] = {
-        {"Needs you", "blocked", false, "chrome", false},
-        {"Working", "working", false, "chrome", false},
-        {"Done", "done", false, "chrome", false},
-        {"Idle", "idle", false, "chrome", false},
+        {"common.needs_you", "blocked", false, "chrome", false},
+        {"common.working", "working", false, "chrome", false},
+        {"common.done", "done", false, "chrome", false},
+        {"common.idle", "idle", false, "chrome", false},
     };
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(px(6), px(5)));
-    group_title(s, "BASE");
+    group_title(s, tr("theme_editor.group.base"));
     for (const Row& r : kBase)
         draw_row(s, r);
-    group_title(s, "INTERFACE");
+    group_title(s, tr("theme_editor.group.interface"));
     for (const Row& r : kInterface)
         draw_row(s, r);
-    group_title(s, "STATUS");
+    group_title(s, tr("theme_editor.group.status"));
     for (const Row& r : kStatus)
         draw_row(s, r);
-    group_title(s, "TERMINAL COLORS (0-15)");
+    group_title(s, tr("theme_editor.group.ansi"));
     for (int i = 0; i < 16; ++i) {
         ImGui::PushID(i);
         th::Token t{g_ed.file.ansi[static_cast<std::size_t>(i)]};
@@ -540,7 +540,7 @@ void draw_preview(App::State& s, ImVec2 a, ImVec2 size) {
     dl->AddLine(ImVec2(a.x + side, a.y), ImVec2(a.x + side, b.y), c(p.border));
     const float fs = fpx(11.5f);
     float y = a.y + px(10);
-    dl->AddText(s.fonts.ui, fs, ImVec2(a.x + px(10), y), c(p.faint), "Spaces");
+    dl->AddText(s.fonts.ui, fs, ImVec2(a.x + px(10), y), c(p.faint), tr("common.spaces"));
     y += px(20);
     dl->AddRectFilled(ImVec2(a.x + px(6), y - px(3)), ImVec2(a.x + side - px(6), y + px(17)), c(p.selected),
                       px(5));
@@ -548,7 +548,7 @@ void draw_preview(App::State& s, ImVec2 a, ImVec2 size) {
     y += px(22);
     dl->AddText(s.fonts.ui, fs, ImVec2(a.x + px(12), y), c(p.dim), "web");
     y += px(30);
-    dl->AddText(s.fonts.ui, fs, ImVec2(a.x + px(10), y), c(p.faint), "Agents");
+    dl->AddText(s.fonts.ui, fs, ImVec2(a.x + px(10), y), c(p.faint), tr("common.agents"));
     y += px(20);
     const struct {
         const char* name;
@@ -638,8 +638,7 @@ void draw_checks(App::State& s, float w) {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         draw_icon(s, dl, ui::icon::kCheck, fpx(12), ImVec2(p.x + px(7), p.y + line_h(12) * 0.5f),
                   g_pal->done);
-        dl->AddText(s.fonts.ui, fs, ImVec2(p.x + px(20), p.y), g_pal->dim,
-                    "All text and marks are easy to read.");
+        dl->AddText(s.fonts.ui, fs, ImVec2(p.x + px(20), p.y), g_pal->dim, tr("theme_editor.checks_ok"));
         ImGui::Dummy(ImVec2(w, line_h(12)));
     }
     for (const auto& x : problems) {
@@ -654,11 +653,9 @@ void draw_checks(App::State& s, float w) {
             vision.pop_back();
             char de[16];
             std::snprintf(de, sizeof de, "%.1f", x.value);
-            line(g_pal->info, pair.substr(0, sp) + " and " + pair.substr(sp + 1) +
-                                  " are hard to tell apart (" + vision +
-                                  ", \xce\x94"
-                                  "E " +
-                                  de + ")");
+            // The colour names and the vision come from the palette check, in English.
+            line(g_pal->info,
+                 trf("theme_editor.check_apart", {pair.substr(0, sp), pair.substr(sp + 1), vision, de}));
         } else {
             char th_[8];
             std::snprintf(th_, sizeof th_, "%.1f", x.threshold);
@@ -667,13 +664,21 @@ void draw_checks(App::State& s, float w) {
         }
     }
     if (g_ed.derived.light != g_ed.start_light)
-        line(g_pal->info, std::string("This theme is now ") + (g_ed.derived.light ? "light" : "dark") +
-                              ": it moves to the " + (g_ed.derived.light ? "Light" : "Dark") + " cards.");
+        line(g_pal->info, g_ed.derived.light ? tr("theme_editor.now_light") : tr("theme_editor.now_dark"));
 }
 
-// A plain button (raised, 1 px border) or the accent one, `w` wide (0: fit the label).
+// The text a button label shows: what comes before "##" (an id suffix, or trl()'s "###key").
+std::string label_text(const char* label) {
+    const char* hash = std::strstr(label, "##");
+    return hash != nullptr ? std::string(label, hash) : std::string(label);
+}
+
+// A plain button (raised, 1 px border) or the accent one, `w` wide (0: fit the label). The whole
+// label is the id; only its text is drawn.
 bool editor_button(App::State& s, const char* label, bool primary, bool enabled = true, float w = 0) {
-    const ImVec2 sz(w > 0 ? w : settings_button_size(s, label).x + px(8), settings_button_size(s, label).y);
+    const std::string text = label_text(label);
+    const ImVec2 fit = settings_button_size(s, text.c_str());
+    const ImVec2 sz(w > 0 ? w : fit.x + px(8), fit.y);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     ImGui::BeginDisabled(!enabled);
     const bool clicked = ImGui::InvisibleButton(label, sz);
@@ -684,11 +689,11 @@ bool editor_button(App::State& s, const char* label, bool primary, bool enabled 
     if (primary) {
         dl->AddRectFilled(
             a, b, enabled ? (hov ? alpha(g_pal->focus, 230) : g_pal->focus) : alpha(g_pal->focus, 90), px(7));
-        text_centered(dl, s.fonts.ui_bold, fpx(13), a, sz, accent_foreground(), label);
+        text_centered(dl, s.fonts.ui_bold, fpx(13), a, sz, accent_foreground(), text.c_str());
     } else {
         dl->AddRectFilled(a, b, hov ? g_pal->hover : raised_color(), px(7));
         dl->AddRect(a, b, g_pal->border, px(7));
-        text_centered(dl, s.fonts.ui, fpx(13), a, sz, enabled ? g_pal->text : g_pal->faint, label);
+        text_centered(dl, s.fonts.ui, fpx(13), a, sz, enabled ? g_pal->text : g_pal->faint, text.c_str());
     }
     return clicked && enabled;
 }
@@ -699,20 +704,20 @@ void draw_confirm_bar(App::State& s) {
     const char* yes = nullptr;
     switch (g_ed.confirm) {
         case Confirm::kOverwrite:
-            text = "A theme with this name is already installed. Replace it with this one?";
-            yes = "Replace";
+            text = tr("theme_editor.confirm.overwrite");
+            yes = trl("theme_editor.confirm.replace");
             break;
         case Confirm::kExternal:
-            text = "The file changed outside AgentDesk since you opened it. Overwrite it, or load it again?";
-            yes = "Overwrite";
+            text = tr("theme_editor.confirm.external");
+            yes = trl("theme_editor.confirm.overwrite_button");
             break;
         case Confirm::kLowContrast:
-            text = "Terminal text is hard to read on this background (under 3:1). Save anyway?";
-            yes = "Save anyway";
+            text = tr("theme_editor.confirm.low_contrast");
+            yes = trl("theme_editor.confirm.save_anyway");
             break;
         case Confirm::kDiscard:
-            text = "Close without saving your changes?";
-            yes = "Discard";
+            text = tr("theme_editor.confirm.discard");
+            yes = trl("theme_editor.confirm.discard_button");
             break;
         case Confirm::kNone:
             return;
@@ -723,20 +728,22 @@ void draw_confirm_bar(App::State& s) {
     const float h = settings_button_size(s, "Ok").y + px(12);
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), alpha(g_pal->working, 0x22), px(7));
     draw_icon(s, dl, ui::icon::kWarning, fpx(13), ImVec2(a.x + px(14), a.y + h * 0.5f), g_pal->working);
-    const float bw_yes = settings_button_size(s, yes).x + px(8);
-    const float bw_no = settings_button_size(s, "Cancel").x + px(8);
-    const float bw_reload =
-        g_ed.confirm == Confirm::kExternal ? settings_button_size(s, "Load again").x + px(8) : 0;
+    const float bw_yes = settings_button_size(s, label_text(yes).c_str()).x + px(8);
+    const float bw_no = settings_button_size(s, tr("common.cancel")).x + px(8);
+    const float bw_reload = g_ed.confirm == Confirm::kExternal
+                                ? settings_button_size(s, tr("theme_editor.confirm.load_again")).x + px(8)
+                                : 0;
     text_clipped(dl, s.fonts.ui, fpx(12.5f), ImVec2(a.x + px(28), a.y + (h - fpx(12.5f) * 1.2f) * 0.5f),
                  g_pal->text, text, w - px(40) - bw_yes - bw_no - bw_reload - px(16));
     float x = a.x + w - px(6) - bw_yes - px(6) - bw_no - (bw_reload > 0 ? bw_reload + px(6) : 0);
     ImGui::SetCursorScreenPos(ImVec2(x, a.y + px(6)));
-    if (editor_button(s, "Cancel##confirm", false, true, bw_no))
+    if (editor_button(s, (std::string(tr("common.cancel")) + "###confirm-cancel").c_str(), false, true,
+                      bw_no))
         g_ed.confirm = Confirm::kNone;
     x += bw_no + px(6);
     if (bw_reload > 0) {
         ImGui::SetCursorScreenPos(ImVec2(x, a.y + px(6)));
-        if (editor_button(s, "Load again", false, true, bw_reload)) {
+        if (editor_button(s, trl("theme_editor.confirm.load_again"), false, true, bw_reload)) {
             if (const auto f = th::parse(read_text_file(user_theme_file(g_ed.original)))) {
                 g_ed.file = *f;
                 g_ed.saved = *f;
@@ -764,10 +771,12 @@ void draw_confirm_bar(App::State& s) {
 
 // The colour-vision choice under the sample: like segmented(), sized to fit `width`.
 void simulate_choice(App::State& s, float width) {
-    static constexpr std::pair<col::Cvd, const char*> kChoices[] = {{col::Cvd::kNone, "None"},
-                                                                    {col::Cvd::kProtan, "Protan"},
-                                                                    {col::Cvd::kDeutan, "Deutan"},
-                                                                    {col::Cvd::kTritan, "Tritan"}};
+    // Each choice's key is also its button's id.
+    static constexpr std::pair<col::Cvd, const char*> kChoices[] = {
+        {col::Cvd::kNone, "theme_editor.cvd.none"},
+        {col::Cvd::kProtan, "theme_editor.cvd.protan"},
+        {col::Cvd::kDeutan, "theme_editor.cvd.deutan"},
+        {col::Cvd::kTritan, "theme_editor.cvd.tritan"}};
     const float bw = std::min(px(78), (width - px(4)) / 4.0f), bh = px(26);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -782,7 +791,7 @@ void simulate_choice(App::State& s, float width) {
             dl->AddRectFilled(ImVec2(x, a.y + px(2)), ImVec2(x + bw, a.y + px(2) + bh),
                               on ? g_pal->selected : g_pal->hover, px(6));
         text_centered(dl, s.fonts.ui, fpx(12), ImVec2(x, a.y + px(2)), ImVec2(bw, bh),
-                      on ? g_pal->text : g_pal->dim, label);
+                      on ? g_pal->text : g_pal->dim, tr(label));
         x += bw;
     }
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + bh + px(10)));
@@ -791,15 +800,15 @@ void simulate_choice(App::State& s, float width) {
 
 // When the theme's file can't be read: why, and a way to open it.
 void draw_read_error(App::State& s) {
-    const std::string msg = "This file can't be read: " + g_ed.read_error + ".";
+    const std::string msg = trf("theme_editor.read_error", {g_ed.read_error});
     settings_wrapped(s, msg.c_str(), g_pal->needs_you, 13.0f, 19.0f);
     ImGui::Dummy(ImVec2(0, px(10)));
     if (!g_ed.read_error_file.empty()) {
-        if (editor_button(s, "Open in a text editor", false))
+        if (editor_button(s, trl("theme_editor.open_in_editor"), false))
             os::open_text_file(g_ed.read_error_file);
         ImGui::SameLine(0, px(8));
     }
-    if (editor_button(s, "Close", true) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (editor_button(s, trl("common.close"), true) || ImGui::IsKeyPressed(ImGuiKey_Escape))
         close_editor(s);
 }
 }  // namespace
@@ -859,8 +868,9 @@ std::optional<std::string> exec_theme_editor_command(App::State& s, const std::s
                 pair.second = st.theme_light;
         }
         save_settings(st);
-        s.toast("Theme deleted", data_file_text("themes", arg + ".json") + " was set aside.", "", g_pal->info,
-                4);
+        s.toast(tr("theme_editor.deleted"),
+                trf("theme_editor.deleted_detail", {data_file_text("themes", arg + ".json")}), "",
+                g_pal->info, 4);
         return std::string();
     }
     return std::nullopt;
@@ -890,7 +900,8 @@ void draw_theme_editor(App::State& s) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 wp = ImGui::GetWindowPos();
     const float inner_w = size.x - px(40);
-    dl->AddText(s.fonts.ui_bold, fpx(15), ImVec2(wp.x + px(20), wp.y + px(16)), g_pal->text, "Theme editor");
+    dl->AddText(s.fonts.ui_bold, fpx(15), ImVec2(wp.x + px(20), wp.y + px(16)), g_pal->text,
+                tr("theme_editor.title"));
     ImGui::SetCursorScreenPos(ImVec2(wp.x + px(20), wp.y + px(16) + line_h(15) + px(10)));
     if (!g_ed.read_error.empty()) {
         draw_read_error(s);
@@ -900,7 +911,7 @@ void draw_theme_editor(App::State& s) {
     // Name, and what it started from.
     const std::string problem = th::name_problem(g_ed.name, builtin_ids());
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(v4(g_pal->dim), "Name");
+    ImGui::TextColored(v4(g_pal->dim), "%s", tr("common.name"));
     ImGui::SameLine(0, px(8));
     if (!problem.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Border, v4(g_pal->needs_you));
@@ -914,7 +925,9 @@ void draw_theme_editor(App::State& s) {
     }
     ImGui::SameLine(0, px(16));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(v4(g_pal->faint), "Based on: %s", g_ed.based_on.c_str());
+    const std::string based_on = g_ed.start_light ? trf("theme_editor.based_on_light", {g_ed.based_on})
+                                                  : trf("theme_editor.based_on_dark", {g_ed.based_on});
+    ImGui::TextColored(v4(g_pal->faint), "%s", based_on.c_str());
     if (!problem.empty()) {
         ImGui::SameLine(0, px(16));
         ImGui::AlignTextToFramePadding();
@@ -922,7 +935,7 @@ void draw_theme_editor(App::State& s) {
     }
     ImGui::Dummy(ImVec2(0, px(4)));
     // Body: the colours on the left, the sample and the checks on the right.
-    const float footer_h = settings_button_size(s, "Save").y + px(24) +
+    const float footer_h = settings_button_size(s, tr("common.save")).y + px(24) +
                            (g_ed.confirm != Confirm::kNone ? settings_button_size(s, "Ok").y + px(20) : 0.0f);
     const float body_top = ImGui::GetCursorScreenPos().y;
     const float body_h = wp.y + size.y - px(16) - footer_h - body_top;
@@ -947,10 +960,11 @@ void draw_theme_editor(App::State& s) {
         const float ph = std::clamp(body_h - px(150), px(150), px(236));  // leaves room for the checks
         draw_preview(s, pa, ImVec2(right_w - px(4), ph));
         ImGui::Dummy(ImVec2(right_w - px(4), ph + px(8)));
-        ImGui::TextColored(v4(g_pal->dim), "Simulate colour vision (the sample only)");
+        ImGui::TextColored(v4(g_pal->dim), "%s", tr("theme_editor.simulate"));
         simulate_choice(s, right_w - px(8));
         const ImVec2 cp = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddText(s.fonts.ui_bold, fpx(11.5f), cp, g_pal->faint, "CHECKS");
+        ImGui::GetWindowDrawList()->AddText(s.fonts.ui_bold, fpx(11.5f), cp, g_pal->faint,
+                                            tr("theme_editor.checks"));
         ImGui::Dummy(ImVec2(0, line_h(11.5f) + px(4)));
         draw_checks(s, right_w - px(8));
     }
@@ -962,7 +976,7 @@ void draw_theme_editor(App::State& s) {
     ImGui::Dummy(ImVec2(0, px(4)));
     draw_confirm_bar(s);
     const float row_y = ImGui::GetCursorScreenPos().y;
-    if (editor_button(s, "Revert", false, g_ed.dirty)) {
+    if (editor_button(s, trl("theme_editor.revert"), false, g_ed.dirty)) {
         g_ed.file = g_ed.saved;
         g_ed.dirty = false;
         rebuild();
@@ -975,14 +989,15 @@ void draw_theme_editor(App::State& s) {
         else
             ImGui::TextColored(v4(g_pal->dim), "%s", g_ed.note.c_str());
     }
-    const float w_cancel = settings_button_size(s, "Close").x + px(8);
-    const float w_save = settings_button_size(s, "Save").x + px(24);
+    const float w_cancel = settings_button_size(s, tr("common.close")).x + px(8);
+    const float w_save = settings_button_size(s, tr("common.save")).x + px(24);
     float x = wp.x + px(20) + inner_w - w_save - px(8) - w_cancel;
     ImGui::SetCursorScreenPos(ImVec2(x, row_y));
-    bool cancel = editor_button(s, g_ed.dirty ? "Cancel" : "Close", false, true, w_cancel);
+    bool cancel =
+        editor_button(s, g_ed.dirty ? trl("common.cancel") : trl("common.close"), false, true, w_cancel);
     ImGui::SetCursorScreenPos(ImVec2(x + w_cancel + px(8), row_y));
     const bool can_save = problem.empty();
-    bool save = editor_button(s, "Save", true, can_save, w_save);
+    bool save = editor_button(s, trl("common.save"), true, can_save, w_save);
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false) && can_save)
         save = true;
     // Esc closes (asking first when there are changes), unless a colour picker or a field has it.

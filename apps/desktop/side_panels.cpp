@@ -107,7 +107,7 @@ void SidePanels::open_file(const std::string& rel) {
     std::lock_guard lock(mutex);
     preview_path = rel;
     preview_text.clear();
-    preview_message = "Loading file\xE2\x80\xA6";
+    preview_message = tr("files.loading_file");  // UI thread; replaced once the load finishes
     sel_line_a = sel_line_b = -1;
     sel_dragging = false;
     post(Panel::kFiles, [this, mc = files_machine, root = files_root, rel] { load_preview(mc, root, rel); });
@@ -130,7 +130,7 @@ void SidePanels::select_change(const std::string& path) {
     open_diff = path;
     user_closed = false;
     diff.clear();
-    diff_message = "Loading\xE2\x80\xA6";
+    diff_message = tr("common.loading");  // UI thread; replaced once the diff loads
     Change c;
     for (const auto& x : changes)
         if (x.path == path)

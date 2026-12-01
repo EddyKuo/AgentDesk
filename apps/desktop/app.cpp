@@ -329,6 +329,11 @@ ui::HostClient& App::host() {
 }
 
 void App::load_fonts() {
+    // The language decides the CJK fallback font, so it is set before the fonts load.
+    for (const auto& note : ui::i18n::load_overrides(data_dir() / "lang"))
+        std::fprintf(stderr, "lang: %s\n", note.c_str());
+    ui::i18n::set_language(
+        ui::i18n::resolve(s_->config.language.empty() ? s_->settings.language : s_->config.language));
     s_->fonts = ui::load_fonts(s_->settings.font_size, 13.0f);  // design size; ui_scale() scales it
     ImGui::GetIO().FontDefault = s_->fonts.ui;
     apply_terminal_font(*s_);

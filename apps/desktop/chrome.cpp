@@ -225,7 +225,10 @@ bool menu_row(App::State& s, const char* glyph, const char* label, const std::st
     const ImU32 col = enabled ? g_pal->text : g_pal->faint;
     if (glyph != nullptr)
         draw_icon(s, dl, glyph, fpx(14), ImVec2(a.x + px(15), cy), enabled ? g_pal->dim : g_pal->faint);
-    dl->AddText(s.fonts.ui, fpx(12.8f), ImVec2(a.x + px(31), cy - fpx(12.8f) * 0.6f), col, label);
+    // A label may carry "###id" (trl) so its id stays the same in every language; draw only the
+    // text before it.
+    const char* shown_end = std::strstr(label, "##");
+    dl->AddText(s.fonts.ui, fpx(12.8f), ImVec2(a.x + px(31), cy - fpx(12.8f) * 0.6f), col, label, shown_end);
     if (!chord.empty()) {
         const float cw = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, chord.c_str()).x;
         dl->AddText(s.fonts.ui, fpx(11), ImVec2(a.x + w - px(8) - cw, cy - fpx(11) * 0.6f), g_pal->faint,
@@ -262,7 +265,7 @@ void draw_shell_picker(App::State& s, const char* id, const char* target) {
     const std::string machine = s.ws.active() != nullptr ? s.ws.active()->machine : std::string();
     const auto shells = shell_profiles(s, machine);
     if (shells.empty()) {
-        ImGui::TextDisabled("No shell found");
+        ImGui::TextDisabled("%s", tr("chrome.no_shell"));
     }
     for (std::size_t i = 0; i < shells.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
@@ -324,7 +327,7 @@ float status_mark(App::State& s, ImDrawList* dl, float x, float cy, Attention a,
                 }
                 return px(14);
             }
-            const char* label = "Needs you";
+            const char* label = tr("common.needs_you");
             const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(10.5f), FLT_MAX, 0, label);
             const float w = t.x + px(12);
             if (!measure) {
@@ -546,7 +549,7 @@ GitTail git_tail(const GitInfo& g, const std::string& space_name, bool worktree_
         return _stricmp(a.c_str(), b.c_str()) == 0;
     };
     const std::string repo = folder_name(g.common_top.empty() ? g.top : g.common_top);
-    std::string branch = g.branch == "HEAD" ? std::string("(detached)") : g.branch;
+    std::string branch = g.branch == "HEAD" ? std::string(tr("git.detached")) : g.branch;
     if (branch == "main" || branch == "master" || same(branch, space_name))
         branch.clear();
     t.text = worktree_row || same(repo, space_name) ? std::string() : repo;
@@ -575,10 +578,9 @@ void confirm_close_space(App::State& s, int index) {
     std::size_t terms = 0;
     for (const auto& t : sp.tabs)
         terms += s.ws.sessions_in(t).size();
-    char detail[256];
-    std::snprintf(detail, sizeof detail, "%s \xE2\x80\x94 %zu tabs, %zu terminals",
-                  s.ws.space_title(index, s.session_cwds()).c_str(), sp.tabs.size(), terms);
-    open_confirm(s, "Close space?", detail, "Close", "space.close_now:" + sp.id);
+    std::string detail = trf("confirm.close_space.detail", {s.ws.space_title(index, s.session_cwds()),
+                                                            std::to_string(sp.tabs.size()), std::to_string(terms)});
+    open_confirm(s, tr("confirm.close_space.title"), std::move(detail), tr("common.close"), "space.close_now:" + sp.id);
 }
 }  // namespace detail
 

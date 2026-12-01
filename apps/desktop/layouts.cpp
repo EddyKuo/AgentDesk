@@ -219,7 +219,7 @@ std::string toggle_layout(App::State& s, const std::string& style) {
             it = std::find_if(s.layouts.begin(), s.layouts.end(),
                               [&](const LayoutSpec& l) { return l.style == style; });
         if (it == s.layouts.end())
-            return "no " + layout_display_name(style) + " layout";
+            return trf("layout.toggle.missing", {layout_display_name(style)});
         s.settings.layout_return = s.settings.layout;
         s.settings.layout = it->name;
     } else if (!was_focus) {

@@ -13,6 +13,7 @@
 #include <tuple>
 
 #include "agentdesk/ui/clipboard.hpp"
+#include "agentdesk/ui/i18n.hpp"
 #include "agentdesk/ui/imgui_adapter.hpp"
 #include "agentdesk/ui/keyboard.hpp"
 #include "agentdesk/ui/sprites.hpp"
@@ -528,34 +529,36 @@ void TerminalView::request_paste(TerminalSource& source, std::string text) {
             open_paste_popup_ = true;
             break;
         case PasteCheck::kRejectedNul:
-            notice_ = "Paste rejected: contains NUL";
+            notice_ = "terminal.notice.paste_nul";
             break;
         case PasteCheck::kRejectedTooLarge:
-            notice_ = "Paste rejected: larger than 1 MiB";
+            notice_ = "terminal.notice.paste_too_large";
             break;
     }
 }
 
 void TerminalView::draw_paste_popup(TerminalSource& source) {
     if (open_paste_popup_) {
-        ImGui::OpenPopup("Confirm multi-line paste");
+        ImGui::OpenPopup(i18n::trl("terminal.paste_confirm.title"));
         open_paste_popup_ = false;
     }
-    if (ImGui::BeginPopupModal("Confirm multi-line paste", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal(i18n::trl("terminal.paste_confirm.title"), nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
         const auto lines = std::count(paste_pending_.begin(), paste_pending_.end(), '\n') + 1;
-        ImGui::Text("Paste %d lines (%zu bytes) into the terminal?", static_cast<int>(lines),
-                    paste_pending_.size());
+        ImGui::TextUnformatted(i18n::trf("terminal.paste_confirm.text",
+                                         {std::to_string(lines), std::to_string(paste_pending_.size())})
+                                   .c_str());
         ImGui::BeginChild("preview", ImVec2(560, 160), ImGuiChildFlags_Borders);
         ImGui::TextUnformatted(paste_pending_.data(),
                                paste_pending_.data() + std::min<std::size_t>(paste_pending_.size(), 4096));
         ImGui::EndChild();
-        if (ImGui::Button("Paste")) {
+        if (ImGui::Button(i18n::trl("common.paste"))) {
             source.send(host::PasteInput{std::move(paste_pending_)});
             paste_pending_.clear();
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(i18n::trl("common.cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             paste_pending_.clear();
             ImGui::CloseCurrentPopup();
         }
@@ -594,7 +597,7 @@ void TerminalView::paste_paths(TerminalSource& source, const std::vector<std::st
     if (const auto text = quote_paths(paths))
         request_paste(source, *text);
     else
-        notice_ = "Paths containing control characters cannot be pasted safely";
+        notice_ = "terminal.notice.paths_unsafe";
 }
 
 void TerminalView::paste_clipboard(TerminalSource& source, bool full) {
@@ -769,32 +772,34 @@ void TerminalView::draw_context_menu(TerminalSource& source, const terminal::Scr
         s = keymap != nullptr ? keymap->chord_for(cmd) : std::string();
         return s.c_str();
     };
-    if (ImGui::MenuItem("Copy", chord("terminal.copy"), false, has_selection()))
+    if (ImGui::MenuItem(i18n::trl("common.copy"), chord("terminal.copy"), false, has_selection()))
         copy_selection(snap);
-    if (ImGui::MenuItem("Paste", chord("terminal.paste"), false, source.can_input()))
+    if (ImGui::MenuItem(i18n::trl("common.paste"), chord("terminal.paste"), false, source.can_input()))
         run_command("terminal.paste", source, snap);
-    if (ImGui::MenuItem("Select all", chord("terminal.select_all")))
+    if (ImGui::MenuItem(i18n::trl("common.select_all"), chord("terminal.select_all")))
         run_command("terminal.select_all", source, snap);
-    if (ImGui::MenuItem("Find...", chord("terminal.search")))
+    if (ImGui::MenuItem(i18n::trl("terminal.menu.find"), chord("terminal.search")))
         open_search();
     ImGui::Separator();
-    if (ImGui::MenuItem("Split right", chord("pane.split:right")))
+    if (ImGui::MenuItem(i18n::trl("cmd.pane.split.right"), chord("pane.split:right")))
         commands_.emplace_back("pane.split:right");
-    if (ImGui::MenuItem("Split down", chord("pane.split:down")))
+    if (ImGui::MenuItem(i18n::trl("cmd.pane.split.down"), chord("pane.split:down")))
         commands_.emplace_back("pane.split:down");
-    if (ImGui::MenuItem("Zoom pane", chord("pane.zoom")))
+    if (ImGui::MenuItem(i18n::trl("common.zoom_pane"), chord("pane.zoom")))
         commands_.emplace_back("pane.zoom");
-    if (ImGui::MenuItem("Rename pane..."))
+    if (ImGui::MenuItem(i18n::trl("terminal.menu.rename_pane")))
         commands_.emplace_back("pane.rename");
     // Where right-clicks go; it only matters while the program reads the mouse.
-    if (ImGui::MenuItem(right_click_to_program ? "Use AgentDesk right-click menu"
-                                               : "Send right-clicks to pane"))
+    if (ImGui::MenuItem(right_click_to_program ? i18n::trl("common.use_agentdesk_right_click_menu")
+                                               : i18n::trl("common.send_right_clicks_to_pane")))
         commands_.emplace_back(right_click_to_program ? "terminal.right_click:menu"
                                                       : "terminal.right_click:program");
-    if (!parent_name.empty() && ImGui::MenuItem(("Send back to " + parent_name).c_str()))
+    if (!parent_name.empty() &&
+        ImGui::MenuItem(
+            (i18n::trf("common.send_back_to_n", {parent_name}) + "###terminal.menu.send_back").c_str()))
         commands_.emplace_back("pane.park");
     ImGui::Separator();
-    if (ImGui::MenuItem("Close pane", chord("pane.close")))
+    if (ImGui::MenuItem(i18n::trl("common.close_pane"), chord("pane.close")))
         commands_.emplace_back("pane.close");
     ImGui::EndPopup();
 }
@@ -856,7 +861,7 @@ void TerminalView::draw_search_bar(ImVec2 area_min, ImVec2 area_max) {
         std::snprintf(count, sizeof count, "%d/%d", match_index_ + 1, static_cast<int>(matches_.size()));
     const float right = ImGui::CalcTextSize("00000/00000").x + ImGui::GetFrameHeight() * 3 + 24;
     ImGui::SetNextItemWidth(std::max(80.0f, w - right));
-    ImGui::InputTextWithHint("##q", "Find in terminal", search_buf_, sizeof search_buf_);
+    ImGui::InputTextWithHint("##q", i18n::tr("cmd.terminal.search"), search_buf_, sizeof search_buf_);
     const bool input_active = ImGui::IsItemActive();
     auto step = [&](int d) {
         if (matches_.empty())
@@ -1281,7 +1286,8 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     draw_context_menu(source, snap);
     draw_paste_popup(source);
     if (!notice_.empty()) {
-        ImGui::SetTooltip("%s", notice_.c_str());
+        // notice_ holds a key, translated here so a language switch shows at once.
+        ImGui::SetTooltip("%s", i18n::tr(notice_));
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             notice_.clear();
     }

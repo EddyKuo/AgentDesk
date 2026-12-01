@@ -96,13 +96,12 @@ double ambient_strength() {
 // Settings > Look > Theme: "Tint by agent state" (Off / Subtle) and "Also when done".
 bool look_ambient(App::State& s) {
     bool changed = false;
-    settings_row(s, "Tint by agent state", "When an agent needs you, the interface turns a little warmer.",
-                 px(78) * 2 + px(4), px(32));
-    changed |= segmented(s, "##ambient", s.settings.ambient, {{"off", "Off"}, {"subtle", "Subtle"}});
+    settings_row(s, tr("settings.ambient.label"), tr("settings.ambient.note"), px(78) * 2 + px(4), px(32));
+    changed |= segmented(s, "##ambient", s.settings.ambient,
+                         {{"off", tr("common.off")}, {"subtle", tr("settings.ambient.subtle")}});
     settings_row_done(s);
     if (s.settings.ambient == "subtle") {
-        settings_row(s, "Also when done", "A cooler tint, half as strong, while a finished agent is unseen.",
-                     px(36), px(20));
+        settings_row(s, tr("settings.ambient.done.label"), tr("settings.ambient.done.note"), px(36), px(20));
         if (settings_toggle("##ambient-done", s.settings.ambient_done)) {
             s.settings.ambient_done = !s.settings.ambient_done;
             changed = true;

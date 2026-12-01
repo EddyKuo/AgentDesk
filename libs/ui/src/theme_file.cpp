@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "agentdesk/ui/i18n.hpp"
+
 namespace agentdesk::ui::theme {
 
 namespace {
@@ -226,15 +228,15 @@ const std::array<Rgb, 16>& default_ansi() {
 
 std::string name_problem(const std::string& name, const std::vector<std::string>& builtin_ids) {
     if (name.empty())
-        return "Give the theme a name.";
+        return i18n::tr("theme_editor.name.empty");
     if (name.size() > 64)
-        return "Names are at most 64 characters.";
+        return i18n::tr("theme_editor.name.too_long");
     for (const char c : name)
         if (static_cast<unsigned char>(c) < 0x20 ||
             std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos)
-            return "Names can't contain < > : \" / \\ | ? *";
+            return i18n::tr("theme_editor.name.bad_chars");
     if (name.back() == '.' || name.back() == ' ' || name.front() == ' ')
-        return "Names can't start with a space or end with a space or a dot.";
+        return i18n::tr("theme_editor.name.edges");
     std::string upper;
     for (const char c : name.substr(0, name.find('.')))
         upper += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -243,16 +245,16 @@ std::string name_problem(const std::string& name, const std::vector<std::string>
                                             "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"};
     for (const char* r : kReserved)
         if (upper == r)
-            return "Windows reserves that name, so the file could not be shared with it.";
+            return i18n::tr("theme_editor.name.reserved");
     std::string lower;
     for (const char c : name)
         lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (std::find(builtin_ids.begin(), builtin_ids.end(), lower) != builtin_ids.end() ||
         lower.starts_with("preset-"))
-        return "A built-in theme already uses that name.";
+        return i18n::tr("theme_editor.name.builtin");
     for (const char* end : {"-graphite", "-ink", "-moss", "-paper"})
         if (lower.ends_with(end))
-            return std::string("Names can't end in \"") + end + "\" (older settings read that as a preset).";
+            return i18n::trf("theme_editor.name.preset_suffix", {end});
     return {};
 }
 

@@ -14,11 +14,11 @@ std::optional<std::string> update_label() {
     const auto c = core.ready && !core.updating && !core.managed ? core.ready : std::nullopt;
     const auto a = ui::updates::ready();
     if (a && c)
-        return "AgentDesk " + *a + " and agent-host " + *c + " are ready";
+        return trf("notice.update.both_ready", {*a, *c});
     if (a)
-        return "AgentDesk " + *a + " is ready";
+        return trf("notice.update.app_ready", {*a});
     if (c)
-        return "agent-host " + *c + " is ready";
+        return trf("notice.update.host_ready", {*c});
     return std::nullopt;
 }
 
@@ -55,15 +55,19 @@ float draw_update_pill(App::State& s) {
     const auto label = update_label();
     if (!label)
         return 0.0f;
-    const std::string dismissal = app_version ? "app:" + *app_version : *label;
+    // What was dismissed, in the same words in every language (the label is translated).
+    const auto core = ui::updates::core();
+    const std::string dismissal =
+        app_version ? "app:" + *app_version : "core:" + core.ready.value_or(std::string());
     if (s.update_dismissed == dismissal)
         return 0.0f;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float h = px(34);
-    const char* notes = app_ready ? "What changed" : "Open Updates";
+    const char* notes = app_ready ? tr("notice.update.what_changed") : tr("notice.update.open");
+    const char* restart = tr("notice.update.restart");
     const float label_w = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, label->c_str()).x;
     const float restart_w =
-        app_ready ? s.fonts.ui_bold->CalcTextSizeA(fpx(13), FLT_MAX, 0, "Restart").x + px(20) : 0.0f;
+        app_ready ? s.fonts.ui_bold->CalcTextSizeA(fpx(13), FLT_MAX, 0, restart).x + px(20) : 0.0f;
     const float notes_w = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, notes).x + px(12);
     const float gap = px(10);
     const float w =
@@ -90,8 +94,7 @@ float draw_update_pill(App::State& s) {
         const bool hov = ImGui::IsItemHovered();
         dl->AddRectFilled(ImVec2(x, cy - px(12)), ImVec2(x + restart_w, cy + px(12)),
                           hov ? alpha(g_pal->focus, 230) : g_pal->focus, px(12));
-        dl->AddText(s.fonts.ui_bold, fpx(13), ImVec2(x + px(10), cy - th * 0.5f), accent_foreground(),
-                    "Restart");
+        dl->AddText(s.fonts.ui_bold, fpx(13), ImVec2(x + px(10), cy - th * 0.5f), accent_foreground(), restart);
         x += restart_w + gap;
     }
     // The link, in the accent colour, opens the Updates page.
@@ -112,7 +115,7 @@ void draw_core_update_error(App::State& s, float bottom) {
     const auto core = ui::updates::core();
     if (!core.error || core.managed || s.core_update_error_dismissed == core.error)
         return;
-    const std::string text = "agent-host update failed: " + *core.error + " \xC2\xB7 Open Updates";
+    const std::string text = trf("notice.update.host_failed", {*core.error});
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float max_w = px(540);
     const float tw =
@@ -256,10 +259,10 @@ std::string peek_bar(App::State& s, const ui::SessionView& v, bool& close) {
     x += text_clipped(dl, s.fonts.ui_bold, fpx(12), ImVec2(x, cy - fpx(12) * 0.6f), g_pal->text,
                       s.pane_title(s.peek), px(260)) +
          px(8);
-    const char* word = att == Attention::kWorking   ? "working"
-                       : att == Attention::kBlocked ? "needs you"
-                       : att == Attention::kDone    ? "finished"
-                       : att == Attention::kIdle    ? "idle"
+    const char* word = att == Attention::kWorking   ? tr("common.working_2")
+                       : att == Attention::kBlocked ? tr("common.needs_you_2")
+                       : att == Attention::kDone    ? tr("common.finished")
+                       : att == Attention::kIdle    ? tr("common.idle_2")
                                                     : nullptr;
     if (word != nullptr) {  // only when there is a status
         dl->AddText(s.fonts.ui, fpx(12), ImVec2(x, cy - fpx(12) * 0.6f), attention_color(att), word);
@@ -267,7 +270,7 @@ std::string peek_bar(App::State& s, const ui::SessionView& v, bool& close) {
     }
     if (const auto pit = s.views_by_id.find(v.parent); pit != s.views_by_id.end())
         text_clipped(dl, s.fonts.ui, fpx(12), ImVec2(x, cy - fpx(12) * 0.6f), g_pal->dim,
-                     "from " + s.pane_title(v.parent), px(200));
+                     trf("peek.from", {s.pane_title(v.parent)}), px(200));
     // Buttons from the right: 20 px high, 8 px in, rounded 5, muted; hover background + foreground.
     const ImU32 muted = mix(g_pal->dim, g_pal->text, 0.4f);
     float bx = p.x + bw - px(12);
@@ -288,7 +291,8 @@ std::string peek_bar(App::State& s, const ui::SessionView& v, bool& close) {
     close = button("##peekx", "\xE2\x9C\x95") || dialog_outside_click();
     const bool has_pane = s.ws.find(s.peek).space >= 0;
     std::string cmd;
-    if (button("##go", has_pane ? "\xE2\x86\x97 go to" : "\xE2\x86\x97 keep"))
+    const std::string go = std::string("\xE2\x86\x97 ") + (has_pane ? tr("peek.go_to") : tr("peek.keep"));
+    if (button("##go", go.c_str()))
         cmd = has_pane ? "agent.focus:" + s.peek : "agent.keep:" + s.peek;
     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + px(34)));
     return cmd;

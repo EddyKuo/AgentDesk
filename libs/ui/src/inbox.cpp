@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "agentdesk/ui/i18n.hpp"
+
 namespace agentdesk::ui::inbox {
 
 namespace {
@@ -215,7 +217,7 @@ int after_removal(int removed, int count_after) {
 // ---------------------------------------------------------------- texts
 std::string waited(long long ms) {
     if (ms < 10'000)
-        return "now";
+        return i18n::tr("inbox.waited.now");
     const long long s = ms / 1000;
     if (s < 60)
         return std::to_string(s) + "s";
@@ -230,23 +232,23 @@ std::string waited(long long ms) {
 }
 
 std::string summary(int working, int idle) {
-    auto agents = [](int n) { return std::to_string(n) + (n == 1 ? " agent" : " agents"); };
+    using i18n::trnf;
     if (working <= 0 && idle <= 0)
-        return "No agents running";
+        return i18n::tr("inbox.summary.none");
     if (working > 0 && idle > 0)
-        return agents(working) + " working, " + std::to_string(idle) + " idle";
+        return trnf("inbox.summary.both", working, {std::to_string(idle)});
     if (working > 0)
-        return agents(working) + " working";
-    return agents(idle) + " idle";
+        return trnf("inbox.summary.working", working);
+    return trnf("inbox.summary.idle", idle);
 }
 
 std::string kind_label(std::string_view kind) {
     if (kind == "permission")
-        return "Permission";
+        return i18n::tr("common.permission");
     if (kind == "question")
-        return "Question";
+        return i18n::tr("common.question");
     if (kind == "auth")
-        return "Sign-in";
+        return i18n::tr("inbox.kind.auth");
     return {};
 }
 

@@ -130,7 +130,7 @@ Queue collect(App::State& s) {
             // finished rows do not ask for it (the same counts Pair's headers use).
             const GitInfo g = c.done ? s.git.get(v.cwd, machine) : s.git.with_changes(v.cwd, machine);
             if (g.repo) {
-                c.branch = g.branch == "HEAD" ? std::string("detached") : g.branch;
+                c.branch = g.branch == "HEAD" ? std::string(tr("common.detached")) : g.branch;
                 c.changed = g.changed_files;
             }
         }
@@ -374,8 +374,8 @@ std::string files_text(int n) {
     if (n < 0)
         return {};
     if (n == 0)
-        return "no changes";
-    return std::to_string(n) + (n == 1 ? " file changed" : " files changed");
+        return tr("common.no_changes");
+    return trnf("inbox.files_changed", n);
 }
 
 void draw_reply(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w) {
@@ -398,9 +398,8 @@ void draw_reply(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w)
         in.reply_focus_next = false;
     }
     ImGui::BeginDisabled(!c.can_input);
-    const std::string hint = c.can_input
-                                 ? "Reply to " + c.title + "\xE2\x80\xA6"
-                                 : std::string("Can't type here: another window controls this terminal");
+    const std::string hint =
+        c.can_input ? trf("inbox.reply_to", {c.title}) : std::string(tr("inbox.reply_locked"));
     const bool enter = ImGui::InputTextWithHint("##reply", hint.c_str(), in.reply, sizeof in.reply,
                                                 ImGuiInputTextFlags_EnterReturnsTrue);
     const bool active = ImGui::IsItemActive();
@@ -416,7 +415,7 @@ void draw_reply(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w)
     const std::string text = in.reply;
     const bool has_text = text.find_first_not_of(" \t") != std::string::npos;
     if (active && !has_text) {
-        const char* k = "Enter sends";
+        const char* k = tr("inbox.enter_sends");
         const ImVec2 ks = tok::measure(s, tt::kCaption, k);
         tok::text(s, dl, tt::kCaption, ImVec2(b.x - tok::gap_m() - ks.x, a.y + (h - ks.y) * 0.5f),
                   g_pal->faint, k);
@@ -442,7 +441,7 @@ void draw_reply(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w)
                     3, ink, 0, px(1.6f));
     if (hov && can) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetTooltip("Send with Enter");
+        ImGui::SetTooltip("%s", tr("inbox.send_tip"));
     }
     if ((enter || clicked) && can) {
         send_bytes(s, c.id, text, true, true);
@@ -485,7 +484,7 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
     const ImVec2 ip(x0, y + (m.head - px(kIcon)) * 0.5f);
     program_icon(dl, c.program, ip, px(kIcon), g_pal->text);
     const float tx = x0 + px(kIcon) + tok::gap_m() - px(2);
-    const std::string ago = c.unreachable ? std::string("offline") : ib::waited(c.waited_ms);
+    const std::string ago = c.unreachable ? std::string(tr("common.offline")) : ib::waited(c.waited_ms);
     const ImVec2 as = tok::measure(s, tt::kCaption, ago.c_str());
     const bool long_wait = c.waited_ms >= 10LL * 60 * 1000;
     const ImU32 ago_col = c.unreachable ? g_pal->needs_you : long_wait ? g_pal->needs_you : g_pal->dim;
@@ -519,7 +518,7 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
     const float inner = x1 - x0;
     if (c.message.empty()) {
         tok::text(s, dl, tt::kBody, ImVec2(x0, y + (m.msg_line - tok::size(tt::kBody)) * 0.5f), g_pal->faint,
-                  "No message in its report \xE2\x80\x94 the screen below shows what it asks.");
+                  tr("inbox.no_message"));
         y += m.msg_line;
     } else {
         const auto lines =
@@ -536,7 +535,7 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
     if (c.unreachable) {
         dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + m.preview), alpha(g_pal->card, 0xB0),
                           tok::radius_small());
-        const char* t = "Machine unreachable";
+        const char* t = tr("common.machine_unreachable");
         const ImVec2 ts = tok::measure(s, tt::kCaption, t);
         tok::text(s, dl, tt::kCaption, ImVec2((x0 + x1 - ts.x) * 0.5f, y + (m.preview - ts.y) * 0.5f),
                   g_pal->needs_you, t);
@@ -548,7 +547,7 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
     for (std::size_t i = 0; i < c.answers.size(); ++i) {
         const auto& q = c.answers[i];
         Button btn{q.label, std::to_string(i + 1), i == 0 ? Look::kPrimary : Look::kSecondary, c.can_input,
-                   "Sends " + ib::describe_send(q.send, q.enter)};
+                   trf("inbox.sends", {ib::describe_send(q.send, q.enter)})};
         if (bx + button_width(s, btn) > x1 - px(160))
             break;  // no room: the rest stay on the keys
         if (draw_button(s, dl, ("##qa" + std::to_string(i)).c_str(), ImVec2(bx, y), btn)) {
@@ -558,13 +557,14 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
         bx += button_width(s, btn) + tok::gap_s();
     }
     if (!selected) {
-        const Button reply{"Reply", "R", c.answers.empty() ? Look::kPrimary : Look::kQuiet, c.can_input, ""};
+        const Button reply{tr("inbox.reply"), "R", c.answers.empty() ? Look::kPrimary : Look::kQuiet,
+                           c.can_input, ""};
         if (bx + button_width(s, reply) <= x1 - px(160) &&
             draw_button(s, dl, "##replybtn", ImVec2(bx, y), reply))
             run_command(s, "inbox.reply:" + c.id);
     }
-    const Button open{"Open", "", Look::kSecondary, true, "Work in its terminal (Enter)"};
-    const Button snooze{"Snooze", "", Look::kQuiet, true, "Hide until it asks something new (S)"};
+    const Button open{tr("common.open"), "", Look::kSecondary, true, tr("inbox.open.tip")};
+    const Button snooze{tr("inbox.snooze"), "", Look::kQuiet, true, tr("inbox.snooze.tip")};
     float rx = x1 - button_width(s, open);
     if (draw_button(s, dl, "##open", ImVec2(rx, y), open))
         run_command(s, "inbox.open:" + c.id);
@@ -575,7 +575,7 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
     if (const auto st = s.inbox.sent.find(c.id); st != s.inbox.sent.end()) {
         const double age = tok::now_ms() - st->second;
         if (age < kSentMs) {
-            const char* t = "Sent";
+            const char* t = tr("inbox.sent");
             const ImVec2 ts = tok::measure(s, tt::kCaption, t);
             const float fx = rx - tok::gap_m() - ts.x;
             if (fx > bx) {
@@ -630,8 +630,8 @@ void draw_done_row(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float
     const float x0 = a.x + px(kStripe) + tok::gap_m();
     program_icon(dl, c.program, ImVec2(x0, a.y + (h - px(kIcon)) * 0.5f), px(kIcon), g_pal->text);
     const float tx = x0 + px(kIcon) + tok::gap_m() - px(2);
-    const Button open{"Open", "", Look::kSecondary, true, "Work in its terminal (Enter)"};
-    const Button dismiss{"Dismiss", "", Look::kQuiet, true, "Mark as seen (S)"};
+    const Button open{tr("common.open"), "", Look::kSecondary, true, tr("inbox.open.tip")};
+    const Button dismiss{tr("inbox.dismiss"), "", Look::kQuiet, true, tr("inbox.dismiss.tip")};
     float rx = b.x - tok::gap_m() - button_width(s, open);
     const float by = a.y + (h - px(kButtonH)) * 0.5f;
     if (draw_button(s, dl, "##open", ImVec2(rx, by), open))
@@ -643,8 +643,8 @@ void draw_done_row(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float
     const float ty = a.y + (h - px(tt::kBody.line) - px(tt::kCaption.line)) * 0.5f;
     text_clipped(dl, tok::font(s, tt::kBody), tok::size(tt::kBody), ImVec2(tx, ty + px(1)), g_pal->text,
                  c.title, max_w);
-    std::string line =
-        "Finished " + (c.waited_ms < 10'000 ? std::string("just now") : ib::waited(c.waited_ms) + " ago");
+    std::string line = c.waited_ms < 10'000 ? std::string(tr("inbox.finished_now"))
+                                            : trf("inbox.finished_ago", {ib::waited(c.waited_ms)});
     if (!c.message.empty())
         line += "  \xC2\xB7  " + c.message;
     else if (!c.where.empty())
@@ -775,20 +775,19 @@ void draw_zero(App::State& s, ImDrawList* dl, ImVec2 pos, ImVec2 size, const Que
     // The words rise into place with the check.
     const float rise = 1.0f - tt::ease_out(static_cast<float>(std::clamp((t - 0.15) / 0.5, 0.0, 1.0)));
     const int text_a = static_cast<int>(255 * (1.0f - rise));
-    const char* title = "Inbox zero";
+    const char* title = tr("inbox.zero.title");
     const ImVec2 tsz = s.fonts.ui_bold->CalcTextSizeA(fpx(18), FLT_MAX, 0, title);
     dl->AddText(s.fonts.ui_bold, fpx(18), ImVec2(cx - tsz.x * 0.5f, y + rise * px(6)),
                 alpha(g_pal->text, text_a), title);
     y += title_h + tok::gap_xs();
-    const char* hint = "Nothing needs you right now.";
+    const char* hint = tr("inbox.zero.hint");
     const ImVec2 hs = tok::measure(s, tt::kBody, hint);
     tok::text(s, dl, tt::kBody, ImVec2(cx - hs.x * 0.5f, y + rise * px(6)), alpha(g_pal->dim, text_a), hint);
     y += px(tt::kBody.line) + tok::gap_l();
     draw_summary(s, dl, cx, y, q.working, q.idle);
     y += px(tt::kBody.line);
     if (q.snoozed > 0) {
-        const std::string link = std::to_string(q.snoozed) +
-                                 (q.snoozed == 1 ? " snoozed card" : " snoozed cards") + " \xE2\x80\x94 show";
+        const std::string link = trnf("inbox.zero.show_snoozed", q.snoozed);
         const ImVec2 ls = tok::measure(s, tt::kCaption, link.c_str());
         const ImVec2 p(cx - ls.x * 0.5f, y + tok::gap_l());
         ImGui::SetCursorScreenPos(p);
@@ -811,10 +810,10 @@ float draw_clear_banner(App::State& s, ImDrawList* dl, ImVec2 a, float w, const 
     tok::draw_art(dl, tok::Art::kAllDone, ImVec2(a.x + tok::gap_l() + px(20), a.y + h * 0.5f), px(40));
     const float tx = a.x + tok::gap_l() + px(40) + tok::gap_m();
     tok::text(s, dl, tt::kTitle, ImVec2(tx, a.y + h * 0.5f - px(tt::kTitle.line)), g_pal->text,
-              "Nothing needs you");
+              tr("common.nothing_needs_you"));
     std::string sub = ib::summary(q.working, q.idle);
     if (q.snoozed > 0)
-        sub += "  \xC2\xB7  " + std::to_string(q.snoozed) + " snoozed";
+        sub += "  \xC2\xB7  " + trf("inbox.snoozed", {std::to_string(q.snoozed)});
     tok::text(s, dl, tt::kCaption, ImVec2(tx, a.y + h * 0.5f + px(2)), g_pal->dim, sub.c_str());
     return h;
 }
@@ -880,8 +879,8 @@ void queue_keys(App::State& s, const std::vector<const Card*>& items) {
 // The two-part order switch (Newest | Oldest), 26 px high; returns its left edge.
 float order_switch(App::State& s, ImDrawList* dl, float right, float cy) {
     const char* keys[] = {"newest", "oldest"};
-    const char* labels[] = {"Newest", "Oldest"};
-    const char* tips[] = {"Newest waiting first", "Longest waiting first"};
+    const char* labels[] = {tr("inbox.order.newest"), tr("inbox.order.oldest")};
+    const char* tips[] = {tr("inbox.order.newest.tip"), tr("inbox.order.oldest.tip")};
     const float sw = px(60), h = px(24);
     const float w = sw * 2 + px(4);
     const ImVec2 a(right - w, cy - (h + px(4)) * 0.5f);
@@ -936,20 +935,20 @@ void draw_inbox_bar(App::State& s, ImVec2 pos, float w, float h) {
     right = layout_bar_buttons(s, right, cy, "inbox.toggle") - tok::gap_m();
     right = order_switch(s, dl, right, cy) - tok::gap_m();
     const Queue q = s.host->connected() ? collect(s) : Queue{};
-    const char* title = "Inbox";
+    const char* title = tr("common.inbox");
     const ImVec2 t = tok::measure(s, tt::kTitle, title);
     tok::text(s, dl, tt::kTitle, ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
     float px_left = x + t.x + tok::gap_m();
     if (!q.blocked.empty()) {
-        const std::string n =
-            std::to_string(q.blocked.size()) + (q.blocked.size() == 1 ? " needs you" : " need you");
+        const std::string n = trnf("common.n_needs_you", static_cast<long long>(q.blocked.size()));
         px_left += pill(s, dl, px_left, cy, n, g_pal->needs_you) + tok::gap_s();
     }
     if (!q.done.empty())
-        px_left +=
-            pill(s, dl, px_left, cy, std::to_string(q.done.size()) + " done", g_pal->done) + tok::gap_s();
+        px_left += pill(s, dl, px_left, cy, trf("common.n_done", {std::to_string(q.done.size())}),
+                        g_pal->done) +
+                   tok::gap_s();
     if (q.snoozed > 0) {
-        const std::string z = std::to_string(q.snoozed) + " snoozed";
+        const std::string z = trf("inbox.snoozed", {std::to_string(q.snoozed)});
         const ImVec2 zs = tok::measure(s, tt::kCaption, z.c_str());
         if (px_left + zs.x < right) {
             ImGui::SetCursorScreenPos(ImVec2(px_left, cy - zs.y * 0.5f));
@@ -959,7 +958,7 @@ void draw_inbox_bar(App::State& s, ImVec2 pos, float w, float h) {
                       z.c_str());
             if (hov) {
                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                ImGui::SetTooltip("Show the snoozed cards again");
+                ImGui::SetTooltip("%s", tr("inbox.unsnooze.tip"));
             }
             if (clicked)
                 run_command(s, "inbox.unsnooze");
@@ -993,13 +992,12 @@ void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
     }
     if (!s.host->connected()) {
         StateCard card;
-        card.title =
-            s.machine_loading("") ? "Connecting to agent-host\xE2\x80\xA6" : "agent-host is not running";
+        card.title = s.machine_loading("") ? tr("common.connecting_to_agent_host_2") : tr("common.agent_host_is_not_running");
         card.kind = s.machine_loading("") ? CardKind::kLoading : CardKind::kError;
-        card.hint = "The Inbox lists the agents agent-host runs that need you.";
+        card.hint = tr("inbox.no_host.hint");
         if (!s.machine_loading("")) {
             card.detail = s.host->last_error();
-            card.buttons = {{"Retry", "", [&s] { s.host->request_start_host(); }}};
+            card.buttons = {{tr("common.retry"), "", [&s] { s.host->request_start_host(); }}};
         }
         draw_state_card(s, pos, size, card);
         return;
@@ -1119,13 +1117,13 @@ void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
         tok::keep_animating();
     }
     if (blocked_head >= 0)
-        draw_section(s, dl, ImVec2(x, list_top + blocked_head), w, "NEEDS YOU",
+        draw_section(s, dl, ImVec2(x, list_top + blocked_head), w, tr("inbox.section.needs_you"),
                      static_cast<int>(q.blocked.size()), g_pal->needs_you);
     if (banner_y >= 0)
         draw_clear_banner(s, dl, ImVec2(x, list_top + banner_y), w, q);
     if (done_head >= 0)
-        draw_section(s, dl, ImVec2(x, list_top + done_head), w, "DONE", static_cast<int>(q.done.size()),
-                     g_pal->done);
+        draw_section(s, dl, ImVec2(x, list_top + done_head), w, tr("inbox.section.done"),
+                     static_cast<int>(q.done.size()), g_pal->done);
     const float dt = ImGui::GetIO().DeltaTime;
     for (const auto& sl : slots) {
         float& cur = in.top.try_emplace(sl.card->id, sl.top).first->second;

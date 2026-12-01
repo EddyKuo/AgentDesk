@@ -95,7 +95,7 @@ int card_body(App::State& s, const ui::tips::Card& card) {
     // A small label over the title says what this is.
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        tok::text(s, dl, ui::tokens::kCaption, p, g_pal->focus, "LAYOUT TIPS");
+        tok::text(s, dl, ui::tokens::kCaption, p, g_pal->focus, tr("tips.caption"));
         ImGui::Dummy(ImVec2(w, px(ui::tokens::kCaption.line) + tok::gap_xs()));
     }
     int result = overlay_title(s, card.title.c_str(), EscChip::kButton, 18.0f) ? 1 : 0;
@@ -119,8 +119,7 @@ int card_body(App::State& s, const ui::tips::Card& card) {
     tok::hline(dl, f.x, f.x + w, f.y, g_pal->border);  // a crisp 1 px line
     const float bh = px(32);
     const float by = f.y + px(14);
-    const char* ok = "Got it";
-    const float bw = ImGui::CalcTextSize(ok).x + px(40);
+    const float bw = ImGui::CalcTextSize(tr("common.got_it")).x + px(40);
     ImGui::SetCursorScreenPos(ImVec2(f.x + w - bw, by));
     ImGui::PushStyleColor(ImGuiCol_Button, v4(g_pal->focus));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, v4(alpha(g_pal->focus, 220)));
@@ -128,13 +127,13 @@ int card_body(App::State& s, const ui::tips::Card& card) {
     // White on the accent as elsewhere, black on a pale accent (Phosphor's) where white would not read.
     const bool dark_ink = ui::color::contrast(rgb_of(g_pal->focus), 0xffffff) < 3.0;
     ImGui::PushStyleColor(ImGuiCol_Text, dark_ink ? ImVec4(0, 0, 0, 1) : v4(accent_foreground()));
-    if (ImGui::Button(ok, ImVec2(bw, bh)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+    if (ImGui::Button(trl("common.got_it"), ImVec2(bw, bh)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
         result = 1;
     ImGui::PopStyleColor(4);
-    const float lt = s.fonts.ui->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, "Don't show tips").y;
-    if (text_link(s, "##tips-off", "Don't show tips", ImVec2(f.x, by + (bh - lt) * 0.5f - px(1)),
-                  g_pal->faint))
+    const char* off = tr("tips.dont_show");
+    const float lt = s.fonts.ui->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, off).y;
+    if (text_link(s, "##tips-off", off, ImVec2(f.x, by + (bh - lt) * 0.5f - px(1)), g_pal->faint))
         result = 2;
     ImGui::SetCursorScreenPos(ImVec2(f.x, by + bh));
     ImGui::Dummy(ImVec2(w, 0));
@@ -201,17 +200,16 @@ std::optional<std::string> exec_tips_command(App::State& s, const std::string& n
     if (key.empty())
         key = "workspace";
     if (!ui::tips::card(key))
-        return "No tips for \"" + key + "\"";
+        return trf("tips.none_for", {key});
     s.layout_tips.request = key;
     return std::string();
 }
 
 bool look_tips_row(App::State& s) {
     bool changed = false;
-    const char* show = "Show tips for this layout";
+    const char* show = tr("tips.settings.show");
     const ImVec2 bs = settings_button_size(s, show);
-    settings_row(s, "Layout tips", "A short card the first time each layout opens.", bs.x + px(12) + px(36),
-                 bs.y);
+    settings_row(s, tr("tips.settings.label"), tr("tips.settings.note"), bs.x + px(12) + px(36), bs.y);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     if (settings_button(s, "##tips-show", show)) {
         exec_tips_command(s, "layout.tips", "");

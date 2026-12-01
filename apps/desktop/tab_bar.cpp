@@ -51,7 +51,7 @@ void draw_new_menu_agents(App::State& s, ui::HostClient* mh,
                           const std::vector<std::pair<std::string, std::string>>& profiles) {
     ImGui::Dummy(ImVec2(0, px(2)));
     ImGui::PushFont(s.fonts.ui_medium, 11);
-    ImGui::TextDisabled("Start an agent");
+    ImGui::TextDisabled("%s", tr("tabbar.new_menu.start_agent"));
     ImGui::PopFont();
     const ImGuiIO& io = ImGui::GetIO();
     const bool plain = !io.KeyCtrl && !io.KeyAlt && !io.KeySuper;
@@ -74,8 +74,8 @@ void draw_new_menu_agents(App::State& s, ui::HostClient* mh,
     if (profiles.empty()) {
         ImGui::PushFont(s.fonts.ui, 12);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(9));
-        ImGui::TextDisabled("%s", mh->connected() ? "Checking installed agents\xE2\x80\xA6"
-                                                  : "Could not check installed agents");
+        ImGui::TextDisabled("%s", mh->connected() ? tr("tabbar.new_menu.checking_agents")
+                                                  : tr("tabbar.new_menu.check_failed"));
         ImGui::PopFont();
         return;
     }
@@ -87,7 +87,7 @@ void draw_new_menu_agents(App::State& s, ui::HostClient* mh,
             continue;
         ++missing;
         const ui::Program prog = program_of_profile({}, key);
-        new_menu_row(s, nullptr, label, "not installed", "", false, &prog);
+        new_menu_row(s, nullptr, label, tr("tabbar.new_menu.not_installed"), "", false, &prog);
     }
 }
 
@@ -100,7 +100,7 @@ void draw_new_menu(App::State& s) {
     if (!ImGui::BeginPopup("##newmenu"))
         return;
     menu_keys();
-    new_menu_row(s, ui::icon::kTerminal, "Terminal", s.keymap.chord_for("tab.new"), "tab.new");
+    new_menu_row(s, ui::icon::kTerminal, tr("common.terminal"), s.keymap.chord_for("tab.new"), "tab.new");
     const std::string machine = s.ws.active() != nullptr ? s.ws.active()->machine : std::string();
     ui::HostClient* mh = s.host_for(machine);
     const auto profiles = mh->profiles();
@@ -113,9 +113,9 @@ void draw_new_menu(App::State& s) {
     ImGui::Separator();
     // The worktree rows need an open space and have no key hint.
     const bool space = s.ws.active() != nullptr;
-    new_menu_row(s, ui::icon::kPlus, "New space", s.keymap.chord_for("space.new"), "space.new");
-    new_menu_row(s, ui::icon::kBranch, "New worktree\xE2\x80\xA6", "", "worktree.new", space);
-    new_menu_row(s, ui::icon::kBranch, "Open worktree\xE2\x80\xA6", "", "worktree.open", space);
+    new_menu_row(s, ui::icon::kPlus, tr("common.new_space"), s.keymap.chord_for("space.new"), "space.new");
+    new_menu_row(s, ui::icon::kBranch, tr("tabbar.new_menu.new_worktree"), "", "worktree.new", space);
+    new_menu_row(s, ui::icon::kBranch, tr("tabbar.new_menu.open_worktree"), "", "worktree.open", space);
     ImGui::EndPopup();
 }
 
@@ -178,9 +178,9 @@ float draw_panel_buttons(App::State& s, ImDrawList* dl, ImVec2 pos, float height
         return std::find(s.settings.panels.begin(), s.settings.panels.end(), p) != s.settings.panels.end();
     };
     if (wants("changes"))
-        panel_button("##p-changes", ui::icon::kChanges, "Changes", "changes");
+        panel_button("##p-changes", ui::icon::kChanges, tr("common.changes"), "changes");
     if (wants("files"))
-        panel_button("##p-files", ui::icon::kFile, "Files", "files");
+        panel_button("##p-files", ui::icon::kFile, tr("common.files"), "files");
     return right;
 }
 
@@ -269,12 +269,12 @@ void scroll_to_active_tab(App::State& s, const std::vector<TabItem>& items, int 
 void tab_menu(App::State& s, const ui::Tab& tab, std::string& close_tab) {
     if (!begin_menu("##tabctx"))
         return;
-    if (menu_row(s, ui::icon::kEdit, "Rename", s.keymap.chord_for("tab.rename")))
+    if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("tab.rename")))
         run_command(s, "tab.rename:" + tab.id);
-    if (menu_row(s, ui::icon::kPlus, "New tab", s.keymap.chord_for("tab.new")))
+    if (menu_row(s, ui::icon::kPlus, trl("common.new_tab"), s.keymap.chord_for("tab.new")))
         run_command(s, "tab.new");
     menu_separator();
-    if (menu_row(s, ui::icon::kClose, "Close", s.keymap.chord_for("tab.close")))
+    if (menu_row(s, ui::icon::kClose, trl("common.close"), s.keymap.chord_for("tab.close")))
         close_tab = tab.id;
     ImGui::EndPopup();
 }
@@ -437,7 +437,8 @@ void draw_tab_bar(App::State& s, ImVec2 pos, float width, float height) {
     // bring it back, so a sidebar button leads the bar while it is hidden.
     if (const lay::Node* side = s.layout().tree.find("sidebar"); side != nullptr && side->hidden) {
         const std::string chord = s.keymap.chord_for("sidebar.toggle");
-        const std::string tip = chord.empty() ? std::string("Show sidebar") : "Show sidebar  " + chord;
+        const std::string tip = chord.empty() ? std::string(tr("common.show_sidebar"))
+                                            : std::string(tr("common.show_sidebar")) + "  " + chord;
         if (icon_button(s, "##sidebar-show", ui::icon::kSidebar, ImVec2(x, pos.y + (height - px(26)) * 0.5f),
                         px(26), fpx(15), tip.c_str(), g_pal->dim))
             run_command(s, "sidebar.toggle");
@@ -477,13 +478,13 @@ void draw_status_bar(App::State& s, ImVec2 pos, float width, float height) {
               ImVec2(x + px(6.5f), cy), connected ? g_pal->dim : g_pal->needs_you);
     x += px(13) + px(6);
     if (!s.host->connected()) {
-        text("agent-host disconnected: " + s.host->last_error(), g_pal->needs_you);
+        text(trf("status_bar.host_disconnected", {s.host->last_error()}), g_pal->needs_you);
         ImGui::SetCursorScreenPos(ImVec2(x + px(8), pos.y + px(3)));
-        if (ImGui::SmallButton("Start host"))
+        if (ImGui::SmallButton(trl("status_bar.start_host")))
             s.host->request_start_host();
         x += px(90);
     } else {
-        text(machine.empty() ? std::string("This computer") : machine, g_pal->dim);
+        text(machine.empty() ? std::string(tr("common.this_computer")) : machine, g_pal->dim);
     }
     x += px(16);
     const std::string fid = s.ws.focused_session();
@@ -492,7 +493,7 @@ void draw_status_bar(App::State& s, ImVec2 pos, float width, float height) {
         if (g.repo && !g.branch.empty()) {
             draw_icon(s, dl, ui::icon::kBranch, fpx(13), ImVec2(x + px(6.5f), cy), g_pal->dim);
             x += px(13) + px(6);
-            text(g.branch == "HEAD" ? "(detached)" : g.branch, g_pal->dim);
+            text(g.branch == "HEAD" ? std::string(tr("git.detached")) : g.branch, g_pal->dim);
             x += px(16);
         }
     }
@@ -505,17 +506,17 @@ void draw_status_bar(App::State& s, ImVec2 pos, float width, float height) {
     }
     dl->AddCircleFilled(ImVec2(x + px(3), cy), px(3), g_pal->faint);
     x += px(12);
-    text(std::to_string(agents) + (agents == 1 ? " agent" : " agents"), g_pal->dim);
+    text(trnf("common.n_agent", agents), g_pal->dim);
     if (need > 0)
-        text(" \xC2\xB7 " + std::to_string(need) + (need == 1 ? " needs you" : " need you"),
-             g_pal->needs_you);
+        text(" \xC2\xB7 " + trnf("common.n_needs_you", need), g_pal->needs_you);
     if (s.host->host_dies_with_launcher()) {
         x += px(16);
-        text("host ends when the launching terminal closes", g_pal->working);
+        text(tr("status_bar.host_dies_with_launcher"), g_pal->working);
     }
     // The palette hint; a click opens the palette. Without a key bound it just reads "commands".
     const std::string chord = s.keymap.chord_for("app.palette");
-    const std::string hint = chord.empty() ? std::string("commands") : chord + "  commands";
+    const std::string hint = chord.empty() ? std::string(tr("common.commands"))
+                                         : chord + "  " + tr("common.commands");
     const float hw = s.fonts.ui->CalcTextSizeA(fs, FLT_MAX, 0, hint.c_str()).x;
     const ImVec2 ha(pos.x + width - px(14) - hw, pos.y);
     if (ha.x > x + px(16)) {

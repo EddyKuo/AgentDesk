@@ -30,7 +30,7 @@ void draw_resize_hint(App::State& s) {
     if (k <= 0.0f)
         return;
     const char* keys = "H J K L";
-    const char* rest = "resize  \xC2\xB7  Shift for small steps  \xC2\xB7  Esc to finish";
+    const char* rest = tr("terminals.resize_hint");
     const ImVec2 kw = tok::measure(s, ui::tokens::kCaption, keys);
     const ImVec2 rw = tok::measure(s, ui::tokens::kBody, rest);
     const float h = px(32);
@@ -150,17 +150,17 @@ bool terminals_gapless(const App::State& s) {
 bool look_terminals_options(App::State& s) {
     bool changed = false;
     auto& st = s.settings.styles;
-    settings_row(s, "Square corners", "Panes with straight edges, like a tiling window manager.", px(36),
-                 px(20));
+    settings_row(s, tr("terminals.square.label"), tr("terminals.square.note"), px(36), px(20));
     if (settings_toggle("##tm-square", st.terminals_square)) {
         st.terminals_square = !st.terminals_square;
         changed = true;
     }
     settings_row_done(s);
     const std::string chord = style_chord_for(s, "terminals.gaps");
-    const std::string note = "Space around and between panes." +
-                             (chord.empty() ? std::string() : " " + chord + " turns it off and on.");
-    settings_row(s, "Gaps", note.c_str(), px(36) + tok::gap_m() + px(kStepperW), px(kStepperH));
+    const std::string note =
+        chord.empty() ? std::string(tr("terminals.gaps.note")) : trf("terminals.gaps.note_key", {chord});
+    settings_row(s, tr("terminals.gaps.label"), note.c_str(), px(36) + tok::gap_m() + px(kStepperW),
+                 px(kStepperH));
     if (settings_toggle("##tm-gaps-on", st.terminals_gaps_on)) {
         st.terminals_gaps_on = !st.terminals_gaps_on;
         changed = true;
@@ -177,7 +177,7 @@ bool look_terminals_options(App::State& s) {
 std::optional<std::string> exec_terminals_command(App::State& s, const std::string& name) {
     if (name == "terminals.resize_mode" || name == "tiling.resize_mode") {
         if (s.settings.focus_on)
-            return std::string("not in Focus mode");
+            return std::string(tr("terminals.not_in_focus"));
         if (s.styles.resize.on)
             leave_resize(s);
         else

@@ -135,9 +135,10 @@ std::vector<std::pair<std::string, std::string>> SshConfigReader::hosts() const 
                           : h.hostname.empty() ? h.user
                                                : h.user + "@" + h.hostname;
         if (sub.empty() && !h.aliases.empty()) {
-            sub = "also ";
+            std::string names;
             for (std::size_t i = 0; i < h.aliases.size(); ++i)
-                sub += (i ? ", " : "") + h.aliases[i];
+                names += (i ? ", " : "") + h.aliases[i];
+            sub = trf("machine.add.also", {names});
         }
         out.emplace_back(h.alias, sub);
     }
@@ -238,11 +239,7 @@ void follow_pending_adds(App::State& s) {
                 low.find("permission denied") != std::string::npos || low.find("login") != std::string::npos;
             if (answer) {
                 s.machine_add_pending.insert(target);
-                it->second =
-                    "Couldn't add " + target +
-                    " here: it needs you to answer something (a password, a new host key, or installing "
-                    "AgentDesk there). Run `ssh " +
-                    shell_arg(target) + "` in a terminal, then add it again.";
+                it->second = trf("machine.add.needs_answer", {target, shell_arg(target)});
             } else {
                 it->second = why;
             }
@@ -286,7 +283,9 @@ void host_row(App::State& s, const std::string& target, const std::string& label
     draw_icon(s, d, ui::icon::kServer, fpx(15), ImVec2(a.x + px(17), cy), g_pal->dim);
     d->AddText(s.fonts.ui, fpx(13), ImVec2(a.x + px(35), cy - fpx(13) * 0.6f), g_pal->text, label.c_str());
     const float lw = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, label.c_str()).x;
-    const char* right = done ? "\xE2\x9C\x93 Added" : adding ? "Connecting" : "Add";
+    const char* right = done     ? tr("machine.add.added")
+                        : adding ? tr("machine.add.connecting")
+                                 : tr("common.add");
     const bool button = !done && !adding;
     const float rtw = (button ? s.fonts.ui_medium : s.fonts.ui)->CalcTextSizeA(fpx(12), FLT_MAX, 0, right).x;
     const float rw_right = button ? rtw + px(20) : adding ? px(12) + px(6) + rtw : rtw;
@@ -321,7 +320,7 @@ void host_row(App::State& s, const std::string& target, const std::string& label
         ImGui::PopTextWrapPos();
         if (s.machine_add_pending.contains(target)) {
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(35));
-            copy_ssh_button(s, target, "Copy", "Copied");
+            copy_ssh_button(s, target, trl("common.copy"), trl("common.copied"));
         }
         ImGui::Dummy(ImVec2(0, px(6)));
     }
@@ -350,14 +349,15 @@ void typed_target_state(App::State& s, const std::string& typed) {
         const float h = std::round(fpx(12) * 1.3f);
         status_mark(s, d, p.x - px(1), p.y + h * 0.5f, Attention::kWorking, true);
         d->AddText(s.fonts.ui, fpx(12), ImVec2(p.x + px(12) + px(6), p.y + (h - fpx(12)) * 0.5f), g_pal->dim,
-                   "Connecting");
+                   tr("machine.add.connecting"));
         ImGui::Dummy(ImVec2(px(100), h));
     } else {
         ImGui::TextColored(v4(g_pal->needs_you), "%s", st->second.c_str());
     }
     ImGui::PopTextWrapPos();
     if (s.machine_add_pending.contains(typed))
-        copy_ssh_button(s, typed, "Copy##t", "Copied##t");
+        copy_ssh_button(s, typed, (std::string(tr("common.copy")) + "###copy-t").c_str(),
+                        (std::string(tr("common.copied")) + "###copied-t").c_str());
 }
 
 }  // namespace
@@ -378,15 +378,13 @@ void draw_machine_add(App::State& s) {
     pop_overlay_style();
     if (!open)
         return;
-    const bool close = overlay_title(s, "Add a machine");
+    const bool close = overlay_title(s, tr("common.add_a_machine"));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(g_pal->dim));
-    ImGui::TextWrapped(
-        "A server, a desktop at home: AgentDesk reaches it over ssh, and agents there keep running while "
-        "this PC sleeps. It needs AgentDesk there and key-based ssh login.");
+    ImGui::TextWrapped("%s", tr("machine.add.intro"));
     ImGui::PopStyleColor();
     ImGui::Dummy(ImVec2(0, px(6)));
     follow_pending_adds(s);
-    section_title(s, s.ssh_hosts.empty() ? "Your ssh config lists no hosts" : "From your ssh config",
+    section_title(s, s.ssh_hosts.empty() ? tr("machine.add.no_hosts") : tr("machine.add.from_config"),
                   px(16) - px(6));
     // The ssh config's hosts scroll past 280 px.
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, px(280)));
@@ -398,7 +396,7 @@ void draw_machine_add(App::State& s) {
     for (const auto& m : s.settings.machines)
         if (machine_added(s, m.target))
             host_row(s, m.target, m.name, m.target);
-    section_title(s, "Or type how ssh reaches it", px(14));
+    section_title(s, tr("machine.add.type_target"), px(14));
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - px(90));
     if (ImGui::IsWindowAppearing())
         ImGui::SetKeyboardFocusHere();  // the field has the keyboard on open
@@ -408,7 +406,7 @@ void draw_machine_add(App::State& s) {
     const std::string typed = trimmed(s.machine_buf);
     ImGui::BeginDisabled(typed.empty());
     primary_button_style(true);
-    const bool go = ImGui::Button("Add", ImVec2(px(80), 0)) || enter;
+    const bool go = ImGui::Button(trl("common.add"), ImVec2(px(80), 0)) || enter;
     primary_button_style(false);
     ImGui::EndDisabled();
     if (go && !typed.empty())

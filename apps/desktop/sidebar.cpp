@@ -179,26 +179,26 @@ void space_menu(App::State& s, int i) {
             break;
         }
     }
-    if (menu_row(s, ui::icon::kEdit, "Rename", s.keymap.chord_for("space.rename"))) {
+    if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("space.rename"))) {
         s.ws.select_space(i);
         open_rename(s, "space", sp.id, sp.name);
     }
     if (g.repo) {
-        if (menu_row(s, ui::icon::kBranch, "New worktree", s.keymap.chord_for("worktree.new"))) {
+        if (menu_row(s, ui::icon::kBranch, trl("common.new_worktree"), s.keymap.chord_for("worktree.new"))) {
             s.ws.select_space(i);
             run_command(s, "worktree.new");
         }
-        if (menu_row(s, ui::icon::kBranch, "Open worktree")) {
+        if (menu_row(s, ui::icon::kBranch, trl("cmd.worktree.open"))) {
             s.ws.select_space(i);
             run_command(s, "worktree.open");
         }
-        if (g.worktree && menu_row(s, ui::icon::kBranch, "Remove worktree")) {
+        if (g.worktree && menu_row(s, ui::icon::kBranch, trl("cmd.worktree.remove"))) {
             s.ws.select_space(i);
             run_command(s, "worktree.remove");
         }
     }
     menu_separator();
-    if (menu_row(s, ui::icon::kClose, "Close", s.keymap.chord_for("space.close")))
+    if (menu_row(s, ui::icon::kClose, trl("common.close"), s.keymap.chord_for("space.close")))
         confirm_close_space(s, i);
 }
 
@@ -214,9 +214,10 @@ void remember_space_folders(App::State& s) {
 // own: a Windows machine has several (PowerShell 7, Windows PowerShell, cmd, WSL).
 void draw_spaces_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w, bool rail) {
     if (!rail) {
-        const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, "Spaces");
+        const char* heading = tr("common.spaces");
+        const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, heading);
         dl->AddText(s.fonts.ui_medium, fpx(11.5f), ImVec2(pos.x + px(16), pos.y + (px(31) - t.y) * 0.5f),
-                    g_pal->faint, "Spaces");
+                    g_pal->faint, heading);
     }
     const float b = px(26);
     const ImVec2 bp = rail ? ImVec2(pos.x + (w - b) * 0.5f, pos.y + px(2))
@@ -275,19 +276,19 @@ void draw_machine_header(SpaceList& L, const std::string& machine, ImVec2 a) {
         // "<machine> · <state>", or "This computer".
         if (hov)
             ImGui::SetTooltip("%s", machine.empty()
-                                        ? "This computer"
+                                        ? tr("common.this_computer")
                                         : (machine + " \xC2\xB7 " + s.machine_state(machine)).c_str());
     } else {
         float x = a.x + px(8);
         draw_icon(s, d, machine_icon, fpx(13), ImVec2(x + px(6.5f), cy), g_pal->faint);
         x += px(13) + px(7);
-        const std::string label = machine.empty() ? std::string("This computer") : machine;
+        const std::string label = machine.empty() ? std::string(tr("common.this_computer")) : machine;
         const float right = a.x + rw - px(8) - px(11) - px(7) - px(6) - px(7) - (on ? px(18) : 0.0f);
         const float nw = text_clipped(d, s.fonts.ui, fpx(11), ImVec2(x, cy - fpx(11) * 0.6f), g_pal->faint,
                                       label, right - x);
         if (!on && !machine.empty())
             text_clipped(d, s.fonts.ui, fpx(11), ImVec2(x + nw + px(7), cy - fpx(11) * 0.6f), g_pal->faint,
-                         "unreachable", right - x - nw - px(7));
+                         tr("common.unreachable"), right - x - nw - px(7));
         if (on)
             draw_icon(s, d, ui::icon::kPlus, fpx(12), ImVec2(plus_x + px(8), cy),
                       over_plus ? g_pal->text : g_pal->faint);
@@ -324,7 +325,7 @@ float draw_machine_empty_row(SpaceList& L, const std::string& machine, ImVec2 a0
     const float ecy = e.y + row_h * 0.5f;
     if (loading) {
         // 8 px in (centred in the rail), 12 px faint.
-        const char* text = rail ? "\xE2\x80\xA6" : "Loading\xE2\x80\xA6";
+        const char* text = rail ? "\xE2\x80\xA6" : tr("common.loading");
         const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, text);
         d->AddText(s.fonts.ui, fpx(12),
                    ImVec2(rail ? e.x + (ew - t.x) * 0.5f : e.x + px(8), ecy - t.y * 0.5f), g_pal->faint,
@@ -340,13 +341,14 @@ float draw_machine_empty_row(SpaceList& L, const std::string& machine, ImVec2 a0
         d->AddRect(bp, ImVec2(bp.x + bs, bp.y + bs), c, px(5));
         draw_icon(s, d, ui::icon::kPlus, fpx(10), ImVec2(bp.x + bs * 0.5f, ecy), c);
         if (hov)
-            ImGui::SetTooltip("New space on %s", machine.empty() ? "this computer" : machine.c_str());
+            ImGui::SetTooltip("%s", machine.empty() ? tr("sidebar.machine.new_space_here")
+                                                    : trf("sidebar.machine.new_space_on", {machine}).c_str());
     } else {
         // 8 px in, then the 12 px plus, a 7 px gap and the words.
         draw_icon(s, d, ui::icon::kPlus, fpx(12), ImVec2(e.x + px(8) + px(6), ecy), c);
-        const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, "New space there");
-        d->AddText(s.fonts.ui, fpx(12), ImVec2(e.x + px(8) + px(12) + px(7), ecy - t.y * 0.5f), c,
-                   "New space there");
+        const char* words = tr("sidebar.machine.new_space_there");
+        const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, words);
+        d->AddText(s.fonts.ui, fpx(12), ImVec2(e.x + px(8) + px(12) + px(7), ecy - t.y * 0.5f), c, words);
     }
     if (clicked)
         run_command(s, "space.new_on:" + machine);
@@ -663,11 +665,11 @@ namespace {
 std::string ago_ms(long long ms) {
     const long long m = std::max(0LL, ms) / 60000;
     if (m < 1)
-        return "<1m";
+        return tr("sidebar.ago.under_minute");
     if (m < 60)
-        return std::to_string(m) + "m";
+        return trf("common.n_m", {std::to_string(m)});
     const long long h = m / 60;
-    return h < 24 ? std::to_string(h) + "h" : std::to_string(h / 24) + "d";
+    return h < 24 ? trf("common.n_h", {std::to_string(h)}) : trf("common.n_d", {std::to_string(h / 24)});
 }
 
 // Stamps the agents whose state changed, for the time column and the priority sort. Done and idle
@@ -884,15 +886,15 @@ void draw_agents_sort_menu(App::State& s, bool by_priority) {
         return;
     const ImVec2 m = ImGui::GetCursorScreenPos();
     ImGui::GetWindowDrawList()->AddText(s.fonts.ui, fpx(11), ImVec2(m.x + px(8), m.y + px(4)), g_pal->faint,
-                                        "Sort agents");
+                                        tr("sidebar.agents.sort_caption"));
     ImGui::Dummy(ImVec2(px(190), px(4) + fpx(11) * 1.15f + px(6)));
     struct Sort {
         const char* id;
         const char* label;
         const char* icon;
     };
-    for (const Sort& o : {Sort{"priority", "Priority", ui::icon::kClock},
-                          Sort{"space", "Grouped by space", ui::icon::kLayers}}) {
+    for (const Sort& o : {Sort{"priority", trl("sidebar.agents.sort.priority"), ui::icon::kClock},
+                          Sort{"space", trl("sidebar.agents.sort.space"), ui::icon::kLayers}}) {
         const bool on = (o.id == std::string("space")) != by_priority;
         if (menu_row(s, o.icon, o.label)) {
             s.settings.agents_sort = o.id;
@@ -912,10 +914,12 @@ void draw_agents_sort_menu(App::State& s, bool by_priority) {
 // icon.
 void draw_agents_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w, bool by_priority) {
     const float hy = pos.y + px(14);
-    const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, "Agents");
+    const char* heading = tr("common.agents");
+    const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, heading);
     dl->AddText(s.fonts.ui_medium, fpx(11.5f), ImVec2(pos.x + px(16), hy + (px(22) - t.y) * 0.5f),
-                g_pal->faint, "Agents");
-    const std::string tip = std::string("Sort agents: ") + (by_priority ? "Priority" : "Grouped by space");
+                g_pal->faint, heading);
+    const std::string tip = trf("sidebar.agents.sort_tip", {by_priority ? tr("sidebar.agents.sort.priority")
+                                                                        : tr("sidebar.agents.sort.space")});
     if (icon_button(s, "##agents-sort", by_priority ? ui::icon::kClock : ui::icon::kLayers,
                     ImVec2(pos.x + w - px(16) - px(22), hy), px(22), fpx(14), tip.c_str(), g_pal->faint))
         ImGui::OpenPopup("##sortagents");
@@ -927,9 +931,7 @@ void draw_no_agents_note(App::State& s, float w) {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w - px(36));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(g_pal->faint));
     ImGui::PushFont(s.fonts.ui, 12);
-    ImGui::TextWrapped(
-        "No agent status yet. Agents show up here when they report their status. Older versions and agents "
-        "inside tmux may not.");
+    ImGui::TextWrapped("%s", tr("sidebar.agents.empty"));
     ImGui::PopFont();
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
@@ -1102,7 +1104,7 @@ AgentRowRight draw_agent_row_right(AgentRows& R, const std::string& id, const st
         draw_icon(s, d, pinned ? ui::icon::kPinned : ui::icon::kPin, fpx(13), ImVec2(rx - pb * 0.5f, cy),
                   out.on_pin ? g_pal->text : g_pal->faint);
         if (out.on_pin)
-            ImGui::SetTooltip("%s", pinned ? "Unpin" : "Pin to the top");
+            ImGui::SetTooltip("%s", pinned ? tr("sidebar.agent.unpin") : tr("sidebar.agent.pin"));
         rx -= pb + px(9);
     } else if (const long long when = changed_at(s, id); when != 0) {
         const std::string t = ago_ms(now_ms() - when);
@@ -1272,7 +1274,7 @@ std::vector<AgentGroup> agent_groups(App::State& s, AgentList& list, bool by_pri
         ImU32 col = g_pal->faint;
         if (s.ws.pinned.contains(id)) {
             key = "pinned";
-            text = "Pinned";
+            text = tr("sidebar.group.pinned");
         } else if (!by_priority) {
             const auto loc = s.ws.find(id);
             key = loc.space >= 0 ? "space:" + s.ws.spaces[static_cast<std::size_t>(loc.space)].id : "space:-";
@@ -1280,7 +1282,10 @@ std::vector<AgentGroup> agent_groups(App::State& s, AgentList& list, bool by_pri
         } else {
             const int u = std::max(list.urgency[id], 1);
             key = u == 4 ? "blocked" : u == 3 ? "done" : u == 2 ? "working" : "idle";
-            text = u == 4 ? "Needs you" : u == 3 ? "Done" : u == 2 ? "Working" : "Idle";
+            text = u == 4   ? tr("common.needs_you")
+                   : u == 3 ? tr("common.done")
+                   : u == 2 ? tr("common.working")
+                            : tr("common.idle");
             col = u == 4 ? g_pal->needs_you : u == 3 ? g_pal->done : u == 2 ? g_pal->working : g_pal->faint;
         }
         if (groups.empty() || groups.back().key != key)
@@ -1383,8 +1388,8 @@ void draw_sidebar_footer(App::State& s, ImVec2 pos, float w, bool rail) {
             run_command(s, cmd);
         y += rh;
     };
-    item("##f-settings", ui::icon::kSettings, "Settings", g_pal->dim, "app.settings");
-    item("##f-machine", ui::icon::kPlus, "Add machine", g_pal->faint, "machine.add");
+    item("##f-settings", ui::icon::kSettings, tr("cmd.app.settings"), g_pal->dim, "app.settings");
+    item("##f-machine", ui::icon::kPlus, tr("cmd.machine.add"), g_pal->faint, "machine.add");
 }
 }  // namespace detail
 

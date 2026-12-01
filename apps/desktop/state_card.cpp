@@ -234,18 +234,18 @@ float layout_bar_buttons(App::State& s, float right, float cy, const char* toggl
     };
     ImGui::PushID(toggle_command);
     right -= b;
-    const std::string back = tip("Back to the layout before", toggle_command);
+    const std::string back = tip(tr("layout_bar.back"), toggle_command);
     if (icon_button(s, "##bar-back", ui::icon::kLayers, ImVec2(right, cy - b * 0.5f), b, fpx(15),
                     back.c_str(), g_pal->dim))
         run_command(s, toggle_command);
     right -= b + px(2);
-    const std::string settings = tip("Settings", "app.settings");
+    const std::string settings = tip(tr("cmd.app.settings"), "app.settings");
     if (icon_button(s, "##bar-settings", ui::icon::kSettings, ImVec2(right, cy - b * 0.5f), b, fpx(15),
                     settings.c_str(), g_pal->dim))
         run_command(s, "app.settings");
     right -= b + px(2);
     const bool open_new = icon_button(s, "##bar-new", ui::icon::kPlus, ImVec2(right, cy - b * 0.5f), b,
-                                      fpx(15), "New", g_pal->dim);
+                                      fpx(15), tr("common.new"), g_pal->dim);
     ImGui::PopID();
     if (open_new)
         ImGui::OpenPopup("##newmenu");  // outside the ID scope: draw_new_menu looks for it there

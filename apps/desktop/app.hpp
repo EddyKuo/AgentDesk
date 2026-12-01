@@ -28,6 +28,7 @@ struct AppConfig {
     // path to `shot_signal` and waits until the screenshot tool has captured and removed it.
     std::string input_script;
     std::filesystem::path shot_signal;
+    std::string language;  // developer option --lang <code>: this run only, ui.json keeps its choice
 };
 
 // %AGENTDESK_DATA_DIR%, else %LOCALAPPDATA%\AgentDesk (created when missing).

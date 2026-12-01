@@ -7,6 +7,8 @@
 #include <map>
 #include <set>
 
+#include "agentdesk/ui/i18n.hpp"
+
 namespace agentdesk::ui::timeline {
 
 namespace {
@@ -54,21 +56,21 @@ int attention_rank(Kind k) {
 const char* kind_label(Kind k) {
     switch (k) {
         case Kind::kWorking:
-            return "Working";
+            return i18n::tr("common.working");
         case Kind::kBlocked:
-            return "Needs you";
+            return i18n::tr("common.needs_you");
         case Kind::kDone:
-            return "Done";
+            return i18n::tr("common.done");
         case Kind::kIdle:
-            return "Idle";
+            return i18n::tr("common.idle");
         case Kind::kError:
-            return "Error";
+            return i18n::tr("timeline.kind.error");
         case Kind::kExited:
-            return "Exited";
+            return i18n::tr("common.exited");
         case Kind::kUnknown:
             break;
     }
-    return "No status";
+    return i18n::tr("common.no_status");
 }
 
 std::vector<Segment> segments(const std::vector<Mark>& marks, long long from_ms, long long to_ms,

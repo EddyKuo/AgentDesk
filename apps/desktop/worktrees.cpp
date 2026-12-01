@@ -96,15 +96,12 @@ void draw_worktree(App::State& s) {
     const std::string shown_root =
         (root.empty() ? std::string("~") + sep + ".agentdesk" + sep + "worktrees" : display_path(root)) +
         sep + repo + sep;
-    worktree_title(s, g.repo ? "New worktree of " + repo : std::string("New worktree"));
+    worktree_title(s, g.repo ? trf("worktree.new.title_of", {repo}) : std::string(tr("common.new_worktree")));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(g_pal->dim));
     if (!g.repo)
-        ImGui::TextWrapped("%s is not in a git repository.", display_path(s.wt_repo).c_str());
+        ImGui::TextWrapped("%s", trf("worktree.not_repo", {display_path(s.wt_repo)}).c_str());
     else
-        ImGui::TextWrapped(
-            "A new space on a checkout in %s. A branch that exists is checked out; a new one "
-            "starts from here.",
-            shown_root.c_str());
+        ImGui::TextWrapped("%s", trf("worktree.new.note", {shown_root}).c_str());
     ImGui::PopStyleColor();
     ImGui::Dummy(ImVec2(0, px(6)));
     ui::HostClient* wthost = s.host_for(wt_machine);
@@ -112,7 +109,7 @@ void draw_worktree(App::State& s) {
     if (g.repo) {
         if (ImGui::IsWindowAppearing())
             ImGui::SetKeyboardFocusHere();
-        create = worktree_input(s, "##branch", "branch name", s.wt_branch, sizeof s.wt_branch,
+        create = worktree_input(s, "##branch", tr("worktree.new.branch_hint"), s.wt_branch, sizeof s.wt_branch,
                                 ImGuiInputTextFlags_EnterReturnsTrue);
     }
     bool busy = false;
@@ -126,13 +123,13 @@ void draw_worktree(App::State& s) {
         }
     }
     ImGui::Dummy(ImVec2(0, px(4)));
-    ImGui::TextDisabled("%s", busy ? "working\xE2\x80\xA6" : "\xE2\x86\xB5 create \xC2\xB7 esc cancel");
+    ImGui::TextDisabled("%s", busy ? tr("worktree.new.working") : tr("worktree.new.keys"));
     bool cancel = ImGui::IsKeyPressed(ImGuiKey_Escape) || dialog_outside_click();
     if (create && !busy) {
         const std::string branch = trimmed(s.wt_branch);
         if (branch.empty()) {
             std::lock_guard lock(s.placements_mutex);
-            s.wt_error = "Type a branch name.";
+            s.wt_error = tr("worktree.new.no_branch");
         } else if (wthost->connected()) {
             start_worktree(s, wthost, wt_machine, g, root, repo, branch);
         }
@@ -150,9 +147,6 @@ void draw_worktree(App::State& s) {
 }
 
 namespace {
-constexpr const char* kOpenHint =
-    "\xE2\x86\x91\xE2\x86\x93 choose \xC2\xB7 \xE2\x86\xB5 open \xC2\xB7 esc close";
-
 // True when `path` is `dir` or inside it (case aside, either slash).
 bool path_inside(const std::string& path, const std::string& dir) {
     return _strnicmp(path.c_str(), dir.c_str(), dir.size()) == 0 &&
@@ -191,13 +185,13 @@ bool worktree_row(App::State& s, ImDrawList* d, const WorktreeEntry& e, int i,
     if (i == s.wt_sel)
         d->AddRectFilled(a, ImVec2(a.x + w, a.y + px(44)), g_pal->selected, px(7));
     float x = a.x + px(12);
-    const std::string branch = e.branch.empty() ? std::string("detached") : e.branch;
+    const std::string branch = e.branch.empty() ? std::string(tr("common.detached")) : e.branch;
     d->AddText(s.fonts.ui_medium, fpx(13), ImVec2(x, a.y + px(6)), g_pal->text, branch.c_str());
     x += s.fonts.ui_medium->CalcTextSizeA(fpx(13), FLT_MAX, 0, branch.c_str()).x + px(8);
     if (e.main)
-        d->AddText(s.fonts.ui, fpx(11), ImVec2(x, a.y + px(8)), g_pal->faint, "main checkout");
+        d->AddText(s.fonts.ui, fpx(11), ImVec2(x, a.y + px(8)), g_pal->faint, tr("worktree.open.main"));
     const bool open = shown_in_a_space(s, e, cwds);
-    const std::string right = open ? std::string("open") : e.age;
+    const std::string right = open ? std::string(tr("worktree.open.is_open")) : e.age;
     const float rw = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, right.c_str()).x;
     d->AddText(s.fonts.ui, fpx(11.5f), ImVec2(a.x + w - px(12) - rw, a.y + px(8)),
                open ? g_pal->focus : g_pal->faint, right.c_str());
@@ -232,18 +226,18 @@ void draw_worktree_open(App::State& s) {
     for (const auto& e : s.worktree_list)
         if (f.empty() || ascii_lower(e.branch + " " + e.path).find(f) != std::string::npos)
             shown.push_back(&e);
-    char count[64];
-    if (shown.size() == s.worktree_list.size())
-        std::snprintf(count, sizeof count, "%zu checkouts", s.worktree_list.size());
-    else
-        std::snprintf(count, sizeof count, "%zu/%zu checkouts", shown.size(), s.worktree_list.size());
-    worktree_title(s, no_repo ? std::string("Open worktree") : "Open worktree of " + repo,
-                   no_repo ? std::string() : std::string(count));
+    // "3 checkouts", or "1/3 checkouts" while filtering.
+    const std::string total = std::to_string(s.worktree_list.size());
+    const std::string count = shown.size() == s.worktree_list.size()
+                                  ? trf("worktree.open.count", {total})
+                                  : trf("worktree.open.count_filtered", {std::to_string(shown.size()), total});
+    worktree_title(s, no_repo ? std::string(tr("cmd.worktree.open")) : trf("worktree.open.title_of", {repo}),
+                   no_repo ? std::string() : count);
     if (no_repo) {
         ImGui::PushStyleColor(ImGuiCol_Text, v4(g_pal->dim));
-        ImGui::TextWrapped("%s is not in a git repository.", s.worktree_not_repo.c_str());
+        ImGui::TextWrapped("%s", trf("worktree.not_repo", {s.worktree_not_repo}).c_str());
         ImGui::PopStyleColor();
-        ImGui::TextDisabled("%s", kOpenHint);
+        ImGui::TextDisabled("%s", tr("worktree.open.keys"));
         if (ImGui::IsKeyPressed(ImGuiKey_Escape))
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -251,7 +245,7 @@ void draw_worktree_open(App::State& s) {
     }
     if (ImGui::IsWindowAppearing())
         ImGui::SetKeyboardFocusHere();
-    if (worktree_input(s, "##wf", "filter worktrees", s.wt_filter, sizeof s.wt_filter))
+    if (worktree_input(s, "##wf", tr("worktree.open.filter_hint"), s.wt_filter, sizeof s.wt_filter))
         s.wt_sel = 0;
     const int n = static_cast<int>(shown.size());
     if (n > 0) {
@@ -269,7 +263,7 @@ void draw_worktree_open(App::State& s) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     if (n == 0) {
         ImGui::SetCursorPos(ImVec2(px(10), px(10)));
-        ImGui::TextDisabled("No matching worktrees.");
+        ImGui::TextDisabled("%s", tr("worktree.open.no_match"));
     }
     const auto cwds = s.session_cwds();
     for (int i = 0; i < n; ++i) {
@@ -281,7 +275,7 @@ void draw_worktree_open(App::State& s) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
-    ImGui::TextDisabled("%s", kOpenHint);
+    ImGui::TextDisabled("%s", tr("worktree.open.keys"));
     bool close = ImGui::IsKeyPressed(ImGuiKey_Escape) || dialog_outside_click();
     if (!go.empty()) {
         close = true;

@@ -19,7 +19,7 @@ std::optional<std::pair<std::string, std::string>> usable_suggestion(const Layou
     if (!palette_listed(l.suggested->first) || !palette_listed(l.suggested->second)) {
         static std::set<std::string> told;  // once per layout and run
         if (told.insert(l.name).second)
-            g_settings_problem = "The layout \"" + l.name + "\" suggests a theme that isn't installed";
+            g_settings_problem = trf("theme.suggest.missing", {l.name});
         return std::nullopt;
     }
     return l.suggested;
@@ -50,13 +50,13 @@ bool look_theme_suggestion(App::State& s) {
     const auto sug = usable_suggestion(s.layout());
     if (!sug || layout_theme_pair(s.settings) == *sug)
         return false;
-    const std::string text = "Made for " + layout_display_name(s.layout().name) + ": " +
-                             palette_by_id(sug->first)->label + " (dark) \xc2\xb7 " +
-                             palette_by_id(sug->second)->label + " (light)";
+    const std::string text =
+        trf("theme.suggest.made_for", {layout_display_name(s.layout().name), palette_by_id(sug->first)->label,
+                                       palette_by_id(sug->second)->label});
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x;
-    const ImVec2 bs = settings_button_size(s, "Use");
+    const ImVec2 bs = settings_button_size(s, tr("theme.suggest.use"));
     const float pad = px(10);
     const float h = bs.y + pad * 2;
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), alpha(g_pal->focus, g_pal->light ? 18 : 24), px(8));
@@ -66,7 +66,7 @@ bool look_theme_suggestion(App::State& s) {
     text_clipped(dl, s.fonts.ui, fpx(13), ImVec2(a.x + pad + px(20), a.y + (h - th) * 0.5f), g_pal->text,
                  text, w - pad * 3 - px(20) - bs.x);
     ImGui::SetCursorScreenPos(ImVec2(a.x + w - pad - bs.x, a.y + pad));
-    const bool used = settings_button(s, "##use-suggested", "Use");
+    const bool used = settings_button(s, "##use-suggested", tr("theme.suggest.use"));
     if (used)
         run_command(s, "theme.suggested");
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h + px(10)));

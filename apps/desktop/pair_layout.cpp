@@ -42,7 +42,7 @@ bool alive(const App::State& s, const std::string& id) {
 std::string side_title(const App::State& s, Side side) {
     const std::string& id = s.pair.model.id(side);
     if (id.empty())
-        return side == Side::kLeft ? "Left" : "Right";
+        return side == Side::kLeft ? tr("pair.left") : tr("pair.right");
     return s.pane_title(id);
 }
 
@@ -169,7 +169,8 @@ std::string start_pair(App::State& s, std::string left, std::string right) {
     s.pair.race.reset();
     new_round(s);
     s.pair.starting_since = Clock::now();
-    s.pair.starting_note = worktrees ? "Making a worktree for each side..." : "Starting both agents...";
+    // The note's key, looked up when drawn so it follows a change of language.
+    s.pair.starting_note = worktrees ? "pair.starting.worktrees" : "pair.starting.agents";
     s.settings.pair.left_profile = left;
     s.settings.pair.right_profile = right;
     save_settings(s.settings);
@@ -369,19 +370,20 @@ void draw_bar(App::State& s, ImVec2 pos, float w, float h) {
     const bool paired = ph == pr::Phase::kRunning || ph == pr::Phase::kHalf;
     const float bh = px(26);
     if (paired) {
-        const char* close = "Close pair";
+        const char* close = tr("pair.close");
         right -= text_button_width(s, close);
         if (text_button(s, dl, "##pair-close", close, ImVec2(right, cy - bh * 0.5f), bh))
             run_command(s, "pair.close");
         right -= tok::gap_s() + bh;
-        const std::string tip = with_chord(s, "Swap sides", "pair.swap");
+        const std::string tip = with_chord(s, tr("pair.swap"), "pair.swap");
         if (icon_button(s, "##pair-swap", kSwapIcon, ImVec2(right, cy - bh * 0.5f), bh, fpx(14), tip.c_str(),
                         g_pal->dim))
             run_command(s, "pair.swap");
         right -= tok::gap_m();
     }
+    const char* title = tr("common.pair");
     x += tok::text(s, dl, ui::tokens::kTitle,
-                   ImVec2(x, cy - tok::measure(s, ui::tokens::kTitle, "Pair").y * 0.5f), g_pal->text, "Pair");
+                   ImVec2(x, cy - tok::measure(s, ui::tokens::kTitle, title).y * 0.5f), g_pal->text, title);
     x += tok::gap_m();
     if (!paired)
         return;
@@ -391,8 +393,9 @@ void draw_bar(App::State& s, ImVec2 pos, float w, float h) {
     const float fs = tok::size(ui::tokens::kBody);
     const float lw = text_clipped(dl, s.fonts.ui, fs, ImVec2(x, cy - fs * 0.6f), g_pal->dim, l, room * 0.45f);
     x += lw + tok::gap_s();
+    const char* vs = tr("pair.vs");
     x += tok::text(s, dl, ui::tokens::kCaption,
-                   ImVec2(x, cy - tok::measure(s, ui::tokens::kCaption, "vs").y * 0.5f), g_pal->faint, "vs") +
+                   ImVec2(x, cy - tok::measure(s, ui::tokens::kCaption, vs).y * 0.5f), g_pal->faint, vs) +
          tok::gap_s();
     text_clipped(dl, s.fonts.ui, fs, ImVec2(x, cy - fs * 0.6f), g_pal->dim, r, std::max(0.0f, right - x));
 }
@@ -419,7 +422,8 @@ void draw_pick_box(App::State& s, ImDrawList* dl, Side side, ImVec2 a, ImVec2 b,
         program_icon(dl, program_of_profile(host->profile_executable(picked), picked),
                      ImVec2(x, cy - icon * 0.5f), icon, g_pal->text);
     x += icon + tok::gap_s();
-    const std::string name = picked.empty() ? std::string("No programs") : profile_name(profiles, picked);
+    const std::string name =
+        picked.empty() ? std::string(tr("pair.no_programs")) : profile_name(profiles, picked);
     const float fs = tok::size(ui::tokens::kBody);
     text_clipped(dl, s.fonts.ui_medium, fs, ImVec2(x, cy - fs * 0.6f), g_pal->text, name, b.x - x - px(28));
     draw_icon(s, dl, ui::icon::kChevronDown, fpx(13), ImVec2(b.x - px(16), cy), g_pal->dim);
@@ -505,7 +509,7 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
     if (!s.host->connected()) {
         StateCard c;
         c.kind = CardKind::kLoading;
-        c.title = "Connecting to agent-host...";
+        c.title = tr("common.connecting_to_agent_host");
         draw_state_card(s, pos, size, c);
         return;
     }
@@ -533,18 +537,14 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
     ImU32 note_col = g_pal->dim;
     const char* glyph = nullptr;
     if (!can_wt) {
-        note = (cwd.empty() ? std::string("This folder") : display_path(cwd)) +
-               " is not a git repository, so both agents will work in the same folder and may change the "
-               "same files.";
+        note = cwd.empty() ? std::string(tr("pair.note.not_git.here"))
+                           : trf("pair.note.not_git", {display_path(cwd)});
         note_col = g_pal->working;
         glyph = ui::icon::kWarning;
     } else if (wt_on) {
-        note = "Each side gets its own checkout of " +
-               folder_name(g.common_top.empty() ? g.top : g.common_top) +
-               " on a new pair/ branch, so they never touch the same files. Uncommitted changes stay here.";
+        note = trf("pair.note.worktrees", {folder_name(g.common_top.empty() ? g.top : g.common_top)});
     } else {
-        note = "Both agents work in " + display_path(g.top) +
-               ". They may change the same files at the same time.";
+        note = trf("pair.note.shared", {display_path(g.top)});
         note_col = g_pal->working;
         glyph = ui::icon::kWarning;
     }
@@ -583,18 +583,17 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
         dl->AddText(f, fs, ImVec2(cx - ts.x * 0.5f, y), col, t.c_str());
         y += fs * 1.3f;
     };
-    centred(s.fonts.ui_bold, title_fs, "Pair two agents", g_pal->text);
+    centred(s.fonts.ui_bold, title_fs, tr("pair.setup.title"), g_pal->text);
     y += tok::gap_xs();
-    centred(s.fonts.ui, hint_fs, "Give both the same task, watch them side by side, keep the better result.",
-            g_pal->dim);
+    centred(s.fonts.ui, hint_fs, tr("pair.setup.hint"), g_pal->dim);
     y += sec;
 
     // LEFT  [box]  vs  [box]  RIGHT
     const float vs_w = px(36);
     const float bw = (inner - vs_w) * 0.5f;
     const float x0 = la.x + pad, x1 = x0 + bw + vs_w;
-    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x0, y), g_pal->faint, "LEFT");
-    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x1, y), g_pal->faint, "RIGHT");
+    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x0, y), g_pal->faint, tr("pair.setup.left"));
+    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x1, y), g_pal->faint, tr("pair.setup.right"));
     y += cap_fs * 1.3f + tok::gap_xs();
     draw_pick_box(s, dl, Side::kLeft, ImVec2(x0, y), ImVec2(x0 + bw, y + box_h), profiles, lp, host,
                   !starting);
@@ -604,9 +603,9 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
         const ImVec2 vc(x0 + bw + vs_w * 0.5f, y + box_h * 0.5f);
         dl->AddCircleFilled(vc, px(13), g_pal->card);
         dl->AddCircle(vc, px(13), g_pal->border, 0, 1.0f);
-        const ImVec2 t = tok::measure(s, ui::tokens::kCaption, "vs");
-        tok::text(s, dl, ui::tokens::kCaption, ImVec2(vc.x - t.x * 0.5f, vc.y - t.y * 0.5f), g_pal->dim,
-                  "vs");
+        const char* vs = tr("pair.vs");
+        const ImVec2 t = tok::measure(s, ui::tokens::kCaption, vs);
+        tok::text(s, dl, ui::tokens::kCaption, ImVec2(vc.x - t.x * 0.5f, vc.y - t.y * 0.5f), g_pal->dim, vs);
     }
     y += box_h + tok::gap_l();
 
@@ -618,7 +617,7 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
         const ImVec2 sz(px(30), px(16));
         ImGui::SetCursorScreenPos(ImVec2(x0, y));
         ImGui::BeginDisabled(!can || starting);
-        const char* label = "Separate worktrees";
+        const char* label = tr("pair.setup.worktrees");
         const ImVec2 lt = tok::measure(s, ui::tokens::kBody, label);
         if (ImGui::InvisibleButton("##pair-wt", ImVec2(sz.x + tok::gap_s() + lt.x, px(22)))) {
             s.settings.pair.worktrees = !s.settings.pair.worktrees;
@@ -648,8 +647,7 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
     // Where.
     {
         draw_icon(s, dl, ui::icon::kFolder, fpx(12), ImVec2(x0 + px(6), y + cap_fs * 0.65f), g_pal->faint);
-        const std::string where =
-            cwd.empty() ? std::string("No folder yet: focus a terminal first") : display_path(cwd);
+        const std::string where = cwd.empty() ? std::string(tr("pair.setup.no_folder")) : display_path(cwd);
         text_clipped(dl, s.fonts.ui, cap_fs, ImVec2(x0 + px(18), y), g_pal->faint, where, inner - px(18));
         y += cap_fs * 1.3f;
     }
@@ -666,10 +664,10 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
         dl->PathArcTo(ImVec2(x0 + px(8), y + bh * 0.5f), px(7), a0, a0 + 4.4f, 20);
         dl->PathStroke(g_pal->dim, 0, px(1.8f));
         tok::text(s, dl, ui::tokens::kBody, ImVec2(x0 + px(24), y + (bh - hint_fs) * 0.5f), g_pal->dim,
-                  s.pair.starting_note.c_str());
+                  tr(s.pair.starting_note));
         return;
     }
-    const std::string start = "Start pair";
+    const std::string start = tr("pair.setup.start");
     const float sw = accent_button_width(s, start);
     if (accent_button(s, dl, "##pair-start", start, ImVec2(x0 + inner - sw, y), bh,
                       !lp.empty() && !rp.empty()))
@@ -679,7 +677,7 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
     for (const auto& id : agent_roster(s).ids)
         agents += alive(s, id) ? 1 : 0;
     if (agents >= 2) {
-        const char* existing = "Pair two open agents";
+        const char* existing = tr("pair.setup.existing");
         const float ew = text_button_width(s, existing);
         if (text_button(s, dl, "##pair-existing", existing, ImVec2(x0 + inner - sw - tok::gap_s() - ew, y),
                         bh))
@@ -688,7 +686,7 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
     const std::string chord = s.keymap.chord_for("pair.toggle");
     if (!chord.empty())
         tok::text(s, dl, ui::tokens::kCaption, ImVec2(x0, y + (bh - cap_fs) * 0.5f), g_pal->faint,
-                  ("Back: " + chord).c_str());
+                  trf("pair.setup.back", {chord}).c_str());
 }
 
 // ---------------------------------------------------------------- the race strip
@@ -711,7 +709,7 @@ void draw_strip(App::State& s, ImVec2 a, ImVec2 b, const pr::Result& res) {
     // Close (x) at the top right.
     const float cb = px(22);
     if (icon_button(s, "##pair-dismiss", ui::icon::kClose, ImVec2(b.x - pad - cb + px(4), row1 - px(2)), cb,
-                    fpx(13), "Hide until the next round", g_pal->dim))
+                    fpx(13), tr("pair.strip.hide"), g_pal->dim))
         run_command(s, "pair.dismiss");
     // Row 2: each side's time, changes, Review and Keep.
     const float row2 = row1 + px(30);
@@ -741,10 +739,8 @@ void draw_strip(App::State& s, ImVec2 a, ImVec2 b, const pr::Result& res) {
         if (v != nullptr) {
             const GitInfo g = s.git.with_changes(v->cwd, machine_of_id(s, s.pair.model.id(side)));
             const std::string files =
-                g.repo ? (g.changed_files < 0
-                              ? std::string("...")
-                              : std::to_string(g.changed_files) + (g.changed_files == 1 ? " file" : " files"))
-                       : std::string("not git");
+                g.repo ? (g.changed_files < 0 ? std::string("...") : trnf("common.n_file", g.changed_files))
+                       : std::string(tr("pair.not_git"));
             cx += tok::text(s, dl, ui::tokens::kCaption,
                             ImVec2(cx, cy - tok::size(ui::tokens::kCaption) * 0.62f), g_pal->dim,
                             files.c_str()) +
@@ -764,14 +760,14 @@ void draw_strip(App::State& s, ImVec2 a, ImVec2 b, const pr::Result& res) {
         // Buttons at the right end of the half.
         float rx = sx + half;
         const bool kept = s.pair.kept && *s.pair.kept == side;
-        const char* keep = kept ? "Kept" : "Keep";
+        const char* keep = kept ? tr("pair.kept") : tr("pair.keep");
         rx -= text_button_width(s, keep);
         if (text_button(s, dl, "##keep", keep, ImVec2(rx, row2), bh, true, kept ? tok::selected_edge() : 0))
             run_command(s, std::string("pair.keep:") + pr::side_name(side));
         if (kept)
             draw_icon(s, dl, ui::icon::kCheck, fpx(12), ImVec2(rx - px(10), cy), tok::selected_edge());
         rx -= tok::gap_s() + (kept ? px(16) : 0.0f);
-        const char* review = "Review";
+        const char* review = tr("common.review");
         rx -= text_button_width(s, review);
         if (text_button(s, dl, "##review", review, ImVec2(rx, row2), bh))
             run_command(s, std::string("pair.review:") + pr::side_name(side));
@@ -787,11 +783,11 @@ void draw_gone_side(App::State& s, Side side, ImVec2 a, ImVec2 b) {
     ImGui::PushID(side == Side::kLeft ? "gone-l" : "gone-r");
     StateCard c;
     c.art = tok::Art::kTerminal;
-    c.title = side == Side::kLeft ? "The left terminal ended" : "The right terminal ended";
-    c.hint = "Pick another agent for this side, or close the pair.";
+    c.title = side == Side::kLeft ? tr("pair.gone.left") : tr("pair.gone.right");
+    c.hint = tr("pair.gone.hint");
     c.title_size = ui::tokens::kTitle.size;
-    c.buttons.push_back({"Choose an agent...", "", [&s, side] { s.pair.repair_menu = side; }});
-    c.buttons.push_back({"Close pair", "pair.close", nullptr});
+    c.buttons.push_back({tr("pair.gone.choose"), "", [&s, side] { s.pair.repair_menu = side; }});
+    c.buttons.push_back({tr("pair.close"), "pair.close", nullptr});
     draw_state_card(s, a, ImVec2(b.x - a.x, b.y - a.y), c);
     ImGui::PopID();
 }
@@ -817,7 +813,7 @@ void draw_repair_menu(App::State& s) {
                        ImGui::GetStyle().PopupRounding, 1);
     menu_keys();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const std::string title = std::string("Use for the ") + pr::side_name(side) + " side";
+    const std::string title = side == Side::kLeft ? tr("pair.repair.left") : tr("pair.repair.right");
     ImGui::Dummy(ImVec2(0, px(2)));
     const ImVec2 tp = ImGui::GetCursorScreenPos();
     tok::text(s, dl, ui::tokens::kCaption, ImVec2(tp.x + px(10), tp.y), g_pal->faint, title.c_str());
@@ -843,7 +839,7 @@ void draw_repair_menu(App::State& s) {
         const ImVec2 ra = ImGui::GetCursorScreenPos();
         std::string label = s.pane_title(id);
         if (s.pair.model.id(pr::other(side)) == id)
-            label += "  (swap sides)";
+            label += std::string("  ") + tr("pair.repair.swap_note");
         ImGui::PushID(id.c_str());
         if (menu_row(s, nullptr, label.c_str(), display_path(v->cwd)))
             run_command(s, std::string("pair.repair:") + pr::side_name(side) + ":" + id);
@@ -851,7 +847,7 @@ void draw_repair_menu(App::State& s) {
         program_icon(dl, program_of(*v), ImVec2(ra.x + px(8), ra.y + px(8.5f)), px(14), g_pal->dim);
     }
     if (shown == 0)
-        menu_row(s, nullptr, "No other terminals are running", {}, false);
+        menu_row(s, nullptr, trl("pair.repair.none"), {}, false);
     ImGui::EndPopup();
 }
 
@@ -920,19 +916,19 @@ void draw_prompt(App::State& s, ImVec2 pos, float w, float h) {
     const float cy = pos.y + h * 0.5f;
     const float pad = tok::gap_m();
     float right = end.x - pad;
-    const std::string both = std::string("Send to both  ") + kEnterMark;
+    const std::string both = std::string(tr("pair.send_both")) + "  " + kEnterMark;
     const float bw = accent_button_width(s, both);
     right -= bw;
     const bool has_text = P.prompt[0] != 0;
     bool send_both = accent_button(s, dl, "##pair-both", both, ImVec2(right, cy - bh * 0.5f), bh,
                                    left_ok && right_ok && has_text);
     right -= tok::gap_s();
-    const char* ro = "Right only";
+    const char* ro = tr("pair.right_only");
     right -= text_button_width(s, ro);
     const bool send_right =
         text_button(s, dl, "##pair-right", ro, ImVec2(right, cy - bh * 0.5f), bh, right_ok && has_text);
     right -= tok::gap_s();
-    const char* lo = "Left only";
+    const char* lo = tr("pair.left_only");
     right -= text_button_width(s, lo);
     const bool send_left =
         text_button(s, dl, "##pair-left", lo, ImVec2(right, cy - bh * 0.5f), bh, left_ok && has_text);
@@ -958,7 +954,7 @@ void draw_prompt(App::State& s, ImVec2 pos, float w, float h) {
         P.prompt_focus = false;
     }
     ImGui::BeginDisabled(!any);
-    const char* hint = any ? "Type a task for both agents..." : "Start a pair to send the same task to both";
+    const char* hint = any ? tr("pair.prompt.hint") : tr("pair.prompt.hint_off");
     const bool enter = ImGui::InputTextWithHint("##pair-prompt", hint, P.prompt, sizeof P.prompt,
                                                 ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::EndDisabled();
@@ -1040,7 +1036,7 @@ StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::Sessio
     float right = max.x - tok::gap_s();
     const float bh = px(22);
     {
-        const char* change = "Change";
+        const char* change = tr("pair.change");
         right -= text_button_width(s, change, ui::tokens::kCaption);
         if (side && text_button(s, dl, "##pair-change", change, ImVec2(right, cy - bh * 0.5f), bh, true,
                                 g_pal->dim, ui::tokens::kCaption))
@@ -1051,10 +1047,9 @@ StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::Sessio
     std::string files, add, del;
     float changes_w = 0;
     if (g.repo) {
-        files = g.changed_files < 0 ? std::string("...")
-                : g.changed_files == 0
-                    ? std::string("no changes")
-                    : std::to_string(g.changed_files) + (g.changed_files == 1 ? " file" : " files");
+        files = g.changed_files < 0    ? std::string("...")
+                : g.changed_files == 0 ? std::string(tr("common.no_changes"))
+                                       : trnf("common.n_file", g.changed_files);
         changes_w = tok::measure(s, ui::tokens::kCaption, files.c_str()).x;
         if (g.changed_files > 0) {
             add = "+" + std::to_string(g.lines_added);
@@ -1077,11 +1072,11 @@ StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::Sessio
             time_w = tok::measure(s, ui::tokens::kCaption, time.c_str()).x + px(18);
         }
         if (first) {
-            finish = P.race.result() ? "Won" : "Finished first";
+            finish = P.race.result() ? tr("pair.won") : tr("pair.finished_first");
             finish_w = pill(s, dl, 0, cy, finish, g_pal->done, true);
         }
         if (kept)
-            kept_w = pill(s, dl, 0, cy, "Kept", tok::selected_edge(), true);
+            kept_w = pill(s, dl, 0, cy, tr("pair.kept"), tok::selected_edge(), true);
     }
     float room = right - x - need;
     auto take = [&](float w) {
@@ -1115,7 +1110,7 @@ StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::Sessio
     }
     if (show_kept) {
         right -= kept_w;
-        pill(s, dl, right, cy, "Kept", tok::selected_edge());
+        pill(s, dl, right, cy, tr("pair.kept"), tok::selected_edge());
         right -= tok::gap_s();
     }
     if (show_finish) {
@@ -1242,7 +1237,7 @@ void pair_tick(App::State& s) {
         }
         for (const auto& e : errors) {
             P.model.failed(e);
-            s.toast("Could not start the pair", e, "", g_pal->needs_you);
+            s.toast(tr("pair.toast.start_failed"), e, "", g_pal->needs_you);
         }
     }
     if (P.model.phase() == pr::Phase::kStarting && Clock::now() - P.starting_since > std::chrono::minutes(11))
@@ -1382,7 +1377,7 @@ std::optional<std::string> exec_pair_command(App::State& s, const std::string& n
         P.kept = P.kept && *P.kept == *side ? std::nullopt : side;  // again: unmark
         return std::string();
     }
-    if (name == "pair.review") {
+    if (name == "common.review") {
         const auto side = pr::parse_side(arg);
         if (!side)
             return std::string("pair.review needs left or right");

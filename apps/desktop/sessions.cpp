@@ -124,7 +124,7 @@ void take_placements(App::State& s) {
         s.launch_busy = false;
         // The launcher may be closed (new terminal, split, space): say it where it is seen.
         s.toasts.push_back(
-            {"Could not start", e, "", g_pal->needs_you, Clock::now() + std::chrono::seconds(10)});
+            {tr("session.start_failed"), e, "", g_pal->needs_you, Clock::now() + std::chrono::seconds(10)});
     }
     s.async_errors.clear();
 }
@@ -330,7 +330,7 @@ void alert(App::State& s, const std::string& id, const ui::SessionView& v, bool 
         where = s.ws.space_title(loc.space, s.session_cwds()) + " / " +
                 (t.name.empty() ? std::to_string(loc.tab + 1) : t.name);
     }
-    s.toast(blocked ? title + " needs you" : title + " finished", where, id,
+    s.toast(blocked ? trf("session.alert.needs_you", {title}) : trf("session.alert.finished", {title}), where, id,
             blocked ? g_pal->needs_you : g_pal->focus);
 }
 
@@ -343,7 +343,7 @@ void report_failed_start(App::State& s, const std::string& id, const ui::Session
         l == s.launched_here.end() ||
         (Clock::now() - l->second > std::chrono::seconds(2) && *v.exit_code != 127))
         return;
-    std::string body = "Exit code " + std::to_string(*v.exit_code);
+    std::string body = trf("session.exit_code", {std::to_string(*v.exit_code)});
     if (const auto it = s.by_id.find(id); it != s.by_id.end()) {
         const auto snap = it->second->snapshot();
         std::vector<std::string> lines;
@@ -355,7 +355,7 @@ void report_failed_start(App::State& s, const std::string& id, const ui::Session
         for (std::size_t i = lines.size() > 5 ? lines.size() - 5 : 0; i < lines.size(); ++i)
             body += "\n" + lines[i];
     }
-    s.toast("Terminal failed to start", body, id, g_pal->needs_you, 10);
+    s.toast(tr("session.failed_start"), body, id, g_pal->needs_you, 10);
 }
 
 }  // namespace

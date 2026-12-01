@@ -183,4 +183,8 @@ bool has_keyboard_settings() {
     return true;
 }
 
+void language_changed() {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"AgentDeskLanguageChanged" object:nil];
+}
+
 }  // namespace agentdesk::desktop::os

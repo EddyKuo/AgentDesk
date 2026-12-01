@@ -140,14 +140,14 @@ WorktreeRisk worktree_risk(App::State& s, const std::string& machine, const std:
 }
 
 std::string worktree_remove_text(const std::string& top, const WorktreeRisk& r) {
-    std::string t = "Closes the space and deletes " + display_path(top) + ". The branch stays.";
+    std::string t = trf("worktree.remove.detail", {display_path(top)});
     if (r.dirty)
-        t += "\n\nIt has uncommitted changes: they will be lost.";
+        t += std::string("\n\n") + tr("worktree.remove.dirty");
     if (!r.unpushed.empty()) {
-        t += "\n\nSubmodule ";
+        std::string list;
         for (std::size_t i = 0; i < r.unpushed.size(); ++i)
-            t += (i ? ", " : "") + r.unpushed[i];
-        t += " has commits that aren't pushed anywhere: they will be lost.";
+            list += (i ? ", " : "") + r.unpushed[i];
+        t += "\n\n" + trf("worktree.remove.unpushed", {list});
     }
     return t;
 }
@@ -171,18 +171,20 @@ std::map<std::string, long long> branch_dates(App::State& s, const std::string& 
 }
 
 // "5m", "3h", "2d", "4mo": rounded to the nearest unit, at least one minute; "" without a time.
+// In the shown language when the list is read (the Open worktree dialog reads it on opening).
 std::string age_text(long long time) {
     if (time <= 0)
         return {};
     const double d = static_cast<double>(static_cast<long long>(std::time(nullptr)) - time);
     auto round_to = [](double v) { return std::to_string(static_cast<long long>(std::floor(v + 0.5))); };
     if (d < 3600.0)
-        return std::to_string(std::max(1LL, static_cast<long long>(std::floor(d / 60.0 + 0.5)))) + "m";
+        return trf("common.n_m",
+                   {std::to_string(std::max(1LL, static_cast<long long>(std::floor(d / 60.0 + 0.5))))});
     if (d < 86400.0)
-        return round_to(d / 3600.0) + "h";
+        return trf("common.n_h", {round_to(d / 3600.0)});
     if (d < 86400.0 * 60.0)
-        return round_to(d / 86400.0) + "d";
-    return round_to(d / 86400.0 / 30.0) + "mo";
+        return trf("common.n_d", {round_to(d / 86400.0)});
+    return trf("time.short.mo", {round_to(d / 86400.0 / 30.0)});
 }
 
 // The repo's worktrees (git worktree list --porcelain; bare and prunable ones skipped): the main
@@ -315,7 +317,7 @@ std::optional<std::string> layout_command(App::State& s, const std::string& name
         const std::string id = layout_args(arg, "id", "").value("id", std::string());
         lay::Node* n = l.tree.find(id);
         if (n == nullptr)
-            return "no node \"" + id + "\" in the shown layout";
+            return trf("command.error.no_node_shown", {id});
         const bool hide = name == "layout.toggle" ? !n->hidden : name == "layout.hide";
         if (id == "panel") {  // the panel is the space's choice
             if (auto* sp = s.ws.active()) {
@@ -331,7 +333,7 @@ std::optional<std::string> layout_command(App::State& s, const std::string& name
         const std::string id = a.value("id", std::string());
         lay::Node* n = l.tree.find(id);
         if (n == nullptr)
-            return "no node \"" + id + "\"";
+            return trf("command.error.no_node", {id});
         if (a.contains("px") && a["px"].is_number())
             n->size = lay::Span::pixels(a["px"].get<float>());
         else if (a.contains("weight") && a["weight"].is_number())
@@ -341,7 +343,7 @@ std::optional<std::string> layout_command(App::State& s, const std::string& name
         const std::string st = a.value("stack", std::string());
         const std::string ch = a.value("child", std::string());
         if (!l.tree.select(st, ch))
-            return "no stack \"" + st + "\" with a child \"" + ch + "\"";
+            return trf("command.error.no_stack_child", {st, ch});
         if (st == "panel-body")
             if (auto* sp = s.ws.active(); sp != nullptr && !sp->panel.empty()) {
                 sp->panel = ch;
@@ -464,7 +466,7 @@ Outcome exec_pane_command(App::State& s, const Command& c) {
     if (c.name == "pane.close") {
         // Ends the terminal; the tab's last pane closes the tab (which may ask about the space).
         if (c.focused.empty())
-            return "no pane to close";
+            return tr("command.error.no_pane_close");
         const auto* t = s.ws.active_tab();
         if (t != nullptr && s.ws.sessions_in(*t).size() == 1)
             return exec_command(s, "tab.close");
@@ -496,7 +498,7 @@ Outcome exec_pane_command(App::State& s, const Command& c) {
         s.ws.resize(parse_dir(c.arg), px(40), s.pane_area);
     } else if (c.name == "pane.rename") {
         if (c.focused.empty())
-            return "no pane to rename";
+            return tr("command.error.no_pane_rename");
         open_rename(s, "pane", c.focused, s.pane_title(c.focused));
     } else if (c.name == "terminal.search") {
         if (!c.focused.empty())
@@ -562,12 +564,12 @@ Outcome exec_tab_space_command(App::State& s, const Command& c) {
                                                                 .tabs[static_cast<std::size_t>(loc.tab)])
                                         : s.ws.active_tab();
         if (t == nullptr)
-            return arg.empty() ? std::string("no tab to rename") : "no tab \"" + arg + "\"";
+            return arg.empty() ? std::string(tr("command.error.no_tab_rename")) : trf("command.error.no_tab", {arg});
         open_rename(s, "tab", t->id, t->name);
     } else if (c.name == "space.rename") {
         auto* sp = s.ws.active();
         if (sp == nullptr)
-            return "no space to rename";
+            return tr("command.error.no_space_rename");
         open_rename(s, "space", sp->id, sp->name);
     } else if (c.name == "tab.close") {
         // The tab with id `arg` (the shown tab and space stay shown), default the shown tab. Its
@@ -580,12 +582,12 @@ Outcome exec_tab_space_command(App::State& s, const Command& c) {
             loc = ui::find_tab(s.ws, arg);
         }
         if (loc.space < 0)
-            return arg.empty() ? std::string("no tab to close") : "no tab \"" + arg + "\"";
+            return arg.empty() ? std::string(tr("command.error.no_tab_close")) : trf("command.error.no_tab", {arg});
         close_tab_at(s, loc);
     } else if (c.name == "space.close") {
         // Asks first ("Close space?"); space.close_now does it.
         if (s.ws.active() == nullptr)
-            return "no space to close";
+            return tr("command.error.no_space_close");
         confirm_close_space(s, s.ws.active_space);
     } else if (c.name == "space.close_now") {
         // The space with id `arg`, ending its terminals.
@@ -612,7 +614,7 @@ Outcome exec_tab_space_command(App::State& s, const Command& c) {
         const int t = colon == std::string::npos ? 0 : std::atoi(arg.substr(colon + 1).c_str());
         if (sp < 0 || sp >= static_cast<int>(s.ws.spaces.size()) || t < 0 ||
             t >= static_cast<int>(s.ws.spaces[static_cast<std::size_t>(sp)].tabs.size()))
-            return "no such tab";
+            return tr("command.error.no_such_tab");
         if (c.name == "tab.close_at")  // by id, so the shown tab and space stay
             return exec_command(
                 s, "tab.close:" +
@@ -631,7 +633,7 @@ Outcome exec_tab_space_command(App::State& s, const Command& c) {
                 for (int i = 0; i < static_cast<int>(sp->tabs.size()); ++i)
                     s.ws.unsettle_tab(s.ws.active_space, i);
             } else if (!s.ws.settle_tab(s.ws.active_space, sp->active_tab)) {
-                s.toast("Nothing to put away", "The last tab shown in a space stays.", "", g_pal->info);
+                s.toast(tr("command.settle.nothing"), tr("command.settle.nothing.body"), "", g_pal->info);
             }
             s.doc_changed();
             s.focus_view(s.ws.focused_session());
@@ -720,7 +722,7 @@ std::string remove_worktree(App::State& s, const std::string& arg, bool force) {
     const auto r = git_at(s, machine, main, argv, std::chrono::seconds(600));
     s.git.invalidate(top);
     if (!git_ok(r))  // shown as "worktree.remove failed: ..."
-        return r.started ? r.message() : std::string("git did not run");
+        return r.started ? r.message() : std::string(tr("command.error.git_not_run"));
     return {};
 }
 
@@ -742,7 +744,7 @@ Outcome exec_worktree_command(App::State& s, const Command& c) {
         if (!cwd.empty())
             s.worktree_list = list_worktrees(s, machine, cwd);
         if (s.worktree_list.empty())
-            s.worktree_not_repo = cwd.empty() ? std::string("This folder") : display_path(cwd);
+            s.worktree_not_repo = cwd.empty() ? std::string(tr("worktree.this_folder")) : display_path(cwd);
         s.show_worktree_open = true;
     } else if (c.name == "worktree.open_at") {
         // "<machine>|<path>": a space on that machine already in the checkout, else a new one.
@@ -770,15 +772,15 @@ Outcome exec_worktree_command(App::State& s, const Command& c) {
         const std::string machine = s.machine_of[s.ws.focused_session()];
         const auto g = s.git.get(s.focused_cwd(), machine);
         if (!g.repo)
-            return "not a git checkout";
+            return tr("command.error.not_git");
         if (!g.worktree)
-            return "not a worktree: this is the repository's main checkout";
+            return tr("command.error.not_worktree");
         const auto risk = worktree_risk(s, machine, g.top);
         const auto loc = s.ws.find(s.ws.focused_session());
         open_confirm(s,
-                     "Remove worktree " +
-                         (loc.space >= 0 ? s.ws.space_title(loc.space, s.session_cwds()) : g.top) + "?",
-                     worktree_remove_text(g.top, risk), "Remove",
+                     trf("worktree.remove.title_named",
+                         {loc.space >= 0 ? s.ws.space_title(loc.space, s.session_cwds()) : g.top}),
+                     worktree_remove_text(g.top, risk), tr("common.remove"),
                      "worktree.remove_checked:" + risk.signature() + "|" + machine + "|" + g.top);
     } else if (c.name == "worktree.remove_checked") {
         // "<signature>|<machine>|<top>": confirmed. Checks again; a risk that appeared since the
@@ -794,10 +796,9 @@ Outcome exec_worktree_command(App::State& s, const Command& c) {
             risk.dirty || risk.submodules ? "worktree.remove_force:" : "worktree.remove_now:";
         if (risk.signature() == seen)
             return exec_command(s, remove + machine + "|" + top);
-        open_confirm(s, "Remove worktree?",
-                     worktree_remove_text(top, risk) +
-                         "\n\nIt changed since this opened. Enter again removes it anyway.",
-                     "Remove", remove + machine + "|" + top);
+        open_confirm(s, tr("worktree.remove.title"),
+                     worktree_remove_text(top, risk) + "\n\n" + tr("worktree.remove.changed"),
+                     tr("common.remove"), remove + machine + "|" + top);
     } else if (c.name == "worktree.remove_now" || c.name == "worktree.remove_force") {
         return remove_worktree(s, c.arg, c.name == "worktree.remove_force");
     } else {
@@ -822,7 +823,7 @@ void reset_to_default_screen(App::State& s) {
         side->size = shipped != nullptr ? shipped->size : side->size;
         save_layout_state(s.layout());
     }
-    s.toast("Back to the default screen", "keys.json was set aside as keys.json.aside.", "", g_pal->info);
+    s.toast(tr("command.reset.title"), tr("command.reset.body"), "", g_pal->info);
 }
 
 // Collapses the sidebar to a rail (44 px, 76 px with the round window buttons), remembering its width, or widens it back (at least
@@ -831,7 +832,7 @@ std::string toggle_sidebar_rail(App::State& s) {
     LayoutSpec& l = s.layout();
     lay::Node* side = l.tree.find("sidebar");
     if (side == nullptr)
-        return "no node \"sidebar\" in the shown layout";
+        return trf("command.error.no_node_shown", {"sidebar"});
     const float width = side->size && side->size->px ? side->size->value : 268.0f;
     if (side->hidden) {
         side->hidden = false;
@@ -928,7 +929,7 @@ Outcome exec_app_command(App::State& s, const Command& c) {
         const auto path = data_dir() / L"keys.json";
         load_keys(s);  // writes the defaults when the file is missing
         os::open_text_file(path);
-        s.toast("keys.json opened", "Saved changes apply right away.", "", g_pal->info);
+        s.toast(tr("command.keys.title"), tr("command.keys.body"), "", g_pal->info);
     } else if (name == "app.exit_all") {
         s.show_exit = true;
         std::lock_guard lock(s.placements_mutex);
@@ -950,17 +951,15 @@ Outcome exec_app_command(App::State& s, const Command& c) {
         // 7.4 OQ-09).
         const auto core = ui::updates::core();
         if (!core.ready && !core.error)
-            return "agent-host is up to date";
+            return tr("command.error.host_up_to_date");
         ui::updates::update_core();
     } else if (name == "app.update") {
         // Puts the downloaded AgentDesk in place and starts it.
         std::string error;
         if (!ui::updates::apply(&error)) {
             if (error.empty())
-                return "no update is ready yet";
-            return "Close AgentDesk's terminals (or restart the computer) and try again. Couldn't replace "
-                   "AgentDesk's files: " +
-                   error + ".";
+                return tr("command.error.no_update");
+            return trf("command.error.update_replace", {error});
         }
         ui::updates::relaunch();
         s.exit_now = true;
@@ -993,18 +992,18 @@ std::string clone_layout(App::State& s, const std::string& arg) {
     const std::string to =
         a.value("as", std::string()).empty() ? from + "-copy" : a.value("as", std::string());
     if (!valid_layout_name(from) || !valid_layout_name(to))
-        return "cannot clone layout: names use letters, digits, - or _";
+        return tr("command.error.clone_names");
     const auto it =
         std::find_if(s.layouts.begin(), s.layouts.end(), [&](const LayoutSpec& l) { return l.name == from; });
     if (it == s.layouts.end())
-        return "cannot clone layout: no layout \"" + from + "\"";
+        return trf("command.error.clone_no_layout", {from});
     save_layout_state(*it);
     std::error_code ec;
     std::filesystem::create_directories(layouts_dir(), ec);
     const auto dest = layouts_dir() / platform::to_wide(to + ".json");
     if (std::filesystem::exists(dest, ec) ||
         std::any_of(s.layouts.begin(), s.layouts.end(), [&](const LayoutSpec& l) { return l.name == to; }))
-        return "cannot clone layout: " + data_file_text("layouts", to + ".json") + " is already there";
+        return trf("command.error.clone_exists", {data_file_text("layouts", to + ".json")});
     lay::Node node = it->file;
     node.cloned_from = Json{{"name", from}, {"version", AGENTDESK_VERSION_STRING}};
     {
@@ -1016,7 +1015,7 @@ std::string clone_layout(App::State& s, const std::string& arg) {
                                    std::filesystem::copy_options::overwrite_existing, ec);
     s.layouts = load_layouts(s.settings);
     run_command(s, "layout:" + to);
-    s.toast("Layout duplicated", data_file_text("layouts", to + ".json"), "", g_pal->info);
+    s.toast(tr("command.layout.duplicated"), data_file_text("layouts", to + ".json"), "", g_pal->info);
     return {};
 }
 
@@ -1025,7 +1024,7 @@ std::string clone_layout(App::State& s, const std::string& arg) {
 std::string reset_layout(App::State& s, const std::string& arg) {
     const std::string which = arg.empty() ? s.settings.layout : arg;
     if (lay::builtin_text(which).empty())
-        return "\"" + which + "\" isn't a layout AgentDesk ships";
+        return trf("command.error.reset_not_shipped", {which});
     std::error_code ec;
     int aside = 0;
     std::vector<std::filesystem::path> files;
@@ -1050,7 +1049,7 @@ std::string reset_layout(App::State& s, const std::string& arg) {
         }
         std::filesystem::rename(f, to, ec);
         if (ec)
-            return "cannot set " + data_file_text("layouts", file_name + ".json") + " aside: " + ec.message();
+            return trf("command.error.set_aside", {data_file_text("layouts", file_name + ".json"), ec.message()});
         ++aside;
     }
     std::filesystem::remove(layout_state_path(which), ec);
@@ -1058,8 +1057,8 @@ std::string reset_layout(App::State& s, const std::string& arg) {
     if (std::none_of(s.layouts.begin(), s.layouts.end(),
                      [&](const LayoutSpec& l) { return l.name == s.settings.layout; }))
         run_command(s, "layout:workspace");
-    s.toast("Layout reset: " + which, aside > 0 ? "Your file was kept aside as <name>.json.old-<time>." : "",
-            "", g_pal->info);
+    s.toast(trf("command.layout.reset", {which}), aside > 0 ? tr("command.layout.reset.kept") : "", "",
+            g_pal->info);
     return {};
 }
 
@@ -1074,7 +1073,7 @@ void clone_mod(App::State& s, const std::string& arg) {
     std::error_code ec;
     if (arg.find_first_of("/\\:") != std::string::npos || arg == "." || arg == ".." ||
         !std::filesystem::is_directory(src, ec)) {
-        s.toast("No mod named " + arg, "Mods are folders in the mods folder.", "", g_pal->info);
+        s.toast(trf("command.mod.none", {arg}), tr("command.mod.none.body"), "", g_pal->info);
         return;
     }
     std::string to = arg + "-copy";
@@ -1082,9 +1081,10 @@ void clone_mod(App::State& s, const std::string& arg) {
         to = arg + "-copy-" + std::to_string(n);
     std::filesystem::copy(src, dir / platform::to_wide(to), std::filesystem::copy_options::recursive, ec);
     if (ec)
-        s.toast("Could not duplicate " + arg, ec.message(), "", g_pal->needs_you);
+        s.toast(trf("command.mod.duplicate_failed", {arg}), ec.message(), "", g_pal->needs_you);
     else
-        s.toast("Mod duplicated", data_file_text("mods", to) + " (off until you enable it)", "", g_pal->info);
+        s.toast(tr("command.mod.duplicated"), trf("command.mod.duplicated.body", {data_file_text("mods", to)}), "",
+                g_pal->info);
 }
 
 // Switching, cloning and resetting layouts; mods.
@@ -1103,7 +1103,7 @@ Outcome exec_layout_mod_command(App::State& s, const Command& c) {
             next = s.layouts.front().name;
         s.settings.layout = next;
         save_settings(s.settings);
-        s.toast("Layout: " + layout_display_name(next), "", "", g_pal->info, 2);
+        s.toast(trf("common.layout_n", {layout_display_name(next)}), "", "", g_pal->info, 2);
         s.focus_view(s.ws.focused_session());
         if (s.layout().style == "inbox")
             inbox_entered(s);  // the queue, not the terminal, takes the keys
@@ -1116,7 +1116,7 @@ Outcome exec_layout_mod_command(App::State& s, const Command& c) {
     } else if (c.name == "mods.reload") {
         s.layouts = load_layouts(s.settings);
         s.mods->load(s.settings.mods_enabled);
-        s.toast("Mods reloaded", "", "", g_pal->info, 2);
+        s.toast(tr("command.mods.reloaded"), "", "", g_pal->info, 2);
     } else if (c.name == "mods.folder") {
         const auto dir = data_dir() / L"mods";
         std::error_code ec;
@@ -1125,7 +1125,7 @@ Outcome exec_layout_mod_command(App::State& s, const Command& c) {
     } else if (c.name == "mod") {
         const auto c2 = c.arg.find(':');
         if (c2 == std::string::npos)
-            return "mod needs <mod>:<command>";
+            return tr("command.error.mod_args");
         s.mods->run_command(c.arg.substr(0, c2), c.arg.substr(c2 + 1));
     } else {
         return std::nullopt;
@@ -1181,7 +1181,7 @@ std::string exec_command(App::State& s, const std::string& cmd) {
         s.mods->run_command(c.name.substr(0, dot), c.name.substr(dot + 1));
         return {};
     }
-    return "unknown command \"" + c.name + "\"";
+    return trf("command.error.unknown", {c.name});
 }
 
 }  // namespace
@@ -1198,7 +1198,7 @@ void run_command(App::State& s, const std::string& cmd, bool person) {
         ui::telemetry::command(name);
     const std::string error = exec_command(s, cmd);
     if (!error.empty())
-        s.toast(cmd.substr(0, cmd.find(':')) + " failed", error, "", g_pal->needs_you, 8);
+        s.toast(trf("command.failed", {cmd.substr(0, cmd.find(':'))}), error, "", g_pal->needs_you, 8);
 }
 
 // The commands draw_layout raised, now that nothing it drew is still referenced; each with the

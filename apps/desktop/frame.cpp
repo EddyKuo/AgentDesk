@@ -416,16 +416,16 @@ void reload_changed_files(App::State& s) {
     if (!ec && t != s.keys_mtime) {
         load_keys(s);
         if (s.keymap_errors.empty())
-            s.toast("keys.json applied", "", "", g_pal->info, 2);
+            s.toast(tr("notice.keys_applied"), "", "", g_pal->info, 2);
         else
-            s.toast("keys.json not applied", s.keymap_errors.front(), "", g_pal->needs_you, 8);
+            s.toast(tr("notice.keys_not_applied"), s.keymap_errors.front(), "", g_pal->needs_you, 8);
     }
     const auto pt = std::filesystem::last_write_time(data_dir() / L"programs.json", ec);
     if (ec)
         ec.clear();
     if (pt != g_programs_mtime)
         if (const std::string problem = load_programs(); !problem.empty())
-            s.toast("programs.json not applied", problem, "", g_pal->needs_you, 8);
+            s.toast(tr("notice.programs_not_applied"), problem, "", g_pal->needs_you, 8);
 }
 
 // --start and --run: the --run commands one at a time (800 ms before the first, 700 ms apart)

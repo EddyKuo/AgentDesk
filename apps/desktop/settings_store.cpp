@@ -140,6 +140,9 @@ Settings load_settings_unchecked() {
     s.last_cwd = j.value("last_cwd", "");
     s.terminal_weight = std::clamp(j.value("terminal_weight", s.terminal_weight), 100, 900);
     s.ui_font = j.value("ui_font", "");
+    s.language = j.value("language", "auto");
+    if (s.language != "auto" && !ui::i18n::from_code(s.language))
+        s.language = "auto";
     s.window_buttons = j.value("window_buttons", "mac") == "windows" ? "windows" : "mac";
     read_themes(j, s);
     s.zoom = std::clamp(j.value("zoom", 1.0f), 0.5f, 3.0f);
@@ -250,6 +253,7 @@ void save_settings(const Settings& s) {
             {"theme", s.theme},
             {"terminal_weight", s.terminal_weight},
             {"ui_font", s.ui_font},
+            {"language", s.language},
             {"appearance", s.appearance},
             {"appearance_schedule",
              [&] {
@@ -331,18 +335,18 @@ void save_settings(const Settings& s) {
         bool read_ok = true;
         const std::string before = exists ? read_text_file(path, &read_ok) : std::string();
         if (exists && !read_ok) {
-            g_settings_problem = "Cannot read ui.json";
+            g_settings_problem = tr("settings.store.cannot_read");
             return;
         }
         if (g_settings_unreadable) {  // a value of the wrong type: the person's file stays as is
-            g_settings_problem = "ui.json has errors: fix it first";
+            g_settings_problem = tr("settings.store.has_errors");
             return;
         }
         Json doc = Json::object();
         if (exists && !before.empty()) {
             doc = Json::parse(before, nullptr, false);
             if (!doc.is_object()) {
-                g_settings_problem = "ui.json has errors: fix it first";
+                g_settings_problem = tr("settings.store.has_errors");
                 return;
             }
         }
@@ -363,7 +367,7 @@ void save_settings(const Settings& s) {
             if (!out) {  // a full or failing disk: never put a cut-off file in its place
                 out.close();
                 std::filesystem::remove(tmp, ec);
-                g_settings_problem = "Not saved to ui.json";
+                g_settings_problem = tr("settings.store.not_saved");
                 return;
             }
         }
@@ -375,11 +379,11 @@ void save_settings(const Settings& s) {
         }
         if (!replace_file(tmp, path)) {
             std::filesystem::remove(tmp, ec);
-            g_settings_problem = "Not saved to ui.json";
+            g_settings_problem = tr("settings.store.not_saved");
         }
         return;
     }
-    g_settings_problem = "Not saved to ui.json";
+    g_settings_problem = tr("settings.store.not_saved");
 }
 }  // namespace detail
 

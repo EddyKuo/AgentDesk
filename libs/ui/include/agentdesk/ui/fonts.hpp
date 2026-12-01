@@ -36,6 +36,10 @@ struct FontSet {
 // (Segoe UI, Cascadia Mono) when the bundled files are missing.
 FontSet load_fonts(float mono_size_px, float ui_size_px);
 
+// The CJK fallback font for the current interface language (i18n::language()); load_fonts and
+// the font loaders below merge it. When it changes with the language, the fonts are loaded again.
+std::string cjk_font_path();
+
 // A font's ascent minus descent per em, as FreeType reads them for its sizing (hhea, else OS/2
 // typo, else OS/2 win metrics), from TrueType/OpenType bytes or a collection (`face` picks one).
 // 0 when the bytes are not a font this can read.

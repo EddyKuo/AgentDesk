@@ -181,4 +181,6 @@ bool has_keyboard_settings() {
     return false;
 }
 
+void language_changed() {}  // everything Windows shows is drawn by ImGui
+
 }  // namespace agentdesk::desktop::os
