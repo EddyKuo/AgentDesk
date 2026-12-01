@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "agentdesk/ui/i18n.hpp"
+
 namespace agentdesk::ui::pair {
 
 const char* side_name(Side s) {
@@ -204,19 +206,17 @@ std::string format_duration(long long ms) {
 
 std::string headline(const Result& r, std::string_view left_name, std::string_view right_name) {
     if (!r.winner)
-        return "A dead heat";
+        return i18n::tr("pair.headline.tie");
     const std::string_view who = *r.winner == Side::kLeft ? left_name : right_name;
-    return std::string(who) + " finished first, " + format_duration(r.margin_ms) + " ahead";
+    return i18n::trf("pair.headline.won", {who, format_duration(r.margin_ms)});
 }
 
 std::string changes_text(int files, int added, int removed) {
     if (files < 0)
-        return "Reading changes...";
+        return i18n::tr("pair.changes.reading");
     if (files == 0)
-        return "No changes";
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%d file%s  +%d -%d", files, files == 1 ? "" : "s", added, removed);
-    return buf;
+        return i18n::tr("pair.changes.none");
+    return i18n::trnf("pair.changes", files, {std::to_string(added), std::to_string(removed)});
 }
 
 // ---------------------------------------------------------------- setup
@@ -289,7 +289,7 @@ std::optional<Target> parse_target(std::string_view arg) {
 const std::vector<std::string>& command_names() {
     static const std::vector<std::string> k = {"pair.toggle", "pair.start",  "pair.send",  "pair.prompt",
                                                "pair.swap",   "pair.repair", "pair.close", "pair.keep",
-                                               "pair.review", "pair.dismiss"};
+                                               "common.review", "pair.dismiss"};
     return k;
 }
 

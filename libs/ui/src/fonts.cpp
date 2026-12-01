@@ -31,7 +31,7 @@ using fonts_os::utf8;
 // the same fallbacks (about 40 MB: JhengHei, Nerd Font, Segoe UI Symbol and Emoji), so loading
 // them that way kept five copies alive. Each file is read once and shared; ImGui gets a pointer it
 // does not own. The buffers live for the whole process, which also covers atlas rebuilds.
-ImFont* add_font_file(const std::string& path, float size, ImFontConfig c) {
+const std::vector<char>* font_bytes(const std::string& path) {
     static std::map<std::string, std::vector<char>> files;
     auto it = files.find(path);
     if (it == files.end()) {
@@ -48,6 +48,13 @@ ImFont* add_font_file(const std::string& path, float size, ImFontConfig c) {
             return nullptr;
         it = files.emplace(path, std::move(bytes)).first;
     }
+    return &it->second;
+}
+
+ImFont* add_font_file(const std::string& path, float size, ImFontConfig c) {
+    const std::vector<char>* bytes = font_bytes(path);
+    if (bytes == nullptr)
+        return nullptr;
     c.FontDataOwnedByAtlas = false;
     fonts_os::adjust_config(path, c);
     if (c.Name[0] == '\0') {  // AddFontFromFileTTF names the source after the file; keep doing so
@@ -55,8 +62,8 @@ ImFont* add_font_file(const std::string& path, float size, ImFontConfig c) {
             std::filesystem::path(std::u8string(path.begin(), path.end())).filename().string();
         std::snprintf(c.Name, sizeof(c.Name), "%s", name.c_str());
     }
-    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(it->second.data(), static_cast<int>(it->second.size()),
-                                                      size, &c);
+    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(bytes->data()),
+                                                      static_cast<int>(bytes->size()), size, &c);
 }
 
 void merge(const std::string& path, float extra_scale = 1.0f, float y_offset = 0.0f) {
@@ -69,10 +76,32 @@ void merge(const std::string& path, float extra_scale = 1.0f, float y_offset = 0
     add_font_file(path, 0.0f, c);
 }
 
+// A merged face is sized by its line height (ascent minus descent), not its em, so a CJK font
+// with a smaller line height per em draws bigger ideographs: Hiragino Sans (1.0) came out 40%
+// larger than PingFang (1.4). Every language's CJK font is scaled to the em of the one English
+// and Traditional Chinese use, so the interface keeps the size it had before languages.
+float cjk_scale(const std::string& cjk) {
+    const std::string reference = find_font({}, {L"msjh.ttc", L"mingliu.ttc"});
+    if (cjk.empty() || reference.empty() || cjk == reference)
+        return 1.0f;
+    auto per_em = [](const std::string& path) {
+        const std::vector<char>* bytes = font_bytes(path);
+        if (bytes == nullptr)
+            return 0.0f;
+        ImFontConfig c;
+        fonts_os::adjust_config(path, c);  // the face inside a collection
+        return line_height_per_em(reinterpret_cast<const unsigned char*>(bytes->data()), bytes->size(),
+                                  static_cast<unsigned>(c.FontNo));
+    };
+    const float mine = per_em(cjk);
+    const float ref = per_em(reference);
+    return mine > 0.0f && ref > 0.0f ? mine / ref : 1.0f;
+}
+
 // Fills gaps after the main face: CJK (JhengHei, scaled so ideographs fill their slot), Nerd
 // Font icons, then Segoe UI Symbol / Emoji for anything else agents print.
 void merge_fallbacks(const std::string& cjk, const std::string& nerd) {
-    merge(cjk);
+    merge(cjk, cjk_scale(cjk));
     merge(nerd, 0.95f);
     merge(find_font({}, {L"seguisym.ttf"}));
     merge(find_font({}, {L"seguiemj.ttf"}));

@@ -57,8 +57,8 @@ struct GardenState {
     std::string hover_id;
     double hover_built = 0;
     std::string card_title, card_where, card_state, card_message;
-    std::string menu_id;   // the creature whose right-click menu is open
-    std::string back_tip;  // the bar's back button tooltip (with its key, when it has one)
+    std::string menu_id;     // the creature whose right-click menu is open
+    std::string back_chord;  // the key of the bar's back button, for its tooltip ("" without one)
 };
 GardenState g_garden;
 
@@ -337,9 +337,7 @@ void refresh(App::State& s, GardenState& g, ImVec2 field) {
                          [&](const Critter& c) { return c.id == it->first; })
                  ? std::next(it)
                  : g.memory.erase(it);
-    g.back_tip = "Back to your layout";
-    if (const std::string chord = s.keymap.chord_for("garden.toggle"); !chord.empty())
-        g.back_tip += "  " + chord;
+    g.back_chord = s.keymap.chord_for("garden.toggle");
     g.refreshed = Clock::now();
 }
 
@@ -575,17 +573,17 @@ Drawn draw_critter(ImDrawList* dl, const Critter& c, ImVec2 home, float S, const
 const char* state_word(Attention a) {
     switch (a) {
         case Attention::kBlocked:
-            return "Needs you";
+            return tr("common.needs_you");
         case Attention::kWorking:
-            return "Working";
+            return tr("common.working");
         case Attention::kDone:
-            return "Done";
+            return tr("common.done");
         case Attention::kIdle:
-            return "Idle";
+            return tr("common.idle");
         case Attention::kNone:
             break;
     }
-    return "No status";
+    return tr("common.no_status");
 }
 
 ImU32 state_color(Attention a) {
@@ -616,15 +614,25 @@ void build_card(App::State& s, GardenState& g, const std::string& id) {
     if (const auto loc = s.ws.find(id); loc.space >= 0)
         g.card_where += " \xC2\xB7 " + s.ws.space_title(loc.space, s.session_cwds());
     else if (!v.parent.empty())
-        g.card_where += " \xC2\xB7 sub-agent";
+        g.card_where += std::string(" \xC2\xB7 ") + tr("garden.sub_agent");
     const Attention a = s.attention_of(id);
     g.card_state = state_word(a);
     if (const auto ch = s.changed.find(id); ch != s.changed.end() && ch->second.at > 0)
-        g.card_state += " \xC2\xB7 for " + ui::focus::short_ago(now_ms() - ch->second.at);
+        g.card_state += " \xC2\xB7 " + trf("garden.for", {ui::focus::short_ago(now_ms() - ch->second.at)});
     g.card_message = ui::mission::clean_message(v.agent_message);
     if (g.card_message.empty() && a == Attention::kBlocked && !v.agent_kind.empty()) {
-        g.card_message = v.agent_kind;
-        g.card_message[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(g.card_message[0])));
+        // The kinds this version knows in words; another is shown as reported, capitalised.
+        if (v.agent_kind == "permission") {
+            g.card_message = tr("common.permission");
+        } else if (v.agent_kind == "question") {
+            g.card_message = tr("common.question");
+        } else if (v.agent_kind == "auth") {
+            g.card_message = tr("common.auth");
+        } else {
+            g.card_message = v.agent_kind;
+            g.card_message[0] =
+                static_cast<char>(std::toupper(static_cast<unsigned char>(g.card_message[0])));
+        }
     }
 }
 
@@ -679,8 +687,7 @@ void draw_card(App::State& s, GardenState& g, const std::string& id, ImVec2 anch
     }
     cy += tok::gap_s();
     tok::hline(dl, ca.x + pad, cb.x - pad, cy, tok::divider());
-    tok::text(s, dl, tok::t::kCaption, ImVec2(ca.x + pad, cy + px(4)), g_pal->faint,
-              "Click to open \xC2\xB7 right-click for more");
+    tok::text(s, dl, tok::t::kCaption, ImVec2(ca.x + pad, cy + px(4)), g_pal->faint, tr("garden.card.hint"));
     fade_since(dl, from, in);
 }
 
@@ -688,16 +695,17 @@ void draw_menu(App::State& s, const std::string& id) {
     if (!begin_menu("##gardenctx"))
         return;
     const bool has_pane = s.ws.find(id).space >= 0;
-    if (menu_row(s, ui::icon::kZoom, "Open"))
+    if (menu_row(s, ui::icon::kZoom, trl("common.open")))
         run_command(s, "garden.open:" + id);
-    if (menu_row(s, ui::icon::kSearch, "Peek"))
+    if (menu_row(s, ui::icon::kSearch, trl("common.peek")))
         run_command(s, "agent.peek:" + id);
-    if (menu_row(s, ui::icon::kEdit, "Rename", s.keymap.chord_for("pane.rename"), has_pane)) {
+    if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("pane.rename"), has_pane)) {
         s.ws.focus(id);
         run_command(s, "pane.rename");
     }
     menu_separator();
-    if (menu_row(s, ui::icon::kClose, "Close pane", s.keymap.chord_for("pane.close"), has_pane)) {
+    if (menu_row(s, ui::icon::kClose, trl("common.close_pane"), s.keymap.chord_for("pane.close"),
+                 has_pane)) {
         s.ws.focus(id);
         run_command(s, "pane.close");
     }
@@ -710,7 +718,7 @@ constexpr float kSignH = 46.0f;
 constexpr float kPostH = 18.0f;
 
 void draw_sign(App::State& s, ImDrawList* dl, ImVec2 c, const Sky& k) {
-    const char* line = "No agents yet \xE2\x80\x94 start one with +";
+    const char* line = tr("garden.sign");
     const ImVec2 ts = tok::measure(s, tok::t::kBody, line);
     const float bw = ts.x + tok::gap_xl() * 2, bh = px(kSignH);
     const ImU32 wood =
@@ -740,14 +748,14 @@ bool draw_unavailable(App::State& s, ImVec2 pos, ImVec2 size) {
     card.framed = true;
     if (s.machine_loading("")) {
         card.kind = CardKind::kLoading;
-        card.title = "Connecting to agent-host\xE2\x80\xA6";
+        card.title = tr("common.connecting_to_agent_host_2");
     } else {
         card.kind = CardKind::kError;
-        card.title = "agent-host is not running";
-        card.hint = "The garden shows the agents agent-host runs.";
+        card.title = tr("common.agent_host_is_not_running");
+        card.hint = tr("garden.no_host.hint");
         card.detail = s.host->last_error();
         card.detail_color = g_pal->needs_you;
-        card.buttons = {{"Retry", "", [&s] { s.host->request_start_host(); }}};
+        card.buttons = {{tr("common.retry"), "", [&s] { s.host->request_start_host(); }}};
     }
     const ImVec2 cs(std::min(size.x - px(32), px(420)), std::min(size.y - px(32), px(220)));
     draw_state_card(s, ImVec2(pos.x + (size.x - cs.x) * 0.5f, pos.y + (size.y - cs.y) * 0.5f), cs, card);
@@ -779,17 +787,19 @@ void draw_garden_bar(App::State& s, ImVec2 pos, float w, float h) {
     // Right: back to your layout, Settings, new.
     const float b = px(28);
     right -= b;
+    const std::string back_tip = g_garden.back_chord.empty()
+                                     ? std::string(tr("common.back_to_your_layout"))
+                                     : std::string(tr("common.back_to_your_layout")) + "  " + g_garden.back_chord;
     if (icon_button(s, "##garden-back", ui::icon::kLayers, ImVec2(right, cy - b * 0.5f), b, fpx(15),
-                    g_garden.back_tip.empty() ? "Back to your layout" : g_garden.back_tip.c_str(),
-                    g_pal->dim))
+                    back_tip.c_str(), g_pal->dim))
         run_command(s, "garden.toggle");
     right -= b + px(2);
     if (icon_button(s, "##garden-settings", ui::icon::kSettings, ImVec2(right, cy - b * 0.5f), b, fpx(15),
-                    "Settings", g_pal->dim))
+                    tr("cmd.app.settings"), g_pal->dim))
         run_command(s, "app.settings");
     right -= b + px(2);
-    if (icon_button(s, "##garden-new", ui::icon::kPlus, ImVec2(right, cy - b * 0.5f), b, fpx(15), "New",
-                    g_pal->dim))
+    if (icon_button(s, "##garden-new", ui::icon::kPlus, ImVec2(right, cy - b * 0.5f), b, fpx(15),
+                    tr("common.new"), g_pal->dim))
         ImGui::OpenPopup("##newmenu");
     draw_new_menu(s);
     // Left: a small sprout and the name, then the counts that matter.
@@ -799,33 +809,33 @@ void draw_garden_bar(App::State& s, ImVec2 pos, float w, float h) {
     dl->AddEllipseFilled(ImVec2(x + leaf - px(4), cy - px(3)), ImVec2(px(4.5f), px(2.4f)), green, 0.55f, 14);
     dl->AddEllipseFilled(ImVec2(x + leaf + px(4), cy - px(5)), ImVec2(px(4.5f), px(2.4f)), green, -0.55f, 14);
     x += leaf * 2 + tok::gap_s();
-    const ImVec2 ts = tok::measure(s, tok::t::kTitle, "Garden");
-    tok::text(s, dl, tok::t::kTitle, ImVec2(x, cy - ts.y * 0.5f), g_pal->text, "Garden");
+    const char* title = tr("common.garden");
+    const ImVec2 ts = tok::measure(s, tok::t::kTitle, title);
+    tok::text(s, dl, tok::t::kTitle, ImVec2(x, cy - ts.y * 0.5f), g_pal->text, title);
     x += ts.x + tok::gap_l();
     if (s.host->connected()) {
-        struct Count {
-            Attention a;
-            const char* one;
-            const char* many;
+        auto count_text = [](Attention a, int n) {
+            if (a == Attention::kBlocked)
+                return trnf("common.n_needs_you", n);
+            if (a == Attention::kWorking)
+                return trf("garden.count.working", {std::to_string(n)});
+            return trf("common.n_done", {std::to_string(n)});
         };
-        static constexpr Count kCounts[] = {{Attention::kBlocked, "needs you", "need you"},
-                                            {Attention::kWorking, "working", "working"},
-                                            {Attention::kDone, "done", "done"}};
-        char buf[48];
-        for (const auto& c : kCounts) {
-            const int n = count_of(s, g_garden, c.a);
+        for (const Attention a : {Attention::kBlocked, Attention::kWorking, Attention::kDone}) {
+            const int n = count_of(s, g_garden, a);
             if (n <= 0)
                 continue;
-            std::snprintf(buf, sizeof buf, "%d %s", n, n == 1 ? c.one : c.many);
+            const std::string text = count_text(a, n);
+            const char* buf = text.c_str();
             const ImVec2 t = tok::measure(s, tok::t::kCaption, buf);
             if (x + t.x + px(24) > right - tok::gap_l())
                 break;
-            const ImU32 col = state_color(c.a);
+            const ImU32 col = state_color(a);
             const ImVec2 pa(x, cy - px(11)), pb(x + px(18) + t.x + px(10), cy + px(11));
             dl->AddRectFilled(pa, pb, with_a(col, 0.16f), px(11));
             dl->AddCircleFilled(ImVec2(x + px(10), cy), px(3.5f), col, 12);
             tok::text(s, dl, tok::t::kCaption, ImVec2(x + px(18), cy - t.y * 0.5f),
-                      c.a == Attention::kBlocked ? col : g_pal->text, buf);
+                      a == Attention::kBlocked ? col : g_pal->text, buf);
             x = pb.x + tok::gap_s();
         }
     }
@@ -873,7 +883,7 @@ void draw_garden_scene(App::State& s, ImVec2 pos, ImVec2 size) {
         const ImVec2 c(pos.x + size.x * 0.5f, fa.y + field.y * 0.42f);
         draw_sign(s, dl, c, k);
         // One way in, right under the sign.
-        const std::string label = with_chord(s, "Start a program\xE2\x80\xA6", "agent.new");
+        const std::string label = with_chord(s, tr("common.start_a_program_2"), "agent.new");
         const ImVec2 bs = settings_button_size(s, label.c_str());
         ImGui::SetCursorScreenPos(
             ImVec2(c.x - bs.x * 0.5f, c.y + px(kSignH) * 0.5f + px(kPostH) + tok::gap_l()));
@@ -1068,12 +1078,12 @@ std::optional<std::string> exec_garden_command(App::State& s, const std::string&
         if (s.layout().style == "garden" && !s.settings.focus_on) {
             if (std::string err = toggle_layout(s, "garden"); !err.empty())
                 return err;
-            std::string how = "Layout: Garden in the palette";
+            std::string how = tr("garden.toast.how");
             if (const std::string chord = s.keymap.chord_for("garden.toggle"); !chord.empty())
                 how = chord;
             else if (const std::string pal = s.keymap.chord_for("app.palette"); !pal.empty())
                 how += " (" + pal + ")";
-            s.toast("Back to the garden", how, "", g_pal->info, 3);
+            s.toast(tr("garden.toast.back"), how, "", g_pal->info, 3);
         }
         return std::string();
     }

@@ -133,8 +133,8 @@ void draw_files_panel(App::State& s, ImVec2 pos, ImVec2 size) {
     std::unique_lock lock(p.mutex);
     bool back = false;
     const bool previewing = !p.preview_path.empty();
-    panel_header(s, dl, pos, size.x, "Files", previewing ? p.preview_path : folder_name(root), previewing,
-                 &back);
+    panel_header(s, dl, pos, size.x, tr("common.files"), previewing ? p.preview_path : folder_name(root),
+                 previewing, &back);
     const float top = pos.y + px(42) + 1;
     ImGui::SetCursorScreenPos(ImVec2(pos.x + 1, top));
     if (previewing) {
@@ -154,15 +154,15 @@ void draw_files_panel(App::State& s, ImVec2 pos, ImVec2 size) {
     ImGui::Dummy(ImVec2(0, px(6)));
     draw_file_rows(tree, "", 0);
     if (root.empty())
-        panel_empty(s, tok::Art::kFiles, "No folder");
+        panel_empty(s, tok::Art::kFiles, tr("files.no_folder"));
     else if (!p.files_error.empty())
         panel_note(s, p.files_error);
     else if (!p.listing.count(""))
-        panel_note(s, "Loading files\xE2\x80\xA6");
+        panel_note(s, tr("files.loading"));
     else if (p.listing[""].empty())
-        panel_empty(s, tok::Art::kFiles, "No files");
+        panel_empty(s, tok::Art::kFiles, tr("files.empty"));
     if (p.files_limited)
-        panel_note(s, "File list limited to 500 entries per folder and 5,000 total");
+        panel_note(s, tr("files.limited"));
     ImGui::EndChild();
     lock.unlock();
     if (!tree.toggle.empty())
@@ -179,15 +179,16 @@ void draw_changes_header(App::State& s, ImDrawList* dl, const SidePanels& p, ImV
     const float hh = px(42);
     const float cy = pos.y + hh * 0.5f;
     float x = pos.x + px(14);
-    const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(13), FLT_MAX, 0, "Changes");
-    dl->AddText(s.fonts.ui_bold, fpx(13), ImVec2(x, cy - t.y * 0.5f), g_pal->text, "Changes");
+    const char* title = tr("common.changes");
+    const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(13), FLT_MAX, 0, title);
+    dl->AddText(s.fonts.ui_bold, fpx(13), ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
     x += t.x + px(8);
     int adds = 0, dels = 0;
     for (const auto& c : p.changes) {
         adds += c.add;
         dels += c.del;
     }
-    const std::string badge = std::to_string(p.changes.size()) + " files";
+    const std::string badge = trnf("common.n_file", static_cast<long long>(p.changes.size()));
     const ImVec2 bt = s.fonts.ui->CalcTextSizeA(fpx(10), FLT_MAX, 0, badge.c_str());
     dl->AddRect(ImVec2(x, cy - bt.y * 0.5f - px(1)), ImVec2(x + bt.x + px(10), cy + bt.y * 0.5f + px(1)),
                 g_pal->border, px(4));
@@ -261,15 +262,15 @@ std::string draw_changes_list(App::State& s, const SidePanels& p, const std::str
         if (draw_change_row(s, d, p, c, rw))
             select = c.path;
     if (cwd.empty())
-        panel_empty(s, tok::Art::kFiles, "No folder");
+        panel_empty(s, tok::Art::kFiles, tr("files.no_folder"));
     else if (p.not_repo)
-        panel_empty(s, tok::Art::kChanges, "Not a git repository");
+        panel_empty(s, tok::Art::kChanges, tr("common.not_a_git_repository"));
     else if (!p.changes_error.empty())
         panel_note(s, p.changes_error);
     else if (p.changes.empty() && p.repo_top.empty())
-        panel_note(s, "Loading changes\xE2\x80\xA6");
+        panel_note(s, tr("files.changes.loading"));
     else if (p.changes.empty())
-        panel_empty(s, tok::Art::kAllDone, "No uncommitted changes");
+        panel_empty(s, tok::Art::kAllDone, tr("common.no_uncommitted_changes"));
     ImGui::EndChild();
     return select;
 }
@@ -328,7 +329,7 @@ void draw_diff(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) {
         ImGui::PopStyleColor();
     } else if (p.diff.empty() && !p.changes.empty()) {
         ImGui::SetCursorPos(ImVec2(px(14), px(10)));
-        ImGui::TextDisabled("Select a file to view its changes");
+        ImGui::TextDisabled("%s", tr("files.changes.select_file"));
     } else {
         draw_diff_rows(s, p);
     }
@@ -341,9 +342,8 @@ bool draw_commit_footer(App::State& s, ImDrawList* dl, SidePanels& p, ImVec2 pos
                         float footer_h) {
     const float fy = pos.y + size.y - footer_h + px(8);
     dl->AddLine(ImVec2(pos.x, fy - px(8)), ImVec2(pos.x + size.x, fy - px(8)), g_pal->border);
-    const float bw =
-        s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, p.committing ? "Committing\xE2\x80\xA6" : "Commit").x +
-        px(28);
+    const char* commit_label = p.committing ? tr("common.committing") : tr("common.commit");
+    const float bw = s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, commit_label).x + px(28);
     ImGui::SetCursorScreenPos(ImVec2(pos.x + px(10), fy));
     ImGui::SetNextItemWidth(size.x - px(20) - bw - px(8));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(10), (px(32) - ImGui::GetFontSize()) * 0.5f));
@@ -352,8 +352,8 @@ bool draw_commit_footer(App::State& s, ImDrawList* dl, SidePanels& p, ImVec2 pos
     // before the key is put back.
     static std::string typed;
     const bool esc = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    bool commit = ImGui::InputTextWithHint("##commitmsg", "Commit message", p.commit_msg, sizeof p.commit_msg,
-                                           ImGuiInputTextFlags_EnterReturnsTrue);
+    bool commit = ImGui::InputTextWithHint("##commitmsg", tr("common.commit_message"), p.commit_msg,
+                                           sizeof p.commit_msg, ImGuiInputTextFlags_EnterReturnsTrue);
     if (ImGui::IsItemActive())
         typed = p.commit_msg;
     else if (ImGui::IsItemDeactivated() && esc)
@@ -365,8 +365,7 @@ bool draw_commit_footer(App::State& s, ImDrawList* dl, SidePanels& p, ImVec2 pos
     ImGui::BeginDisabled(!can);
     ImGui::PushStyleColor(ImGuiCol_Button, v4(can ? g_pal->text : raised_color()));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(can ? g_pal->card : g_pal->faint));
-    commit |=
-        ImGui::Button(p.committing ? "Committing\xE2\x80\xA6##commit" : "Commit##commit", ImVec2(bw, px(32)));
+    commit |= ImGui::Button((std::string(commit_label) + "###commit").c_str(), ImVec2(bw, px(32)));
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
     ImGui::PopStyleVar(2);
@@ -402,7 +401,7 @@ void draw_changes_panel(App::State& s, ImVec2 pos, ImVec2 size) {
     dl->AddLine(ImVec2(pos.x, body_top + list_h), ImVec2(pos.x + size.x, body_top + list_h), g_pal->border);
     if (p.changes_more) {  // its own row under the list: 12 px in, 4 px down, 11 px faint
         dl->AddText(s.fonts.ui, fpx(11), ImVec2(pos.x + px(12), body_top + list_h + 1 + px(4)), g_pal->faint,
-                    "Showing the first 1,000 changed files");
+                    tr("files.changes.first_1000"));
     }
     const float diff_top = body_top + list_h + 1 + limited_h;
     draw_diff(s, p, ImVec2(pos.x + 1, diff_top),
@@ -453,44 +452,50 @@ void detail_line(const char* k, const std::string& value, ImU32 color) {
 // What the focused terminal is: agent state and source, process, program, folder, labels.
 void draw_detail_lines(App::State& s, const std::string& id, const ui::SessionView& v) {
     const Attention att = s.attention_of(id);
-    detail_line("Agent", v.agent_state + (att == Attention::kDone ? "  (finished, not seen)" : ""),
+    // The states are the host's words and stay as sent.
+    detail_line(tr("common.agent"),
+                att == Attention::kDone ? trf("details.agent.done_unseen", {v.agent_state}) : v.agent_state,
                 attention_color(att));
     if (v.agent_state == "Unknown" && v.last_agent_state != "Unknown")
-        detail_line("Last known", v.last_agent_state, g_pal->dim);
-    detail_line("Source", v.agent_source.empty() ? std::string("none") : v.agent_source, g_pal->dim);
+        detail_line(tr("details.last_known"), v.last_agent_state, g_pal->dim);
+    detail_line(tr("details.source"),
+                v.agent_source.empty() ? std::string(tr("details.source.none")) : v.agent_source, g_pal->dim);
     if (!v.agent_message.empty())
-        detail_line("Message", v.agent_message, g_pal->text);
+        detail_line(tr("details.message"), v.agent_message, g_pal->text);
     ImGui::Separator();
     std::string proc = v.lost ? std::string("Lost") : v.process_state;
     if (v.pid != 0)
         proc += "  \xC2\xB7  pid " + std::to_string(v.pid);
-    detail_line("Process", proc, g_pal->text);
+    detail_line(tr("details.process"), proc, g_pal->text);
     if (!v.program.empty())
-        detail_line("Running", v.program, g_pal->dim);
+        detail_line(tr("details.running"), v.program, g_pal->dim);
     if (v.exit_code) {
         char buf[40];
         std::snprintf(buf, sizeof buf, "%u (0x%08X)", *v.exit_code, *v.exit_code);
-        detail_line("Exit code", buf, g_pal->text);
+        detail_line(tr("details.exit_code"), buf, g_pal->text);
     }
     if (v.remaining_processes > 0)
-        detail_line("Cleaning", std::to_string(v.remaining_processes) + " child processes", g_pal->working);
+        detail_line(tr("details.cleaning"), trnf("details.child_processes", v.remaining_processes),
+                    g_pal->working);
     if (s.machine_of.count(id) && !s.machine_of[id].empty())
-        detail_line("Machine", s.machine_of[id], g_pal->info);
-    detail_line("Folder", display_path(v.cwd), g_pal->dim);
+        detail_line(tr("common.machine"), s.machine_of[id], g_pal->info);
+    detail_line(tr("common.folder"), display_path(v.cwd), g_pal->dim);
     if (const auto b = ui::git_branch(v.cwd); !b.empty())
-        detail_line("Branch", b, g_pal->dim);
+        detail_line(tr("details.branch"), b, g_pal->dim);
     if (const auto age = elapsed_since(v.created_at); !age.empty())
-        detail_line("Started", age + " ago", g_pal->dim);
-    detail_line("Input", v.is_controller ? std::string("this window") : std::string("read-only"), g_pal->dim);
+        detail_line(tr("details.started"), trf("details.started.ago", {age}), g_pal->dim);
+    detail_line(tr("details.input"),
+                v.is_controller ? tr("details.input.this_window") : tr("details.input.read_only"),
+                g_pal->dim);
     if (!v.parent.empty())
-        detail_line("Started by",
+        detail_line(tr("details.started_by"),
                     s.views_by_id.count(v.parent) ? s.pane_title(v.parent) : v.parent.substr(0, 8),
                     g_pal->dim);
     std::string labels;
     for (const auto& [k, val] : v.labels)
         labels += (labels.empty() ? "" : "  ") + k + "=" + val;
     if (!labels.empty())
-        detail_line("Labels", labels, g_pal->dim);
+        detail_line(tr("details.labels"), labels, g_pal->dim);
 }
 
 // The terminals this one started; a click focuses one with a pane and peeks at one without.
@@ -501,7 +506,7 @@ void draw_detail_sub_agents(App::State& s, const std::string& id) {
             subs.push_back(cid);
     if (subs.empty())
         return;
-    ImGui::TextDisabled("Sub-agents");
+    ImGui::TextDisabled("%s", tr("details.sub_agents"));
     for (const auto& c : subs) {
         ImGui::PushID(c.c_str());
         if (ImGui::SmallButton(s.pane_title(c).c_str()))
@@ -521,20 +526,20 @@ void draw_detail_actions(App::State& s, const std::string& id, const ui::Session
         run_command(s, "session.interrupt");
     if (running) {
         ImGui::SameLine();
-        if (ImGui::Button("Stop"))
+        if (ImGui::Button(trl("details.stop")))
             run_command(s, "session.stop");
     }
     if (v.process_state == "Stopping") {
-        ImGui::TextDisabled(v.still_running_after_interrupt ? "Still running after interrupt"
-                                                            : "Stopping...");
+        ImGui::TextDisabled(
+            "%s", v.still_running_after_interrupt ? tr("details.still_running") : tr("details.stopping"));
         ImGui::PushStyleColor(ImGuiCol_Button, v4(alpha(g_pal->needs_you, 200)));
-        if (ImGui::Button("Force stop"))
+        if (ImGui::Button(trl("details.force_stop")))
             run_command(s, "session.force_stop");
         ImGui::PopStyleColor();
     }
-    if (!running && v.process_state != "Stopping" && ImGui::Button("Restart here"))
+    if (!running && v.process_state != "Stopping" && ImGui::Button(trl("common.restart_here")))
         run_command(s, "session.restart");
-    if (running && !v.is_controller && ImGui::Button("Take control"))
+    if (running && !v.is_controller && ImGui::Button(trl("common.take_control")))
         if (auto r = s.by_id.find(id); r != s.by_id.end())
             r->second->take_control();
     ImGui::EndDisabled();
@@ -552,7 +557,7 @@ void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected) {
     const std::string id = s.ws.focused_session();
     const auto it = s.views_by_id.find(id);
     if (it == s.views_by_id.end()) {
-        ImGui::TextDisabled("No session focused");
+        ImGui::TextDisabled("%s", tr("details.no_session"));
         ImGui::EndChild();
         return;
     }

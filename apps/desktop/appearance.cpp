@@ -244,36 +244,39 @@ bool look_schedule(App::State& s) {
     bool changed = false;
     auto& a = s.settings.appearance_schedule;
     const float fh = ImGui::GetFrameHeight();
-    settings_row(s, "Switch by", nullptr, px(104) * 2 + px(4), px(32));
+    settings_row(s, tr("settings.schedule.switch_by"), nullptr, px(104) * 2 + px(4), px(32));
     if (segmented_with_off(s, "##schedule-mode", a.mode,
-                           {{"fixed", "Fixed times"}, {"sun", "Sunrise, sunset"}},
+                           {{"fixed", tr("settings.schedule.fixed")}, {"sun", tr("settings.schedule.sun")}},
                            a.latitude ? nullptr : "sun"))
         changed = true;
     settings_row_done(s);
-    const float label_w = ImGui::CalcTextSize("Light from").x;
-    settings_row(s, "Times", "Up and Down move a time by 15 minutes.",
+    const float label_w = std::max(ImGui::CalcTextSize(tr("settings.schedule.light_from")).x,
+                                   ImGui::CalcTextSize(tr("settings.schedule.dark_from")).x);
+    settings_row(s, tr("settings.schedule.times.label"), tr("settings.schedule.times.note"),
                  label_w * 2 + px(64) * 2 + px(6) * 2 + px(14), fh);
-    field_label("Light from");
+    field_label(tr("settings.schedule.light_from"));
     changed |= time_field("##light-at", a.light_at);
     ImGui::SameLine(0, px(14));
-    field_label("Dark from");
+    field_label(tr("settings.schedule.dark_from"));
     changed |= time_field("##dark-at", a.dark_at);
     settings_row_done(s);
-    const float deg_w = ImGui::CalcTextSize("Longitude").x;
-    settings_row(s, "Place", "Typed in, never looked up. North and east are positive.",
+    const float deg_w = std::max(ImGui::CalcTextSize(tr("settings.schedule.latitude")).x,
+                                 ImGui::CalcTextSize(tr("settings.schedule.longitude")).x);
+    settings_row(s, tr("settings.schedule.place.label"), tr("settings.schedule.place.note"),
                  deg_w * 2 + px(64) * 2 + px(6) * 2 + px(14), fh);
-    field_label("Latitude");
+    field_label(tr("settings.schedule.latitude"));
     if (degrees_field("##lat", a.latitude, 90.0)) {
         changed = true;
         if (!a.latitude && a.mode == "sun")
             a.mode = "fixed";
     }
     ImGui::SameLine(0, px(14));
-    field_label("Longitude");
+    field_label(tr("settings.schedule.longitude"));
     changed |= degrees_field("##lon", a.longitude, 180.0);
     settings_row_done(s);
     if (a.mode == "sun") {
-        settings_row(s, "Shift", "Minutes added to sunrise and sunset.", px(kStepperW), px(kStepperH));
+        settings_row(s, tr("settings.schedule.shift.label"), tr("settings.schedule.shift.note"),
+                     px(kStepperW), px(kStepperH));
         float off = static_cast<float>(a.sun_offset);
         if (stepper(s, "sun-offset", off, 15.0f, -120.0f, 120.0f, "%.0f")) {
             a.sun_offset = static_cast<int>(off);
@@ -285,29 +288,31 @@ bool look_schedule(App::State& s) {
     std::string line;
     ImU32 col = g_pal->dim;
     if (a.mode == "fixed" && !t.valid) {
-        line = "Light and dark can't start at the same time. Until one changes, the system setting is used.";
+        line = tr("settings.schedule.same_time");
         col = g_pal->needs_you;
     } else if (!t.valid) {
-        line = "Enter a latitude to use sunrise and sunset.";
+        line = tr("settings.schedule.need_latitude");
     } else if (!s.layout().theme.empty()) {
-        line = "This layout names its own theme, so the schedule has no effect here.";
+        line = tr("settings.schedule.layout_theme");
     } else {
         const bool light = override_active(s) ? s.schedule_override_light : t.light;
+        // Each part wraps the sentence so far ({0}), so a language can reorder it.
         if (t.light_from < 0)
-            line = std::string("Today: ") + (t.light ? "light all day" : "dark all day");
+            line = t.light ? tr("settings.schedule.today_light") : tr("settings.schedule.today_dark");
         else
-            line = "Today: light " + sch::format_hhmm(t.light_from) + " \xe2\x86\x92 dark " +
-                   sch::format_hhmm(t.dark_from);
-        line += std::string(" \xc2\xb7 now ") + (light ? "Light" : "Dark");
+            line = trf("settings.schedule.today_times",
+                       {sch::format_hhmm(t.light_from), sch::format_hhmm(t.dark_from)});
+        line = trf("settings.schedule.now",
+                   {line, light ? tr("common.light") : tr("common.dark")});
         if (override_active(s))
-            line += " (switched by hand until the next change)";
+            line = trf("settings.schedule.by_hand", {line});
         if (a.mode == "sun" && !a.longitude)
-            line += ". Without a longitude, your time zone's meridian is used.";
+            line = trf("settings.schedule.no_longitude", {line});
     }
     settings_gap(px(10));
     settings_wrapped(s, line.c_str(), col);
     if (!a.latitude && a.mode == "fixed")
-        settings_wrapped(s, "Enter a latitude to use sunrise and sunset.", g_pal->faint);
+        settings_wrapped(s, tr("settings.schedule.need_latitude"), g_pal->faint);
     settings_gap(px(14));
     return changed;
 }

@@ -43,17 +43,17 @@ namespace {
 std::string state_word(Attention a) {
     switch (a) {
         case Attention::kBlocked:
-            return "Needs you";
+            return tr("common.needs_you");
         case Attention::kDone:
-            return "Done";
+            return tr("common.done");
         case Attention::kWorking:
-            return "Working";
+            return tr("common.working");
         case Attention::kIdle:
-            return "Idle";
+            return tr("common.idle");
         case Attention::kNone:
             break;
     }
-    return "Unknown";
+    return tr("focus.state.unknown");
 }
 
 // The agent and its sub-agents, most urgent (a sub-agent never counts as done).
@@ -91,7 +91,7 @@ void draw_dot(ImDrawList* dl, ImVec2 c, Attention a, bool hovered) {
 float draw_strip_title(App::State& s, ImDrawList* dl, float x, float cy, float w) {
     if (!s.host->connected()) {
         const bool loading = s.machine_loading("");
-        const std::string t = loading ? "Connecting\xE2\x80\xA6" : "agent-host not connected";
+        const std::string t = loading ? tr("focus.connecting") : tr("common.agent_host_not_connected");
         return x + text_clipped(dl, s.fonts.ui_medium, fpx(12), ImVec2(x, cy - fpx(12) * 0.6f),
                                 loading ? g_pal->dim : g_pal->needs_you, t, w * 0.4f);
     }
@@ -112,8 +112,8 @@ float draw_strip_title(App::State& s, ImDrawList* dl, float x, float cy, float w
 // colour under the pointer. Returns its left edge.
 float draw_strip_exit(App::State& s, ImDrawList* dl, float right, float top, float h, bool narrow) {
     const std::string chord = s.keymap.chord_for("focus.toggle");
-    const std::string label =
-        narrow || chord.empty() ? (narrow ? "Exit" : "Exit focus") : "Exit focus   " + chord;
+    const std::string label = narrow || chord.empty() ? (narrow ? tr("focus.exit_short") : tr("focus.exit"))
+                                                      : trf("focus.exit_with_key", {chord});
     const float fs = fpx(11.5f);
     const float tw = s.fonts.ui->CalcTextSizeA(fs, FLT_MAX, 0, label.c_str()).x;
     const ImVec2 a(right - tw - px(8), top);
@@ -241,11 +241,11 @@ void draw_focus_strip(App::State& s, ImVec2 pos, float w, float h) {
 void draw_focus_empty(App::State& s, ImDrawList* dl, ImVec2 pos, ImVec2 size, bool /*connected*/) {
     dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->term_bg);
     StateCard card;
-    card.title = "No terminal to focus";
+    card.title = tr("focus.empty.title");
     card.art = tok::Art::kTerminal;
-    card.hint = "Open one here, or pick another agent from the dots below.";
-    card.buttons = {{with_chord(s, "New terminal", "tab.new"), "tab.new"},
-                    {with_chord(s, "Start a program...", "agent.new"), "agent.new"}};
+    card.hint = tr("focus.empty.hint");
+    card.buttons = {{with_chord(s, tr("common.new_terminal"), "tab.new"), "tab.new"},
+                    {with_chord(s, tr("common.start_a_program"), "agent.new"), "agent.new"}};
     card.framed = false;
     draw_state_card(s, pos, size, card);
 }

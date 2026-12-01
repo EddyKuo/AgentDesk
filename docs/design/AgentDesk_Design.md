@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.6｜日期：2026-11-26｜產品版本 0.2.0｜需求契約：`contracts/approved/PRD.md` 5.1.0
+版本 v3.7｜日期：2026-12-01｜產品版本 0.2.0｜需求契約：`contracts/approved/PRD.md` 5.2.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.7 | 2026-12-01 | 新增介面多語系（7.26、ADR-46）：英文、繁中、簡中、日文，翻譯表內建在 agent-ui，設定裡選了就立即切換 |
 | 3.6 | 2026-11-26 | macOS 關閉終端機時，也以 session id 找出 shell 已結束後留下、在其他 process group 的 job（第 8 章）。之前只靠終端機列舉，shell 一結束，kernel 就把終端機和 session 分開，這些 job 會一直執行下去 |
 | 3.5 | 2026-11-26 | host 每次啟動都偵測 profile：新裝的程式自動加入，使用者刪掉的不加回來，程式不在了就不列出（3.2）。macOS 的 shell 只列常用的（登入 shell、zsh、bash、fish、nu、pwsh、elvish、xonsh），sh、dash、csh、tcsh、ksh 只在是登入 shell 時列出（3.2、9） |
 | 3.4 | 2026-11-26 | 終端機字級改以 em 計算，和 herdr 及一般終端機相同（7.8 設定表）。之前照 ImGui 的方式當成字高（上緣到下緣），JetBrains Mono 的 14 只畫成約 10.6 pt。兩個平台都受影響 |
@@ -978,6 +979,19 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 - 每個版面各自記住一組深色與淺色主題（`ui.json` 的 `layout_themes`）。主題有我們的四套，加上 herdr 的 graphite、ink、moss、paper、atom-one-dark，AgentDesk 隨附的主題檔（`libs/ui/themes`，建置時複製到執行檔旁的 `themes\`：`mac-dusk`、`mac-dawn`、`phosphor-green`、`phosphor-amber`、`phosphor-paper`；`cockpit-night`、`cockpit-day` 隨 Cockpit 拿掉，選了它們的人載入時退回預設主題），以及使用者放進資料夾 `themes\` 或用主題編輯器存的主題檔；介面顏色照 herdr 的 resolve() 從主題推算（推算移到 `libs/ui` 的 `theme_file`，數值不變）。主題檔可選填 `name`（卡片顯示的名稱）與 `colors.info`（預設等於 accent）。
 - 版面檔可選填 `suggested_themes: {"dark": id, "light": id}`，是為這個版面配好的一組主題；沒寫時查內建表（workspace → midnight／paper、terminals → preset-graphite／preset-paper、mac → mac-dusk／mac-dawn、classic → phosphor-green／phosphor-paper；stage、inbox、review、pair、garden 沒有）。建議只出現在設定頁，**不會自動套用**（7.20、ADR-35）。
 
+### 7.26 介面語言（ADR-46）
+
+規劃與分期在 `docs/design/i18n-plan.md`；這裡寫實作的結果。
+
+- **翻譯表**：`libs/ui/i18n/strings.csv`，UTF-8 加 BOM，欄位 `key,en,zh-TW,zh-CN,ja,context,max`。建置時（configure 階段）`libs/ui/CMakeLists.txt` 把整個檔案轉成位元組陣列編進 `agentdesk_ui`，執行時解析一次。改了 CSV，下次建置會自動重新 configure。
+- **查表**（`agentdesk/ui/i18n.hpp`）：`tr(key)` 回傳目前語言的文字，沒有翻譯時用英文，key 不存在時回傳 key 本身；`trl(key)` 回傳「文字###key」，給 ImGui 元件當標籤，id 固定在 key 上，換語言時開著的彈出視窗、摺疊狀態不受影響；`trf` 代入 `{0}`、`{1}`；`trn`、`trnf` 依數量選 `<key>.one`、`<key>.other`。只在 UI 執行緒呼叫。
+- **key 是字串，一律寫死**：計畫原本用產生器把 key 轉成 enum，實作改用字串 key 加 ctest `I18nKeys`（`cmake/CheckI18nKeys.cmake`）：程式裡每個 `tr("…")` 都要在表裡，表裡每個 key 都要在程式裡以字串常值出現（直接查，或寫在之後才查的表格裡）。key 不在執行時拼出來，命令的標題 key 寫在 `kCommands` 的第三欄。這樣改 CSV 不必重編所有介面檔，也不用多一個建置工具。
+- **一個英文字串只有一個 key**（使用者要求，2026-12-01）：不同畫面出現同一句英文時共用同一個 key，通常是 `common.*` 或命令標題 `cmd.*`；不把一句話拆成片段再拼起來共用。單數與複數英文相同的改成一個 key（`trf`）。例外是英文相同、意思不同、譯文必須不同的三組：「Light」（主題淺色／效果輕微）、「now」（時間軸的現在／剛剛）、「{0} needs you」（名稱／數量），`I18nTable.EnglishTextIsNotRepeated` 列出它們。
+- **設定**：`ui.json` 的 `language`，值為 `auto`（跟隨系統）、`en`、`zh-TW`、`zh-CN`、`ja`，預設 `auto`。系統語言：Windows 用 `GetUserPreferredUILanguages`，macOS 用 `CFLocaleCopyPreferredLanguages`；zh-Hant／TW／HK／MO 對應繁中，其他 zh 對應簡中，ja 對應日文，其餘英文。`agent-ui --lang <代碼>` 只影響這次執行。
+- **切換**：設定 › Look 最上面的「Language」。選了之後 `apply_language` 設定語言；CJK 補字字型跟著語言（繁中與英文：微軟正黑體／PingFang TC；簡中：微軟雅黑／PingFang SC；日文：Yu Gothic／Hiragino Sans），補字不同時重新載入介面與終端機字型。macOS 的選單列重建（`os::language_changed()`）。
+- **覆蓋檔**：啟動時讀資料夾的 `lang/<代碼>.json`（`{"key": "文字"}`），蓋過內建譯文；不認得的 key、`{n}` 與英文不同的譯文略過並寫到 stderr。
+- **不翻譯**：終端機內容、使用者取的名稱、主題與 mod 的文字、命令 id、`keys.json`、host 傳來的訊息、log 與崩潰記錄、快捷鍵名稱。
+
 ## 8. 安全與隱私
 
 | 項目 | 設計 |
@@ -1112,6 +1126,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-43 | AgentDesk Mac 版面（2026-11-20） | 使用者要把原本 AgentDesk 98 的想法改成 Mac 風格的版面。herdr-app 沒有對應的版面，所以是 AgentDesk 自己的設計，不抄 Apple：不用 Apple 的標誌、字型、SF Symbols、桌布、圖示，也不照抄 Apple 規格裡的色碼；用隨附的 Geist、Nerd Font 字形、程式表圖示、程式畫的圖形與從主題推算的顏色。組成：選單列（AgentDesk 選單與 File、Edit、View、Window、Help，每列都是現有命令；右側時鐘與 Agent 狀態）、桌布、放目前分頁的浮動視窗、spaces 與分頁的 Dock（滑鼠指到時放大）。版面檔是我們的 `libs/ui/layouts/mac.json`，由版面引擎排位置，建置時和 herdr 的兩個檔案一起編進程式。視窗標題列的紅、黃、綠圓鈕不關閉程式：紅、黃把分頁收進 Dock（`tab.settle`），綠色填滿桌面（新命令 `window.fill`）。原因：Agent 關掉就停了，一不小心按到紅鈕不該結束正在跑的工作，收起來的分頁在 Dock 上一點就回來；真的要關閉用 File › Close tab 或 Dock 右鍵選單。通知改到右上角，避免蓋住 Dock。`tab.goto` 列入已知命令（Window 選單與 Dock 用它選分頁）。7.16 |
 | ADR-44 | 新版面在兩個平台的做法（2026-11-24） | 合併 Windows 端的版面與 macOS 端時的決定：(1) 視窗按鈕：macOS 保留系統的紅綠燈，AgentDesk 不畫自己的按鈕（`mac_window_buttons()`、`windows_window_buttons()` 都看 `window_draws_own_buttons()`），設定裡的「Window buttons」只在 Windows 出現；各版面頂端列靠 `clear_of_traffic_lights()` 讓開系統按鈕。(2) 系統呼叫：本機時間與時區、減少動畫、高對比、環境變數、取代檔案失敗的原因都加到 `desktop_os.hpp`，兩個平台各自實作。(3) 快捷鍵：macOS 的新版面切換鍵用 Cmd 加 Windows 的字母，單一版面的按鍵用 Cmd+Option，因為單獨的 Option 會輸入字元；寫死按鍵的測試分到 `tests/unit/win/` 與 `tests/unit/posix/`。(4) 編號：macOS 端的 ADR-30、ADR-31、FR-39、FR-40 有 62 個檔案引用，所以改 Windows 端的編號 | 使用者 2026-11-24 要求合併且不能改壞 macOS。macOS 端還沒有編譯過合併後的程式（12.2） |
 | ADR-45 | Windows 端改用中立的平台介面（2026-11-24） | 完成 `docs/design/platform-abstraction.md` 第 1～8 步。(1) `Session` 不再等原生 handle：根程序結束由 `Pty` 的回呼通知，actor 只等自己的佇列；Windows 用 `RegisterWaitForSingleObject`。(2) 隨附 ConPTY 的選擇收進平台層（`win::pty_conpty()`），`HostConfig`、`SessionConfig` 不再帶 `ConPtyApi`。(3) 一般子程序合為 `platform::Process`；host 的 git 與更新用的工具不放進 kill-on-close Job（`git gc` 之類會留在背景）。(4) Named Pipe 的安全設定與雙向身分檢查照舊，只是搬進 `StreamListener`。(5) 交接流程合為一份。(6) `FolderWatch` 與 `WindowHost` 不做成共用介面，沿用原本的做法，因為 macOS 端無法在這裡驗證。(7) 分成七個 commit：第 2、3 步和第 7、8 步各合成一個，交接邏輯另外一個；放在同一個 PR | 使用者 2026-11-24 要求完成審查列出的所有項目。對外行為、協定與檔案格式不變；macOS 端還沒有在實機編譯過（12.2） |
+| ADR-46 | 介面多語系，翻譯內建在 agent-ui（2026-12-01） | 使用者要求英文、繁中、簡中、日文，在介面上選了就換。翻譯表用一份 CSV（試算表能直接編輯，git diff 看得懂），建置時編進執行檔，所以不會缺檔；資料夾的 `lang/*.json` 可以覆蓋，改字不必重建。ImGui 元件的 id 原本由標籤文字算出來，換語言會讓 id 改變（彈出視窗關掉、狀態遺失、兩個標籤譯成同一個字時衝突），所以標籤一律用 `文字###key`。key 用字串加 ctest 檢查，不用產生 enum：少一個建置工具，改譯文只重編一個檔。英文是原文，畫面和之前完全相同；herdr 只有英文，其他語言是 AgentDesk 自己的延伸（ADR-15 的例外）。代價：key 打錯要到跑 ctest 才知道 |
 
 ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提到的「設計文件 2.4」等章節編號是 v2.21 的，對照舊版 `docs/archive/AgentDesk_Design_v2.21.md`。
 

@@ -155,12 +155,12 @@ std::string elapsed_since(const std::string& iso) {
     const std::time_t t = _mkgmtime(&tm);
     const long long s = std::max<long long>(0, static_cast<long long>(std::time(nullptr) - t));
     if (s < 60)
-        return std::to_string(s) + "s";
+        return trf("time.short.s", {std::to_string(s)});
     if (s < 3600)
-        return std::to_string(s / 60) + "m";
+        return trf("common.n_m", {std::to_string(s / 60)});
     if (s < 86400)
-        return std::to_string(s / 3600) + "h";
-    return std::to_string(s / 86400) + "d";
+        return trf("common.n_h", {std::to_string(s / 3600)});
+    return trf("common.n_d", {std::to_string(s / 86400)});
 }
 
 float text_clipped(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 col, const std::string& text,

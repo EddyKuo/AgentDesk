@@ -295,14 +295,16 @@ struct BodyResult {
     std::string focus;  // agent.focus target clicked
 };
 
-std::string range_words(const std::string& r) {
+// The empty state's title for range `r`: one whole sentence per range, so each language words
+// the length its own way.
+const char* no_activity_text(const std::string& r) {
     if (r == "15m")
-        return "15 minutes";
+        return tr("timeline.empty.15m");
     if (r == "4h")
-        return "4 hours";
+        return tr("timeline.empty.4h");
     if (r == "24h")
-        return "24 hours";
-    return "hour";
+        return tr("timeline.empty.24h");
+    return tr("timeline.empty.1h");
 }
 
 void draw_axis(App::State& s, ImDrawList* dl, const Geometry& g, float y, float h, long long offset) {
@@ -316,7 +318,7 @@ void draw_axis(App::State& s, ImDrawList* dl, const Geometry& g, float y, float 
                         g_pal->faint, t.label.c_str());
     }
     if (s.timeline.end_ms == 0) {
-        const char* now = "now";
+        const char* now = tr("timeline.now");
         const ImVec2 sz = s.fonts.ui_medium->CalcTextSizeA(fpx(11), FLT_MAX, 0, now);
         dl->AddText(s.fonts.ui_medium, fpx(11),
                     ImVec2(g.track_x1 - sz.x - px(4), y + (h - sz.y) * 0.5f - px(2)), g_pal->focus, now);
@@ -390,11 +392,12 @@ std::string draw_bars(App::State& s, ImDrawList* dl, const Geometry& g, const Ro
                         px(3), 0, px(1));
         std::string label = tl::kind_label(seg.kind);
         if (seg.kind == tl::Kind::kUnknown && !seg.last_known.empty())
-            label += " (last: " + seg.last_known + ")";
-        tip = label + " \xC2\xB7 " + tl::clock_text(seg.from_ms, offset) + "\xE2\x80\x93" +
-              tl::clock_text(seg.to_ms, offset) + " (" + tl::duration_text(seg.to_ms - seg.from_ms) + ")";
+            label = trf("timeline.last_known", {label, seg.last_known});
+        tip = trf("timeline.bar_tip",
+                  {label, tl::clock_text(seg.from_ms, offset), tl::clock_text(seg.to_ms, offset),
+                   tl::duration_text(seg.to_ms - seg.from_ms)});
         if (seg.merged > 1)
-            tip += " \xC2\xB7 " + std::to_string(seg.merged) + " changes";
+            tip += " \xC2\xB7 " + trnf("timeline.merged", seg.merged);
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             clicked = true;
     }
@@ -427,7 +430,8 @@ void draw_label(App::State& s, ImDrawList* dl, const RowData& r, ImVec2 a, float
             detail += (detail.empty() ? "" : " \xC2\xB7 ") + task;
     }
     if (hs.ended)
-        detail = detail.empty() ? std::string("ended") : detail + " \xC2\xB7 ended";
+        detail =
+            detail.empty() ? std::string(tr("timeline.ended")) : detail + " \xC2\xB7 " + tr("timeline.ended");
     const float room = a.x + w - x - px(8);
     const bool two = !child && !narrow && !detail.empty();
     const float ny = two ? cy - fpx(12.5f) * 1.05f : cy - fpx(12.5f) * 0.6f;
@@ -469,8 +473,9 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
         const float hh = px(48);
         const float cy = y + hh * 0.5f;
         float x = a.x + px(18);
-        const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(15), FLT_MAX, 0, "Timeline");
-        dl->AddText(s.fonts.ui_bold, fpx(15), ImVec2(x, cy - t.y * 0.5f), g_pal->text, "Timeline");
+        const char* title = tr("timeline.title");
+        const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(15), FLT_MAX, 0, title);
+        dl->AddText(s.fonts.ui_bold, fpx(15), ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
         x += t.x + px(18);
         if (const auto r = range_buttons(s, dl, ImVec2(x, cy - px(13)), s.settings.timeline_range))
             run_command(s, "timeline.range:" + *r);
@@ -480,7 +485,7 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
         x += px(16);
         // "Since you left": a check box.
         {
-            const char* label = "Since you left";
+            const char* label = tr("timeline.since_left");
             const ImVec2 lt = s.fonts.ui->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, label);
             const float box = px(14);
             ImGui::SetCursorScreenPos(ImVec2(x, cy - px(11)));
@@ -514,9 +519,9 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
             dl->AddRectFilled(ea, ImVec2(ea.x + cs.x, ea.y + cs.y), g_pal->hover, px(5));
         dl->AddText(s.fonts.ui, fpx(11), ImVec2(ea.x + px(6), ea.y + px(2)), eh ? g_pal->text : g_pal->faint,
                     "Esc");
-        std::string counts = std::to_string(agents) + (agents == 1 ? " agent" : " agents");
+        std::string counts = trnf("common.n_agent", agents);
         if (need > 0)
-            counts += " \xC2\xB7 " + std::to_string(need) + " need" + (need == 1 ? "s" : "") + " you";
+            counts += " \xC2\xB7 " + trnf("common.n_needs_you", need);
         const ImVec2 ct = s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, counts.c_str());
         if (ea.x - px(14) - ct.x > x + px(12))
             dl->AddText(s.fonts.ui, fpx(12), ImVec2(ea.x - px(14) - ct.x, cy - ct.y * 0.5f),
@@ -541,9 +546,9 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
     if (!s.host->connected() && !any_rows) {
         StateCard card;
         card.kind = CardKind::kError;
-        card.title = "agent-host not connected";
+        card.title = tr("common.agent_host_not_connected");
         card.title_size = 15.0f;
-        card.hint = "The timeline comes from agent-host, which keeps it while AgentDesk is closed.";
+        card.hint = tr("timeline.no_host.hint");
         draw_state_card(s, body_a, body_size, card);
     } else if (loading && !any_rows) {
         for (int i = 0; i < 4; ++i) {
@@ -558,12 +563,12 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
                    return tm.unsupported || (!tm.error.empty() && !gr.first.empty());
                })) {
         StateCard card;
-        card.title = "No agent activity in the last " + range_words(s.settings.timeline_range);
+        card.title = no_activity_text(s.settings.timeline_range);
         card.title_size = ui::tokens::kTitle.size;
         card.art = tok::Art::kAgents;
-        card.hint = "Agents report their state through OSC 7501 or agentctl report-state.";
+        card.hint = tr("timeline.empty.hint");
         if (s.settings.timeline_range != "24h")
-            card.buttons = {{"Show 24h", "timeline.range:24h"}};
+            card.buttons = {{tr("timeline.show_24h"), "timeline.range:24h"}};
         draw_state_card(s, body_a, body_size, card);
     } else {
         // The rows, scrolling under a fixed axis.
@@ -591,11 +596,11 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
                            s.machine_label(machine).c_str());
                 std::string note;
                 if (tm.unsupported)
-                    note = "Timeline needs a newer agent-host on this machine";
+                    note = tr("timeline.needs_newer_host");
                 else if (!tm.error.empty())
                     note = tm.last_ok_ms > 0
-                               ? "Machine unreachable since " + tl::clock_text(tm.last_ok_ms, offset)
-                               : std::string("Machine unreachable");
+                               ? trf("timeline.unreachable_since", {tl::clock_text(tm.last_ok_ms, offset)})
+                               : std::string(tr("common.machine_unreachable"));
                 if (!note.empty())
                     d->AddText(s.fonts.ui, fpx(11.5f),
                                ImVec2(g.track_x0, ry + (gh - fpx(11.5f)) * 0.5f - px(1)), g_pal->needs_you,
@@ -623,16 +628,16 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
                 }
                 draw_label(s, d, r, ra, g.label_w, h, narrow);
                 if (label_hov) {
-                    std::string t = r.live ? "Go to this agent" : "This agent has ended";
+                    std::string t = r.live ? tr("timeline.go_to_agent") : tr("timeline.agent_ended");
                     if (r.session->truncated)
-                        t += "\nEarlier history dropped";
+                        t += std::string("\n") + tr("timeline.history_dropped");
                     if (r.session->adopted)
-                        t += "\nHistory starts when agent-host was last updated";
+                        t += std::string("\n") + tr("timeline.history_from_update");
                     tip = t;
                 }
                 if (r.session->truncated)
                     d->AddText(s.fonts.ui, fpx(10), ImVec2(g.track_x0 - px(2), ry + px(1)), g_pal->faint,
-                               "\xE2\x80\xB9 earlier dropped");
+                               tr("timeline.earlier_dropped"));
                 bool clicked = false;
                 const std::string bar_tip = draw_bars(s, d, g, r, ry, h, offset, clicked);
                 if (!bar_tip.empty())
@@ -678,7 +683,7 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
     if (s.settings.timeline_since_left && s.timeline.left_at_ms && *s.timeline.left_at_ms > g.from &&
         *s.timeline.left_at_ms < g.to) {
         const float lx = g.x_of(*s.timeline.left_at_ms);
-        const std::string t = "you left " + tl::clock_text(*s.timeline.left_at_ms, offset);
+        const std::string t = trf("timeline.you_left", {tl::clock_text(*s.timeline.left_at_ms, offset)});
         const ImVec2 sz = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, t.c_str());
         const float tx = std::min(lx + px(4), g.track_x1 - sz.x - px(36));
         dl->AddRectFilled(ImVec2(tx - px(4), axis_y + px(5)),
@@ -696,7 +701,7 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
                 start = std::max(start, r.session->marks.front().at_ms);
         if (start > g.from && start < g.to) {
             const float lx = g.x_of(start);
-            const std::string t = "History starts " + tl::clock_text(start, offset) + " (agent-host updated)";
+            const std::string t = trf("timeline.history_starts", {tl::clock_text(start, offset)});
             dl->AddLine(ImVec2(lx, axis_y + px(4)), ImVec2(lx, axis_y + axis_h), g_pal->faint, px(1));
             dl->AddText(s.fonts.ui, fpx(10.5f), ImVec2(lx + px(4), axis_y + px(2)), g_pal->faint, t.c_str());
         }
@@ -706,19 +711,15 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
     dl->AddLine(ImVec2(a.x, ly), ImVec2(a.x + size.x, ly), g_pal->border);
     float lx = a.x + px(18);
     const float lcy = ly + legend_h * 0.5f;
-    for (const auto& [k, label] :
-         {std::pair{tl::Kind::kWorking, "Working"}, std::pair{tl::Kind::kBlocked, "Needs you"},
-          std::pair{tl::Kind::kDone, "Done"}, std::pair{tl::Kind::kIdle, "Idle"},
-          std::pair{tl::Kind::kExited, "Exited"}}) {
+    for (const tl::Kind k :
+         {tl::Kind::kWorking, tl::Kind::kBlocked, tl::Kind::kDone, tl::Kind::kIdle, tl::Kind::kExited}) {
+        const char* label = tl::kind_label(k);
         sample(s, dl, k, ImVec2(lx, lcy - px(7)), ImVec2(px(16), px(14)));
         lx += px(16) + px(6);
         dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(lx, lcy - fpx(11.5f) * 0.6f), g_pal->dim, label);
         lx += s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, label).x + px(16);
     }
-    const char* hint =
-        header ? "Hover a bar for times  \xC2\xB7  \xE2\x86\x90 \xE2\x86\x92 move  \xC2\xB7  1\xE2\x80\x93"
-                 "4 range"
-               : "Hover a bar for times";
+    const char* hint = header ? tr("timeline.hint.keys") : tr("timeline.hint");
     const ImVec2 hz = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, hint);
     if (a.x + size.x - px(18) - hz.x > lx)
         dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(a.x + size.x - px(18) - hz.x, lcy - fpx(11.5f) * 0.6f),

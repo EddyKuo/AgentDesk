@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 
@@ -104,18 +105,18 @@ TEST(I18nTable, SystemTagsMapToOurLanguages) {
 
 TEST_F(I18n, LooksUpTheCurrentLanguage) {
     i18n::set_language(Lang::kEn);
-    EXPECT_STREQ(i18n::tr("mac_menu.window"), "Window");
+    EXPECT_STREQ(i18n::tr("common.window"), "Window");
     i18n::set_language(Lang::kZhTw);
-    EXPECT_STREQ(i18n::tr("mac_menu.window"), "視窗");
+    EXPECT_STREQ(i18n::tr("common.window"), "視窗");
     i18n::set_language(Lang::kJa);
-    EXPECT_STREQ(i18n::tr("mac_menu.window"), "ウインドウ");
+    EXPECT_STREQ(i18n::tr("common.window"), "ウインドウ");
 }
 
 TEST_F(I18n, LabelsKeepTheirIdInEveryLanguage) {
     i18n::set_language(Lang::kZhCn);
-    EXPECT_STREQ(i18n::trl("mac_menu.window"), "窗口###mac_menu.window");
+    EXPECT_STREQ(i18n::trl("common.window"), "窗口###common.window");
     i18n::set_language(Lang::kEn);
-    EXPECT_STREQ(i18n::trl("mac_menu.window"), "Window###mac_menu.window");
+    EXPECT_STREQ(i18n::trl("common.window"), "Window###common.window");
 }
 
 TEST_F(I18n, UnknownKeysShowThemselves) {
@@ -128,14 +129,30 @@ TEST_F(I18n, OverridesReplaceTextAndRejectOtherPlaceholders) {
     std::filesystem::create_directories(dir);
     {
         std::ofstream out(dir / "zh-TW.json", std::ios::binary);
-        out << R"({"mac_menu.window": "視窗 {0}", "mac_menu.zoom": "放大", "no.such": "x"})";
+        out << R"({"common.window": "視窗 {0}", "common.zoom": "放大", "no.such": "x"})";
     }
     const auto notes = i18n::load_overrides(dir);
     EXPECT_EQ(notes.size(), 2u);  // the placeholder and the unknown key
     i18n::set_language(Lang::kZhTw);
-    EXPECT_STREQ(i18n::tr("mac_menu.zoom"), "放大");
-    EXPECT_STREQ(i18n::tr("mac_menu.window"), "視窗");  // rejected: English has no {0}
+    EXPECT_STREQ(i18n::tr("common.zoom"), "放大");
+    EXPECT_STREQ(i18n::tr("common.window"), "視窗");  // rejected: English has no {0}
     i18n::load_overrides({});
-    EXPECT_STREQ(i18n::tr("mac_menu.zoom"), "縮放");
+    EXPECT_STREQ(i18n::tr("common.zoom"), "縮放");
     std::filesystem::remove_all(dir);
+}
+
+// One key per English text: screens that say the same thing share a key. The exceptions say the
+// same English with meanings that other languages must word differently.
+TEST(I18nTable, EnglishTextIsNotRepeated) {
+    const std::set<std::string> homonyms = {
+        "Light",          // a light theme / light screen effects
+        "now",            // the timeline's right edge / waited for less than a minute
+        "{0} needs you",  // {0} is an agent's name / {0} is a count
+    };
+    std::map<std::string, std::vector<std::string>> by_text;
+    for (const auto& e : i18n::builtin_table().entries)
+        by_text[e.text[0]].push_back(e.key);
+    for (const auto& [text, keys] : by_text)
+        if (keys.size() > 1 && !homonyms.contains(text))
+            ADD_FAILURE() << "\"" << text << "\" has " << keys.size() << " keys, starting with " << keys[0];
 }

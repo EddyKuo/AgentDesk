@@ -202,8 +202,9 @@ bool font_picker(App::State& /*s*/, const char* id, std::string& family, const c
             ImGui::SetKeyboardFocusHere();
         }
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##filter", "Search fonts", filter, sizeof filter);
-        if (ImGui::Selectable(default_label, family.empty())) {
+        ImGui::InputTextWithHint("##filter", tr("settings.font.search"), filter, sizeof filter);
+        // The default's label is translated; "###default" keeps its id the same in every language.
+        if (ImGui::Selectable((std::string(default_label) + "###default").c_str(), family.empty())) {
             family.clear();
             changed = true;
         }
@@ -213,7 +214,7 @@ bool font_picker(App::State& /*s*/, const char* id, std::string& family, const c
             if (!query.empty() && ascii_lower(f.name).find(query) == std::string::npos)
                 continue;
             if (++shown > 200) {
-                ImGui::TextDisabled("Showing 200: type to narrow the list");
+                ImGui::TextDisabled("%s", tr("settings.font.showing_max"));
                 break;
             }
             if (ImGui::Selectable(f.name.c_str(), _stricmp(f.name.c_str(), family.c_str()) == 0)) {
@@ -533,9 +534,6 @@ void settings_footnote(App::State& s, const char* text) {
 
 // ------------------------------------------------------------------ Updates page
 namespace {
-constexpr const char* kChecking = "Checking\xE2\x80\xA6";
-constexpr const char* kUpToDate = "\xE2\x9C\x93 Up to date";
-
 // Local time of day as HH:MM.
 std::string clock_at(std::uint64_t secs) {
     const std::time_t t = static_cast<std::time_t>(secs);
@@ -561,36 +559,36 @@ struct UpdateRow {
 
 // The outcome of the last check, in words.
 std::string check_result(const ui::updates::Status& u) {
-    const std::string checked = u.checked ? " Checked at " + clock_at(*u.checked) + "." : std::string();
-    return u.checking  ? std::string(kChecking)
-           : u.checked ? "Up to date." + checked
-                       : std::string("No successful check. Check your connection and try again.");
+    if (u.checking)
+        return tr("settings.updates.checking");
+    if (u.checked)
+        return trf("settings.updates.up_to_date_at", {clock_at(*u.checked)});
+    return tr("settings.updates.no_check");
 }
 
 UpdateRow app_update_row(const ui::updates::Status& u, const std::string& result) {
     if (!u.app_updates)
-        return {"A build from source: it updates with git, not here.", UpdateControl::kNone};
+        return {tr("settings.updates.app_source"), UpdateControl::kNone};
     if (u.app_ready)
-        return {*u.app_ready + " is ready. Restart to switch now; it also switches when you quit.",
-                UpdateControl::kRestart};
+        return {trf("settings.updates.app_ready", {*u.app_ready}), UpdateControl::kRestart};
     return {result, u.checks ? UpdateControl::kCheck : UpdateControl::kNone};
 }
 
 UpdateRow core_update_row(const ui::updates::Status& u, const std::string& result) {
     const auto& c = u.core;
     if (c.managed)
-        return {"Managed by " + *c.managed + ": update it there." +
-                    (c.ready ? " " + *c.ready + " is available." : ""),
+        return {c.ready ? trf("settings.updates.core_managed_ready", {*c.managed, *c.ready})
+                        : trf("settings.updates.core_managed", {*c.managed}),
                 u.checks ? UpdateControl::kCheck : UpdateControl::kNone};
     if (c.updating)
-        return {"Updating\xE2\x80\xA6 your terminals keep running.", UpdateControl::kNone};
-    if (c.error)
-        return {"The update failed: " + *c.error, UpdateControl::kRetry};
+        return {tr("settings.updates.core_updating"), UpdateControl::kNone};
+    if (c.error)  // the error itself comes from agent-host and stays as it is
+        return {trf("settings.updates.core_failed", {*c.error}), UpdateControl::kRetry};
     if (c.ready)
-        return {*c.ready + " is ready. Your terminals keep running through it.", UpdateControl::kUpdateCore};
+        return {trf("settings.updates.core_ready", {*c.ready}), UpdateControl::kUpdateCore};
     if (u.checks)
         return {result, UpdateControl::kCheck};
-    return {"Not checked: a build from source looks for no updates.", UpdateControl::kNone};
+    return {tr("settings.updates.core_source"), UpdateControl::kNone};
 }
 
 // Measures and draws the controls at the right of the Updates rows.
@@ -603,9 +601,9 @@ struct UpdateControls {
     // moment; otherwise the "Check now" button.
     const char* check_chip() const {
         if (u.checking && s.updates_asked)
-            return kChecking;
+            return tr("settings.updates.checking");
         if (just_asked && u.checked && !u.checking)
-            return kUpToDate;
+            return tr("settings.updates.up_to_date_chip");
         return nullptr;
     }
 
@@ -613,14 +611,14 @@ struct UpdateControls {
         switch (k) {
             case UpdateControl::kCheck: {
                 const char* chip = check_chip();
-                return settings_button_size(s, chip != nullptr ? chip : "Check now").x;
+                return settings_button_size(s, chip != nullptr ? chip : tr("settings.updates.check_now")).x;
             }
             case UpdateControl::kRestart:
-                return settings_button_size(s, "Restart to update", s.fonts.ui_bold).x;
+                return settings_button_size(s, tr("settings.updates.restart"), s.fonts.ui_bold).x;
             case UpdateControl::kRetry:
-                return settings_button_size(s, "Try again", s.fonts.ui_bold).x;
+                return settings_button_size(s, tr("settings.updates.retry"), s.fonts.ui_bold).x;
             case UpdateControl::kUpdateCore:
-                return settings_button_size(s, "Update agent-host", s.fonts.ui_bold).x;
+                return settings_button_size(s, tr("settings.updates.update_core"), s.fonts.ui_bold).x;
             case UpdateControl::kNone:
                 break;
         }
@@ -631,22 +629,24 @@ struct UpdateControls {
         switch (k) {
             case UpdateControl::kCheck:
                 if (const char* chip = check_chip()) {
-                    settings_chip(s, chip, chip == kUpToDate ? g_pal->done : g_pal->faint);
-                } else if (settings_button(s, check_id, "Check now")) {
+                    // tr() gives the same pointer for the same key, so this tells the two chips apart.
+                    settings_chip(
+                        s, chip, chip == tr("settings.updates.up_to_date_chip") ? g_pal->done : g_pal->faint);
+                } else if (settings_button(s, check_id, tr("settings.updates.check_now"))) {
                     s.updates_asked = Clock::now();
                     run_command(s, "app.check_updates");
                 }
                 break;
             case UpdateControl::kRestart:
-                if (settings_primary(s, "##st-app-update", "Restart to update"))
+                if (settings_primary(s, "##st-app-update", tr("settings.updates.restart")))
                     run_command(s, "app.update");
                 break;
             case UpdateControl::kRetry:
-                if (settings_primary(s, "##st-core-retry", "Try again"))
+                if (settings_primary(s, "##st-core-retry", tr("settings.updates.retry")))
                     run_command(s, "app.update_core");
                 break;
             case UpdateControl::kUpdateCore:
-                if (settings_primary(s, "##st-core-update", "Update agent-host"))
+                if (settings_primary(s, "##st-core-update", tr("settings.updates.update_core")))
                     run_command(s, "app.update_core");
                 break;
             case UpdateControl::kNone:
@@ -669,11 +669,11 @@ bool settings_updates(App::State& s) {
     const UpdateRow core = core_update_row(u, result);
     settings_section(s, "AgentDesk");
     {
-        const float whats_new_w = settings_button_size(s, "What's new").x;
+        const float whats_new_w = settings_button_size(s, tr("cmd.app.whats_new")).x;
         const float extra = controls.width(app.control);
         const std::string title = "AgentDesk " + u.app_version;
         settings_row(s, title.c_str(), app.text.c_str(), whats_new_w + (extra > 0 ? px(8) + extra : 0.0f));
-        if (settings_button(s, "##st-whats-new", "What's new")) {
+        if (settings_button(s, "##st-whats-new", tr("cmd.app.whats_new"))) {
             close = true;
             run_command(s, "app.whats_new");
         }
@@ -691,9 +691,7 @@ bool settings_updates(App::State& s) {
         controls.draw(core.control, "##st-check-core");
         settings_row_done(s);
     }
-    settings_footnote(s,
-                      "AgentDesk looks for both every hour and tells you in the corner. agent-host runs your "
-                      "terminals, so they keep running through its updates.");
+    settings_footnote(s, tr("settings.updates.footnote"));
     return close;
 }
 
@@ -750,22 +748,23 @@ void privacy_reports(App::State& s, const ui::telemetry::Json& st) {
         ImGui::Dummy(ImVec2(0, px(14) - ImGui::GetStyle().ItemSpacing.y));
         const ImVec2 p = ImGui::GetCursorScreenPos();
         ImGui::GetWindowDrawList()->AddText(s.fonts.ui, fpx(13), p, g_pal->faint,
-                                            "Nothing is collected or sent while it's off.");
+                                            tr("settings.privacy.off_note"));
         ImGui::Dummy(ImVec2(0, std::round(fpx(13) * 1.3f)));
         return;
     }
     if (const auto q = st.find("queued"); q != st.end() && q->is_array())
         for (const auto& r : *q)
             if (r.is_object())
-                settings_report(s, "Waiting to send: " + safe::string_or(r, "day"), "Sent as is, soon.", r);
+                settings_report(s, trf("settings.privacy.queued_title", {safe::string_or(r, "day")}),
+                                tr("settings.privacy.queued_about"), r);
     if (const auto d = st.find("draft"); d != st.end() && d->is_object())
-        settings_report(s, "Today so far",
-                        "A draft: it changes until the day ends (UTC), then goes out once.", *d);
+        settings_report(s, tr("settings.privacy.draft_title"), tr("settings.privacy.draft_about"), *d);
     if (const auto l = st.find("last_sent"); l != st.end() && l->is_object() && l->contains("report")) {
         const auto& r = (*l)["report"];
         const std::uint64_t at =
             l->contains("at") && (*l)["at"].is_number_unsigned() ? (*l)["at"].get<std::uint64_t>() : 0;
-        settings_report(s, "Last sent: " + safe::string_or(r, "day"), "Sent " + local_date_time(at) + ".", r);
+        settings_report(s, trf("settings.privacy.last_title", {safe::string_or(r, "day")}),
+                        trf("settings.privacy.last_about", {local_date_time(at)}), r);
     }
 }
 
@@ -780,15 +779,10 @@ bool settings_privacy(App::State& s) {
     const bool on = have ? st.value("setting", false) : s.settings.telemetry;
     std::string why;
     if (have && st.contains("off_because") && st["off_because"].is_string())
-        why = "Off for now: " + st["off_because"].get<std::string>() + " is set where AgentDesk started.";
-    settings_section(s, "Usage data");
-    settings_row(s, "Share anonymous usage data",
-                 !why.empty()
-                     ? why.c_str()
-                     : "Once a day: which agents and features you use, how many spaces and tabs, your system "
-                       "and AgentDesk's version. Never what's in your terminals, never names of files, "
-                       "folders or projects.",
-                 px(36));
+        why = trf("settings.privacy.off_because", {st["off_because"].get<std::string>()});
+    settings_section(s, tr("settings.privacy.section"));
+    settings_row(s, tr("settings.privacy.share.label"),
+                 !why.empty() ? why.c_str() : tr("settings.privacy.share.note"), px(36));
     if (settings_toggle("##st-telemetry", on)) {
         s.settings.telemetry = !on;
         changed = true;
@@ -796,12 +790,9 @@ bool settings_privacy(App::State& s) {
     }
     settings_row_done(s);
     const bool sends = have && st.value("sends", false);
-    const char* label = s.show_data ? "Hide" : "Show";
-    settings_row(s, "What we send",
-                 have && !sends
-                     ? "This build never sends: it's built from source. You can still see what a release "
-                       "would send."
-                     : "Exactly what leaves your computer, word for word.",
+    const char* label = s.show_data ? tr("settings.privacy.hide") : tr("settings.privacy.show");
+    settings_row(s, tr("settings.privacy.what.label"),
+                 have && !sends ? tr("settings.privacy.what.source") : tr("settings.privacy.what.note"),
                  settings_button_size(s, label).x);
     if (settings_button(s, "##st-telemetry-show", label))
         s.show_data = !s.show_data;
@@ -814,25 +805,24 @@ bool settings_privacy(App::State& s) {
 // The Option keys in terminals: Alt for terminal shortcuts (an ESC prefix), or characters
 // (accents, symbols). Choices and wording as in herdr-app's macOS settings.
 bool settings_keyboard(App::State& s) {
+    // The stored value and the key of its shown name.
     static constexpr std::pair<const char*, const char*> kChoices[] = {
-        {"auto", "Automatic (Alt on US keyboards)"},
-        {"on", "Alt"},
-        {"off", "Types characters"},
-        {"left", "Left Option is Alt"},
-        {"right", "Right Option is Alt"},
+        {"auto", "settings.option_choice.auto"},   {"on", "settings.option_choice.on"},
+        {"off", "settings.option_choice.off"},     {"left", "settings.option_choice.left"},
+        {"right", "settings.option_choice.right"},
     };
     bool changed = false;
-    settings_section(s, "Option key");
+    settings_section(s, tr("settings.option_key.section"));
     ImGui::PushFont(s.fonts.ui, fpx(13));
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(g_pal->dim));
-    ImGui::TextWrapped("Use Option for terminal shortcuts or to type accents and special characters.");
+    ImGui::TextWrapped("%s", tr("settings.option_key.note"));
     ImGui::PopStyleColor();
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, px(12)));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float w = ImGui::GetContentRegionAvail().x;
     const float h = px(10) + line_h(14) + px(10);
-    for (const auto& [value, label] : kChoices) {
+    for (const auto& [value, label_key] : kChoices) {
         const bool on = s.settings.option_as_alt == value;
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::PushID(value);
@@ -847,7 +837,7 @@ bool settings_keyboard(App::State& s) {
         const float ty = a.y + (h - line_h(14)) * 0.5f;
         dl->AddText(s.fonts.ui, fpx(14), ImVec2(a.x + px(12), ty), on ? g_pal->focus : g_pal->faint,
                     on ? "\xE2\x97\x89" : "\xE2\x97\x8B");  // ◉ / ○
-        dl->AddText(s.fonts.ui, fpx(14), ImVec2(a.x + px(12) + px(24), ty), g_pal->text, label);
+        dl->AddText(s.fonts.ui, fpx(14), ImVec2(a.x + px(12) + px(24), ty), g_pal->text, tr(label_key));
     }
     return changed;
 }

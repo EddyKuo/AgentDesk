@@ -87,7 +87,7 @@ void window_shadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) {
 
 // No tab to show: the mark and a line saying how to start, centred in the window's place.
 void empty_desktop(App::State& s, ImDrawList* dl, ImVec2 a, ImVec2 b) {
-    const char* text = "No tabs \xE2\x80\x94 press + in the Dock";
+    const char* text = tr("mac.no_tabs");
     const float fs = fpx(14);
     const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fs, FLT_MAX, 0, text);
     const float cx = (a.x + b.x) * 0.5f;
@@ -278,12 +278,11 @@ float draw_agents_item(App::State& s, ImDrawList* dl, float right, float top, fl
     if (c.needs == 0 && c.working == 0)
         draw_icon(s, dl, ui::icon::kBot, fpx(14), ImVec2(a.x + w * 0.5f, cy), hov ? g_pal->text : g_pal->dim);
     if (hov) {
-        char tip[160];
-        std::snprintf(
-            tip, sizeof tip, "%d need%s you \xC2\xB7 %d working \xE2\x80\x94 %s", c.needs,
-            c.needs == 1 ? "s" : "", c.working,
-            first_blocked.empty() ? "click to find an agent" : "click to go to the first that needs you");
-        ImGui::SetTooltip("%s", tip);
+        const std::string tip =
+            trnf("mac.agents.tip", c.needs,
+                 {std::to_string(c.working),
+                  first_blocked.empty() ? tr("mac.agents.find") : tr("mac.agents.go_first")});
+        ImGui::SetTooltip("%s", tip.c_str());
     }
     if (clicked)
         run_command(s, first_blocked.empty() ? std::string("app.picker") : "agent.focus:" + first_blocked);
@@ -432,8 +431,8 @@ void draw_mac_window_title(App::State& s, ImVec2 pos, float w, float h) {
     const ImVec2 ga(pos.x + px(14) - px(4), cy - r - px(4));
     const ImVec2 gb(pos.x + px(14) + step * 3 - px(8) + px(4), cy + r + px(4));
     const bool group = ImGui::IsMouseHoveringRect(ga, gb) && ImGui::IsWindowHovered();
-    static constexpr const char* kTips[3] = {"Hide this tab \xE2\x80\x94 programs keep running",
-                                             "Minimize to the Dock", "Fill the desktop"};
+    // Keys, looked up when shown so a language change applies at once.
+    static constexpr const char* kTips[3] = {"mac.window.hide_tab", "mac.window.minimize", "common.fill_the_desktop"};
     for (int i = 0; i < 3; ++i) {
         const ImVec2 c(pos.x + px(14) + r + step * static_cast<float>(i), cy);
         ImGui::SetCursorScreenPos(ImVec2(c.x - r - px(4), c.y - r - px(4)));
@@ -441,7 +440,7 @@ void draw_mac_window_title(App::State& s, ImVec2 pos, float w, float h) {
         const bool hit = ImGui::InvisibleButton("##mac-win", ImVec2(r * 2 + px(8), r * 2 + px(8)));
         ImGui::PopID();
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", i == 2 && s.mac.fill ? "Float the window again" : kTips[i]);
+            ImGui::SetTooltip("%s", i == 2 && s.mac.fill ? tr("mac.window.float") : tr(kTips[i]));
         paint_round_button(dl, c, r, i, s.window_focused || group, group, ImGui::IsItemActive(),
                            title_color());
         if (hit)
@@ -614,7 +613,7 @@ void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
                 att = tab_attention(s, ids);
                 faded = t.settled;
                 if (t.settled)
-                    label += " (hidden)";
+                    label = trf("mac.dock.hidden", {label});
                 break;
             }
             case mac::DockItem::Kind::kNew:
@@ -624,7 +623,7 @@ void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
                 dl->AddRect(ta, tb, g_pal->border, rad);
                 draw_icon(s, dl, plus ? ui::icon::kPlus : ui::icon::kSettings, side * (plus ? 0.46f : 0.48f),
                           ImVec2(cx, (ta.y + tb.y) * 0.5f), g_pal->text);
-                label = plus ? "New tab" : "Settings";
+                label = plus ? tr("common.new_tab") : tr("cmd.app.settings");
                 break;
             }
             case mac::DockItem::Kind::kSeparator:

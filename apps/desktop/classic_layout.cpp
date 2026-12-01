@@ -503,7 +503,8 @@ void draw_classic_tabs(App::State& s, ImVec2 pos, float w, float h) {
     int col = 1;
     ui::Space* sp = s.ws.active();
     {
-        std::string name = sp != nullptr ? s.ws.space_title(s.ws.active_space, s.session_cwds()) : "no space";
+        std::string name = sp != nullptr ? s.ws.space_title(s.ws.active_space, s.session_cwds())
+                                         : std::string(tr("classic.no_space"));
         name = "[" + cl::cut_cols(name, 18) + " v]";
         const int n = cl::text_cols(name);
         bool hov = false;
@@ -515,7 +516,7 @@ void draw_classic_tabs(App::State& s, ImVec2 pos, float w, float h) {
     }
     std::string close_tab;
     if (sp == nullptr || sp->tabs.empty()) {
-        col = put(dl, c, pos.x, y, col, "No tabs", g_pal->faint) + 1;
+        col = put(dl, c, pos.x, y, col, tr("classic.no_tabs"), g_pal->faint) + 1;
     } else {
         std::vector<std::string> labels;
         std::vector<Attention> atts;
@@ -535,7 +536,7 @@ void draw_classic_tabs(App::State& s, ImVec2 pos, float w, float h) {
         std::vector<std::string> with_marks = labels;
         for (std::size_t i = 0; i < labels.size(); ++i)
             if (lost[i])
-                with_marks[i] += " [lost]";
+                with_marks[i] += std::string(" ") + tr("classic.lost");
             else if (atts[i] != Attention::kNone && atts[i] != Attention::kIdle)
                 with_marks[i] += " " + mark_text(atts[i]);
         const auto fitted = cl::fit_tabs(with_marks, sp->active_tab, cols - col - 4);
@@ -566,7 +567,7 @@ void draw_classic_tabs(App::State& s, ImVec2 pos, float w, float h) {
             const ImU32 ink = on ? g_pal->sidebar : t.settled ? g_pal->faint : g_pal->text;
             col = put(dl, c, pos.x, y, col, name, ink);
             if (!cut && lost[static_cast<std::size_t>(i)])
-                col = put(dl, c, pos.x, y, col, " [lost]", g_pal->faint);
+                col = put(dl, c, pos.x, y, col, std::string(" ") + tr("classic.lost"), g_pal->faint);
             else if (!cut && atts[static_cast<std::size_t>(i)] != Attention::kNone &&
                      atts[static_cast<std::size_t>(i)] != Attention::kIdle)
                 col = put_mark(dl, c, pos.x, y, put(dl, c, pos.x, y, col, " ", ink),
@@ -620,18 +621,21 @@ void draw_classic_status(App::State& s, ImVec2 pos, float w, float h) {
         static constexpr const char* kDots[] = {"\xE2\xA0\x8B", "\xE2\xA0\x99", "\xE2\xA0\xB9",
                                                 "\xE2\xA0\xB8", "\xE2\xA0\xBC", "\xE2\xA0\xB4",
                                                 "\xE2\xA0\xA6", "\xE2\xA0\xA7"};
-        left.push_back({std::string("connecting ") + kDots[(now_ms_steady() / 100) % 8], g_pal->dim});
+        left.push_back(
+            {std::string(tr("common.connecting")) + " " + kDots[(now_ms_steady() / 100) % 8], g_pal->dim});
         if (s.config.wake)
             s.config.wake();
     } else if (!connected) {
-        left.push_back({"DISCONNECTED", g_pal->needs_you, true});
+        left.push_back({tr("classic.disconnected"), g_pal->needs_you, true});
     } else if (t.agents == 0) {
-        left.push_back({"no agents", g_pal->dim});
+        left.push_back({tr("classic.no_agents"), g_pal->dim});
     } else {
         left.push_back(
-            {"NEED YOU " + std::to_string(t.needs), t.needs > 0 ? g_pal->needs_you : g_pal->dim, t.needs > 0,
+            {trf("classic.need_you", {std::to_string(t.needs)}), t.needs > 0 ? g_pal->needs_you : g_pal->dim,
+             t.needs > 0,
              t.first_blocked.empty() ? std::string("app.picker") : "agent.focus:" + t.first_blocked});
-        left.push_back({"WORKING " + std::to_string(t.working), t.working > 0 ? g_pal->working : g_pal->dim});
+        left.push_back({trf("classic.working", {std::to_string(t.working)}),
+                        t.working > 0 ? g_pal->working : g_pal->dim});
     }
     if (ui::Space* sp = s.ws.active(); sp != nullptr) {
         const std::string name = s.ws.space_title(s.ws.active_space, s.session_cwds());
@@ -644,8 +648,8 @@ void draw_classic_status(App::State& s, ImVec2 pos, float w, float h) {
         left.push_back({cl::cut_cols(text, std::max(8, cols / 3)), g_pal->text});
     }
     const std::string chord = s.keymap.chord_for("app.palette");
-    const Seg right{(chord.empty() ? std::string() : chord + " ") + "commands", g_pal->text, false,
-                    "app.palette"};
+    const Seg right{(chord.empty() ? std::string() : chord + " ") + tr("common.commands"), g_pal->text,
+                    false, "app.palette"};
 
     auto draw_seg = [&](int col, const Seg& sg, int idx) {
         const int n = cl::text_cols(sg.text) + 4;  // "[ " text " ]"
@@ -701,7 +705,7 @@ void draw_classic_sidebar(App::State& s, ImVec2 pos, float w, float h) {
         if (hov)
             fill_cells(dl, c, pos.x, y, 0, cols, alpha(g_pal->focus, 51));
     };
-    put(dl, c, pos.x, y, 1, "SPACES", g_pal->dim, true);
+    put(dl, c, pos.x, y, 1, tr("classic.spaces"), g_pal->dim, true);
     y += c.g.cell_h;
     for (int i = 0; i < static_cast<int>(s.ws.spaces.size()) && y < b.y - c.g.cell_h; ++i) {
         const ui::Space& sp = s.ws.spaces[static_cast<std::size_t>(i)];
@@ -743,14 +747,14 @@ void draw_classic_sidebar(App::State& s, ImVec2 pos, float w, float h) {
     y += c.g.cell_h * 0.5f;
     if (y >= b.y - c.g.cell_h)
         return;
-    put(dl, c, pos.x, y, 1, "AGENTS", g_pal->dim, true);
+    put(dl, c, pos.x, y, 1, tr("classic.agents"), g_pal->dim, true);
     y += c.g.cell_h;
     std::vector<std::string> ids;
     for (const auto& [id, v] : s.views_by_id)
         if (live_agent(s, id, v))
             ids.push_back(id);
     if (ids.empty()) {
-        put(dl, c, pos.x, y, 3, "no agents", g_pal->faint);
+        put(dl, c, pos.x, y, 3, tr("classic.no_agents"), g_pal->faint);
         return;
     }
     std::stable_sort(ids.begin(), ids.end(), [&](const std::string& a, const std::string& z) {
@@ -827,8 +831,8 @@ StyledPane draw_classic_pane(App::State& s, const std::string& id, const ui::Ses
 bool draw_classic_no_tab(App::State& s, ImDrawList* dl, ImVec2 pos, ImVec2 size) {
     const Chrome c = chrome(s);
     const std::string chord = s.keymap.chord_for("tab.new");
-    const std::string text = chord.empty() ? std::string("No tabs. Open one with + above.")
-                                           : "No tabs. Press " + chord + " for a new tab.";
+    const std::string text =
+        chord.empty() ? std::string(tr("classic.no_tab.plus")) : trf("classic.no_tab.key", {chord});
     const int n = cl::text_cols(text) + 6;
     const float w = static_cast<float>(n) * c.g.cell_w;
     const float h = c.g.cell_h * 3;
@@ -912,14 +916,14 @@ void classic_layout_preview(ImDrawList* d, ImVec2 a, ImVec2 size) {
 bool look_classic_options(App::State& s) {
     bool changed = false;
     auto& st = s.settings.styles;
-    settings_row(s, "Screen effects",
-                 "Scan lines, a vignette and, at Full, a soft glow. Never on light themes.", px(240), px(32));
+    settings_row(s, tr("classic.settings.effects"), tr("classic.settings.effects.note"), px(240), px(32));
     if (segmented(s, "##classic-effects", st.classic_effects,
-                  {{"off", "Off"}, {"light", "Light"}, {"full", "Full"}}))
+                  {{"off", tr("common.off")},
+                   {"light", tr("classic.settings.effects.light")},
+                   {"full", tr("classic.settings.effects.full")}}))
         changed = true;
     settings_row_done(s);
-    settings_row(s, "Monochrome terminal",
-                 "Terminal colours in the theme's one colour. Turn off for coloured diffs.", px(36), px(20));
+    settings_row(s, tr("classic.settings.mono"), tr("classic.settings.mono.note"), px(36), px(20));
     if (settings_toggle("##classic-mono", st.classic_mono_terminal)) {
         st.classic_mono_terminal = !st.classic_mono_terminal;
         changed = true;
@@ -939,7 +943,10 @@ std::optional<std::string> exec_classic_command(App::State& s, const std::string
         auto& e = s.settings.styles.classic_effects;
         e = e == "off" ? "light" : e == "light" ? "full" : "off";
         save_settings(s.settings);
-        s.toast("Screen effects: " + e, "", "", g_pal->info, 2);
+        s.toast(e == "off"     ? tr("classic.toast.effects_off")
+                : e == "light" ? tr("classic.toast.effects_light")
+                               : tr("classic.toast.effects_full"),
+                "", "", g_pal->info, 2);
         return std::string();
     }
     return std::nullopt;

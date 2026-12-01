@@ -3,6 +3,8 @@
 
 #include <array>
 
+#include "agentdesk/ui/i18n.hpp"
+
 namespace agentdesk::ui::styles {
 
 namespace {
@@ -41,20 +43,6 @@ constexpr std::array<ModStyle, 24> kModStyles{{
 }};
 // clang-format on
 
-struct Named {
-    std::string_view layout;
-    std::string_view shown;
-};
-constexpr std::array<Named, 9> kNames{{{"workspace", "AgentDesk"},
-                                       {"terminals", "Terminals"},
-                                       {"mac", "AgentDesk Mac"},
-                                       {"stage", "Stage"},
-                                       {"inbox", "Inbox"},
-                                       {"review", "Review"},
-                                       {"pair", "Pair"},
-                                       {"classic", "AgentDesk Classic"},
-                                       {"garden", "Garden"}}};
-
 // The fun layouts.
 constexpr std::array<std::string_view, 2> kFunLayouts{{"classic", "garden"}};
 }  // namespace
@@ -82,9 +70,27 @@ std::string style_of_tree(const layout::Node& tree) {
 }
 
 std::string display_name(std::string_view layout) {
-    for (const auto& n : kNames)
-        if (n.layout == layout)
-            return std::string(n.shown);
+    using i18n::tr;
+    // Looked up on every call so the name follows the interface language. The AgentDesk names
+    // are product names and stay as they are.
+    if (layout == "workspace")
+        return "AgentDesk";
+    if (layout == "terminals")
+        return tr("common.terminals");
+    if (layout == "mac")
+        return "AgentDesk Mac";
+    if (layout == "stage")
+        return tr("common.stage");
+    if (layout == "inbox")
+        return tr("common.inbox");
+    if (layout == "review")
+        return tr("common.review");
+    if (layout == "pair")
+        return tr("common.pair");
+    if (layout == "classic")
+        return "AgentDesk Classic";
+    if (layout == "garden")
+        return tr("common.garden");
     return std::string(layout);
 }
 

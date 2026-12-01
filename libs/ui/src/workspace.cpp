@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "agentdesk/platform/crt.hpp"
+#include "agentdesk/ui/i18n.hpp"
 #include "system_process.hpp"
 
 #include <algorithm>
@@ -1097,13 +1098,13 @@ Attention most_urgent(const std::vector<Attention>& list) {
 const char* attention_label(Attention a) {
     switch (a) {
         case Attention::kBlocked:
-            return "needs you";
+            return i18n::tr("common.needs_you_2");
         case Attention::kDone:
-            return "done";
+            return i18n::tr("state.attention.done");
         case Attention::kWorking:
-            return "working";
+            return i18n::tr("common.working_2");
         case Attention::kIdle:
-            return "idle";
+            return i18n::tr("common.idle_2");
         case Attention::kNone:
             return "";
     }

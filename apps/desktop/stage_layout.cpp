@@ -191,8 +191,15 @@ void icon_ring(App::State& s, ImDrawList* dl, const ui::SessionView& v, Attentio
     program_icon(dl, program_of(v), ImVec2(c.x - icon * 0.5f, c.y - icon * 0.5f), icon, g_pal->text);
 }
 
-// "Permission", "Question", "Auth": the kind of a blocked report, capitalised.
+// "Permission", "Question", "Auth": the kind of a blocked report, in words; a kind this version
+// does not know is shown as reported, capitalised.
 std::string kind_label(const std::string& kind) {
+    if (kind == "permission")
+        return tr("common.permission");
+    if (kind == "question")
+        return tr("common.question");
+    if (kind == "auth")
+        return tr("common.auth");
     std::string k = kind;
     if (!k.empty())
         k[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(k[0])));
@@ -236,7 +243,7 @@ void draw_thumb_body(App::State& s, ImDrawList* dl, const std::string& id, const
     }
     if (unreachable) {  // the last screen stays, dimmed, with why it does not change
         dl->AddRectFilled(a, b, alpha(g_pal->bg, 0xA8), tok::radius_small());
-        const char* m = "Machine offline";
+        const char* m = tr("stage.machine_offline");
         const ImVec2 ts = tok::measure(s, ui::tokens::kCaption, m);
         tok::text(s, dl, ui::tokens::kCaption, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f),
                   g_pal->dim, m);
@@ -249,16 +256,17 @@ void draw_thumb_menu(App::State& s, const std::string& id) {
         return;
     menu_keys();
     const bool has_pane = s.ws.find(id).space >= 0;
-    if (menu_row(s, ui::icon::kZoom, "Show on stage"))
+    if (menu_row(s, ui::icon::kZoom, trl("stage.menu.show")))
         run_command(s, "stage.show:" + id);
-    if (menu_row(s, ui::icon::kSearch, "Peek"))
+    if (menu_row(s, ui::icon::kSearch, trl("common.peek")))
         run_command(s, "agent.peek:" + id);
-    if (menu_row(s, ui::icon::kEdit, "Rename", s.keymap.chord_for("pane.rename"), has_pane)) {
+    if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("pane.rename"), has_pane)) {
         s.ws.focus(id);
         run_command(s, "pane.rename");
     }
     menu_separator();
-    if (menu_row(s, ui::icon::kClose, "Close pane", s.keymap.chord_for("pane.close"), has_pane)) {
+    if (menu_row(s, ui::icon::kClose, trl("common.close_pane"), s.keymap.chord_for("pane.close"),
+                 has_pane)) {
         s.ws.focus(id);
         run_command(s, "pane.close");
     }
@@ -327,7 +335,7 @@ void draw_thumb(App::State& s, const std::string& id, const App::State::StageSta
     } else {
         std::string ago;
         if (t.unreachable)
-            ago = "offline";
+            ago = tr("common.offline");
         else if (const auto ch = s.changed.find(id); ch != s.changed.end() && ch->second.at > 0)
             ago = ui::focus::short_ago(now_ms() - ch->second.at);
         if (!ago.empty()) {
@@ -429,7 +437,7 @@ void draw_strip_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w) {
     const float cy = pos.y + px(st::kStripHeaderH) * 0.5f + px(2);
     float x = pos.x + tok::gap_l();
     x += tok::text(s, dl, ui::tokens::kCaption, ImVec2(x, cy - tok::size(ui::tokens::kCaption) * 0.65f),
-                   g_pal->dim, "Agents");
+                   g_pal->dim, tr("common.agents"));
     // Every thumbnail the strip can show, the stage's own agent left out.
     int others = 0;
     for (const auto& [id, t] : g.thumbs)
@@ -450,18 +458,18 @@ void draw_strip_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w) {
         segments(s, dl, "##stage-size", right, cy, {"S", "M", "L"}, {0, 0, 0}, static_cast<int>(size), &left);
     if (size != wanted_size(s) &&
         ImGui::IsMouseHoveringRect(ImVec2(left, cy - px(14)), ImVec2(right, cy + px(14))))
-        ImGui::SetTooltip("The window is too short for %s thumbnails",
-                          wanted_size(s) == st::Size::kLarge ? "large" : "medium");
+        ImGui::SetTooltip("%s", wanted_size(s) == st::Size::kLarge ? tr("stage.too_short.large")
+                                                                   : tr("stage.too_short.medium"));
     if (sz >= 0)
         run_command(s, std::string("stage.size:") + std::string(st::size_name(static_cast<st::Size>(sz))));
     right = left - tok::gap_m();
     // Filters.
     const st::Filter f = strip_filter(s);
-    const std::string blocked =
-        g.blocked > 0 ? "Needs you " + std::to_string(g.blocked) : std::string("Needs you");
-    const std::string working =
-        g.working > 0 ? "Working " + std::to_string(g.working) : std::string("Working");
-    const int fi = segments(s, dl, "##stage-filter", right, cy, {"All", blocked, working},
+    const std::string blocked = g.blocked > 0 ? trf("stage.filter.needs_you_n", {std::to_string(g.blocked)})
+                                              : std::string(tr("common.needs_you"));
+    const std::string working = g.working > 0 ? trf("stage.filter.working_n", {std::to_string(g.working)})
+                                              : std::string(tr("common.working"));
+    const int fi = segments(s, dl, "##stage-filter", right, cy, {tr("stage.filter.all"), blocked, working},
                             {0, g.blocked > 0 ? g_pal->needs_you : 0, 0}, static_cast<int>(f), &left);
     if (fi >= 0) {
         const st::Filter to = static_cast<st::Filter>(fi);
@@ -512,22 +520,22 @@ void draw_stage_strip(App::State& s, ImVec2 pos, ImVec2 size) {
         const st::Filter f = strip_filter(s);
         if (g.thumbs.empty()) {
             e.art = tok::Art::kAgents;
-            e.title = "No agents yet";
-            e.hint = "Start Claude Code or Codex and each one gets a live thumbnail here.";
-            e.button = with_chord(s, "Start a program\xE2\x80\xA6", "agent.new");
+            e.title = tr("stage.strip.no_agents");
+            e.hint = tr("stage.strip.no_agents.hint");
+            e.button = with_chord(s, tr("common.start_a_program_2"), "agent.new");
             e.command = "agent.new";
         } else if (all <= 0) {
             e.art = tok::Art::kAgents;
-            e.title = "Everyone is on stage";
-            e.hint = "Start another agent and it lines up here.";
-            e.button = with_chord(s, "Start a program\xE2\x80\xA6", "agent.new");
+            e.title = tr("stage.strip.all_on_stage");
+            e.hint = tr("stage.strip.all_on_stage.hint");
+            e.button = with_chord(s, tr("common.start_a_program_2"), "agent.new");
             e.command = "agent.new";
         } else {
             e.art = f == st::Filter::kNeedsYou ? tok::Art::kAllDone : tok::Art::kAgents;
-            e.title = f == st::Filter::kNeedsYou ? "Nothing needs you" : "Nothing is working";
-            e.hint =
-                std::to_string(all) + (all == 1 ? " agent is" : " agents are") + " hidden by the filter.";
-            e.link = "Show all";
+            e.title =
+                f == st::Filter::kNeedsYou ? tr("common.nothing_needs_you") : tr("stage.strip.none_working");
+            e.hint = trnf("stage.strip.hidden", all);
+            e.link = tr("stage.strip.show_all");
             e.on_link = [&s] { run_command(s, "stage.filter:all"); };
         }
         draw_empty_row(s, row_a, ImVec2(view_w, row_b.y - row_a.y), e);
@@ -615,7 +623,8 @@ float back_pill(App::State& s, ImDrawList* dl, float right, float cy) {
     if (hov) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         const std::string chord = s.keymap.chord_for("stage.back");
-        ImGui::SetTooltip("%s", chord.empty() ? "Swap back" : ("Swap back  " + chord).c_str());
+        ImGui::SetTooltip("%s", chord.empty() ? tr("stage.swap_back")
+                                              : (std::string(tr("stage.swap_back")) + "  " + chord).c_str());
     }
     dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), hov ? tok::hover(g_pal->sidebar) : 0, tok::radius_small());
     dl->AddRect(a, ImVec2(a.x + w, a.y + h), tok::divider(g_pal->sidebar), tok::radius_small());
@@ -650,7 +659,7 @@ void draw_stage_bar(App::State& s, ImVec2 pos, float w, float h) {
     // "Stage", then who is on it: the ring and icon, the name, where it runs, its state and, when
     // it needs you, what it asks.
     const float ts = tok::size(ui::tokens::kTitle);
-    x += tok::text(s, dl, ui::tokens::kTitle, ImVec2(x, cy - ts * 0.62f), g_pal->text, "Stage");
+    x += tok::text(s, dl, ui::tokens::kTitle, ImVec2(x, cy - ts * 0.62f), g_pal->text, tr("common.stage"));
     x += tok::gap_m();
     tok::vline(dl, x, cy - px(9), cy + px(9), tok::divider(g_pal->sidebar));
     x += tok::gap_m();
@@ -658,7 +667,7 @@ void draw_stage_bar(App::State& s, ImVec2 pos, float w, float h) {
     const auto it = s.views_by_id.find(id);
     if (id.empty() || it == s.views_by_id.end()) {
         tok::text(s, dl, ui::tokens::kBody, ImVec2(x, cy - tok::size(ui::tokens::kBody) * 0.62f), g_pal->dim,
-                  "Nothing on stage");
+                  tr("stage.nothing"));
         window_drag_area(s, pos, end);
         return;
     }
@@ -701,25 +710,22 @@ void draw_stage_empty(App::State& s, ImVec2 pos, ImVec2 size) {
         StateCard card;
         if (s.machine_loading("")) {
             card.kind = CardKind::kLoading;
-            card.title = "Connecting to agent-host\xE2\x80\xA6";
+            card.title = tr("common.connecting_to_agent_host_2");
             s.stage.animating = true;
         } else {
             card.kind = CardKind::kError;
-            card.title = "agent-host is not running";
-            card.hint = "Stage shows the agents agent-host runs.";
+            card.title = tr("common.agent_host_is_not_running");
+            card.hint = tr("stage.no_host.hint");
             card.detail = s.host->last_error();
             card.detail_color = g_pal->needs_you;
-            card.buttons = {{"Retry", "", [&s] { s.host->request_start_host(); }}};
+            card.buttons = {{tr("common.retry"), "", [&s] { s.host->request_start_host(); }}};
         }
         card.title_size = ui::tokens::kTitle.size;
         draw_state_card(s, pos, size, card);
         return;
     }
-    draw_empty_state(
-        s, pos, size, tok::Art::kAgents, "Nothing on stage yet",
-        "Start Claude Code or Codex and it takes the stage; every other agent lines up below as a "
-        "live thumbnail.",
-        with_chord(s, "Start a program\xE2\x80\xA6", "agent.new"), "agent.new");
+    draw_empty_state(s, pos, size, tok::Art::kAgents, tr("stage.empty.title"), tr("stage.empty.hint"),
+                     with_chord(s, tr("common.start_a_program_2"), "agent.new"), "agent.new");
 }
 }  // namespace
 
@@ -844,9 +850,8 @@ std::optional<std::string> stage_command(App::State& s, const std::string& name,
     if (name == "stage.auto_switch") {
         s.settings.stage_auto_switch = !s.settings.stage_auto_switch;
         save_settings(s.settings);
-        s.toast(s.settings.stage_auto_switch ? "Stage: an agent that needs you takes the stage"
-                                             : "Stage: the stage changes only when you change it",
-                "", "", g_pal->info, 3);
+        s.toast(s.settings.stage_auto_switch ? tr("stage.toast.auto_on") : tr("stage.toast.auto_off"), "", "",
+                g_pal->info, 3);
         return std::string();
     }
     if (name == "stage.shells") {
@@ -859,25 +864,20 @@ std::optional<std::string> stage_command(App::State& s, const std::string& name,
 
 bool look_stage_options(App::State& s) {
     bool changed = false;
-    settings_row(s, "Thumbnail size",
-                 "How big the live thumbnails in the strip are. A short window uses a smaller "
-                 "size so the stage stays big.",
-                 px(78) * 3 + px(4), px(32));
+    settings_row(s, tr("stage.settings.size"), tr("stage.settings.size.note"), px(78) * 3 + px(4), px(32));
     if (segmented(s, "##stage-size-set", s.settings.stage_size,
-                  {{"s", "Small"}, {"m", "Medium"}, {"l", "Large"}}))
+                  {{"s", tr("stage.settings.size.small")},
+                   {"m", tr("stage.settings.size.medium")},
+                   {"l", tr("stage.settings.size.large")}}))
         changed = true;
     settings_row_done(s);
-    settings_row(s, "Plain terminals", "Thumbnails for terminals that run no agent, too.", px(36), px(20));
+    settings_row(s, tr("stage.settings.shells"), tr("stage.settings.shells.note"), px(36), px(20));
     if (settings_toggle("##stage-shells", s.settings.stage_shells)) {
         s.settings.stage_shells = !s.settings.stage_shells;
         changed = true;
     }
     settings_row_done(s);
-    settings_row(
-        s, "Switch to an agent that needs you",
-        "Puts it on the stage by itself, but never while you are typing or when the agent on stage needs "
-        "you too.",
-        px(36), px(20));
+    settings_row(s, tr("stage.settings.auto"), tr("stage.settings.auto.note"), px(36), px(20));
     if (settings_toggle("##stage-auto", s.settings.stage_auto_switch)) {
         s.settings.stage_auto_switch = !s.settings.stage_auto_switch;
         changed = true;

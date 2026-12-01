@@ -156,17 +156,15 @@ struct PaneBanner {
 PaneBanner pane_banner(const ui::SessionView& v, bool connected) {
     PaneBanner b{{}, g_pal->working};
     if (!connected) {
-        b.text = "Disconnected from agent-host";
+        b.text = tr("pane.banner.disconnected");
     } else if (v.lost) {
-        b.text = "Lost: owned by a previous agent-host; nothing was re-run";
+        b.text = tr("pane.banner.lost");
     } else if (v.process_state == "Exited") {
-        char buf[96];
-        std::snprintf(buf, sizeof buf, "Exited%s%s", v.exit_code ? " with code " : "",
-                      v.exit_code ? std::to_string(*v.exit_code).c_str() : "");
-        b.text = buf;
+        b.text = v.exit_code ? trf("pane.banner.exited_code", {std::to_string(*v.exit_code)})
+                             : std::string(tr("common.exited"));
         b.color = v.exit_code && *v.exit_code != 0 ? g_pal->needs_you : g_pal->dim;
     } else if (!v.is_controller && v.process_state == "Running") {
-        b.text = "Read-only: another window controls this session";
+        b.text = tr("pane.banner.read_only");
         b.color = g_pal->info;
     }
     return b;
@@ -190,12 +188,12 @@ float draw_pane_banner(App::State& s, ImDrawList* dl, const std::string& id, con
         return ImGui::Button(label, ImVec2(bw, px(24)));
     };
     if (connected && (v.lost || v.process_state == "Exited")) {
-        if (button("Restart here")) {
+        if (button(trl("common.restart_here"))) {
             s.ws.focus(id);
             run_command(s, "session.restart");
         }
     } else if (connected && !v.lost && !v.is_controller) {
-        if (button("Take control"))
+        if (button(trl("common.take_control")))
             session.take_control();
     }
     return top + px(36);
@@ -211,37 +209,37 @@ bool pane_menu_rows(App::State& s, const std::string& id, const std::string& par
         s.ws.focus(id);
         return true;
     };
-    if (pick(ui::icon::kSplitRight, "Split right", "pane.split:right")) {
+    if (pick(ui::icon::kSplitRight, trl("cmd.pane.split.right"), "pane.split:right")) {
         run_command(s, "pane.split:right");
         return true;
     }
-    if (pick(ui::icon::kSplitDown, "Split down", "pane.split:down")) {
+    if (pick(ui::icon::kSplitDown, trl("cmd.pane.split.down"), "pane.split:down")) {
         run_command(s, "pane.split:down");
         return true;
     }
-    if (pick(ui::icon::kSquare, "Zoom", "pane.zoom")) {
+    if (pick(ui::icon::kSquare, trl("common.zoom"), "pane.zoom")) {
         run_command(s, "pane.zoom");
         return true;
     }
-    if (pick(ui::icon::kEdit, "Rename", "pane.rename")) {
+    if (pick(ui::icon::kEdit, trl("common.rename"), "pane.rename")) {
         run_command(s, "pane.rename");
         return true;
     }
     const bool to_program = s.ws.right_click_program.contains(id);
-    if (pick(ui::icon::kTerminal, to_program ? "Use AgentDesk right-click menu" : "Send right-clicks to pane",
+    if (pick(ui::icon::kTerminal, to_program ? trl("common.use_agentdesk_right_click_menu") : trl("common.send_right_clicks_to_pane"),
              nullptr)) {
         run_command(s, to_program ? "terminal.right_click:menu" : "terminal.right_click:program");
         return true;
     }
     if (!parent.empty() && s.views_by_id.count(parent)) {
-        const std::string label = "Send back to " + s.pane_title(parent);
+        const std::string label = trf("common.send_back_to_n", {s.pane_title(parent)}) + "###pane.menu.send_back";
         if (pick(ui::icon::kTerminal, label.c_str(), nullptr)) {
             run_command(s, "pane.park");
             return true;
         }
     }
     menu_separator();
-    if (pick(ui::icon::kClose, "Close pane", "pane.close")) {
+    if (pick(ui::icon::kClose, trl("common.close_pane"), "pane.close")) {
         run_command(s, "pane.close");
         return true;
     }
@@ -393,15 +391,14 @@ void draw_no_tab(App::State& s, ImDrawList* dl, ImVec2 pos, ImVec2 size, bool co
     card.title_size = ui::tokens::kTitle.size + 3.0f;
     if (!connected) {
         card.kind = CardKind::kLoading;
-        card.title = "Connecting to agent-host...";
-        card.hint = "Your terminals keep running while it starts.";
+        card.title = tr("common.connecting_to_agent_host");
+        card.hint = tr("pane.empty.connecting_hint");
     } else {
         card.art = tok::Art::kTerminal;
-        card.title = "Open a terminal";
-        card.hint =
-            "cd to your project, then run claude or codex. It keeps running after you close this window.";
-        card.buttons.push_back({with_chord(s, "New terminal", "tab.new"), "tab.new", nullptr});
-        card.buttons.push_back({with_chord(s, "Start a program...", "agent.new"), "agent.new", nullptr});
+        card.title = tr("pane.empty.title");
+        card.hint = tr("pane.empty.hint");
+        card.buttons.push_back({with_chord(s, tr("common.new_terminal"), "tab.new"), "tab.new", nullptr});
+        card.buttons.push_back({with_chord(s, tr("common.start_a_program"), "agent.new"), "agent.new", nullptr});
     }
     draw_state_card(s, pos, size, card);
 }

@@ -188,8 +188,53 @@ const char* command_group(const std::string& id) {
     return "App";
 }
 
+// The group's name as shown. Groups stay English inside: they order the list and are searched.
+const char* group_text(const std::string& g) {
+    if (g == "Recent")
+        return tr("palette.group.recent");
+    if (g == "Tab")
+        return tr("palette.group.tab");
+    if (g == "Pane")
+        return tr("palette.group.pane");
+    if (g == "Space")
+        return tr("palette.group.space");
+    if (g == "Layout")
+        return tr("common.layout");
+    if (g == "Terminal")
+        return tr("common.terminal");
+    if (g == "Agent")
+        return tr("common.agent");
+    if (g == "Window")
+        return tr("common.window");
+    if (g == "App")
+        return tr("palette.group.app");
+    if (g == "Mods")
+        return tr("common.mods");
+    return g.c_str();
+}
+
+// The English text of a table key, so the palette also finds a command by its English title
+// while another language is shown.
+const std::string& english_text(std::string_view key) {
+    static const std::map<std::string, std::string, std::less<>> table = [] {
+        std::map<std::string, std::string, std::less<>> m;
+        for (const auto& e : ui::i18n::builtin_table().entries)
+            m[e.key] = e.text[0];
+        return m;
+    }();
+    static const std::string none;
+    const auto it = table.find(key);
+    return it == table.end() ? none : it->second;
+}
+
+// A command's title in the shown language.
+std::string command_title(const CommandInfo& c) {
+    return tr(c.key);
+}
+
 struct PaletteEntry {
     std::string title, cmd, group, chord, words;
+    std::string en;  // the English title, also searched when another language is shown
     float score = 0;
     std::vector<int> hits;  // byte offsets in `title` the query matched
 };
@@ -204,96 +249,105 @@ struct PaletteRow {
 // one per layout, the remaining built-in commands in their groups, then the mods' commands.
 std::vector<PaletteEntry> palette_entries(App::State& s) {
     std::vector<PaletteEntry> all;
-    auto add = [&](std::string title, std::string cmd, std::string group, std::string words) {
-        all.push_back({std::move(title), cmd, std::move(group), s.keymap.chord_for(cmd), std::move(words)});
+    // `en` empty: the title is the English one too (or holds English names, like a theme's).
+    auto add = [&](std::string title, std::string cmd, std::string group, std::string words, std::string en = {}) {
+        std::string chord = s.keymap.chord_for(cmd);
+        all.push_back({std::move(title), std::move(cmd), std::move(group), std::move(chord), std::move(words),
+                       std::move(en)});
+        if (all.back().en.empty())
+            all.back().en = all.back().title;
     };
-    // Command, title, group and extra search words.
+    // Command, title key, group and extra search words (English, always searched). The key is the
+    // command list's own (cmd.*) where the title is the same, else a palette one.
     struct Named {
         const char* cmd;
-        const char* title;
+        const char* key;
         const char* group;
         const char* words;
     };
     static constexpr Named kNamed[] = {
-        {"tab.new", "New tab", "Tab", "tab agent new task"},
-        {"app.picker", "Go to space or tab\xE2\x80\xA6", "Tab", "switch jump find"},
-        {"tab.rename", "Rename tab", "Tab", "tab"},
-        {"tab.close", "Close tab", "Tab", "tab kill"},
-        {"tab.next", "Next tab", "Tab", "tab"},
-        {"tab.prev", "Previous tab", "Tab", "tab"},
-        {"pane.split:right", "Split right", "Pane", "vertical"},
-        {"pane.split:down", "Split down", "Pane", "horizontal"},
-        {"pane.close", "Close pane", "Pane", "kill"},
-        {"pane.zoom", "Zoom pane", "Pane", "maximize fullscreen"},
-        {"pane.go:left", "Focus pane left", "Pane", "move go"},
-        {"pane.go:right", "Focus pane right", "Pane", "move go"},
-        {"pane.go:up", "Focus pane up", "Pane", "move go"},
-        {"pane.go:down", "Focus pane down", "Pane", "move go"},
-        {"pane.swap:left", "Swap pane left", "Pane", "move"},
-        {"pane.swap:right", "Swap pane right", "Pane", "move"},
-        {"pane.swap:up", "Swap pane up", "Pane", "move"},
-        {"pane.swap:down", "Swap pane down", "Pane", "move"},
-        {"space.new", "New space", "Space", "workspace"},
-        {"space.rename", "Rename space", "Space", "workspace"},
-        {"space.close", "Close space", "Space", "workspace kill"},
-        {"space.next", "Next space", "Space", "workspace"},
-        {"space.prev", "Previous space", "Space", "workspace"},
-        {"layout.switch", "Next layout", "Layout", "look switch"},
-        {"layout.reset", "Reset layout", "Layout", "new version default restore original"},
-        {"layout.clone", "Duplicate layout", "Layout", "clone copy customize"},
-        {"mod.clone", "Duplicate mod", "Layout", "clone copy customize"},
-        {"terminal.open", "New terminal", "Terminal", "shell"},
-        {"terminal.copy", "Copy", "Terminal", "clipboard"},
-        {"terminal.paste", "Paste", "Terminal", "clipboard"},
-        {"agent.next", "Next agent", "Agent", ""},
-        {"agent.prev", "Previous agent", "Agent", ""},
-        {"window.minimize", "Minimize window", "Window", ""},
-        {"window.maximize", "Maximize window", "Window", "restore"},
-        {"window.close", "Close window", "Window", "quit"},
-        {"app.settings", "Settings", "App", "preferences options config look font theme sound"},
-        {"app.help", "Keys", "App", "keybindings shortcuts help"},
-        {"app.welcome", "Welcome", "App", "intro start onboarding"},
-        {"app.whats_new", "What's new", "App", "release changes news update"},
-        {"app.reset", "Reset to the default screen", "App", "escape hatch broken restore"},
-        {"app.zoom_in", "Zoom in", "App", "bigger font size"},
-        {"app.zoom_out", "Zoom out", "App", "smaller font size"},
-        {"app.zoom_reset", "Reset zoom", "App", "font size"},
-        {"app.quit", "Quit AgentDesk", "App", "exit"},
+        {"tab.new", "common.new_tab", "Tab", "tab agent new task"},
+        {"app.picker", "palette.cmd.app.picker", "Tab", "switch jump find"},
+        {"tab.rename", "cmd.tab.rename", "Tab", "tab"},
+        {"tab.close", "common.close_tab", "Tab", "tab kill"},
+        {"tab.next", "cmd.tab.next", "Tab", "tab"},
+        {"tab.prev", "cmd.tab.prev", "Tab", "tab"},
+        {"pane.split:right", "cmd.pane.split.right", "Pane", "vertical"},
+        {"pane.split:down", "cmd.pane.split.down", "Pane", "horizontal"},
+        {"pane.close", "common.close_pane", "Pane", "kill"},
+        {"pane.zoom", "common.zoom_pane", "Pane", "maximize fullscreen"},
+        {"pane.go:left", "cmd.pane.go.left", "Pane", "move go"},
+        {"pane.go:right", "cmd.pane.go.right", "Pane", "move go"},
+        {"pane.go:up", "cmd.pane.go.up", "Pane", "move go"},
+        {"pane.go:down", "cmd.pane.go.down", "Pane", "move go"},
+        {"pane.swap:left", "cmd.pane.swap.left", "Pane", "move"},
+        {"pane.swap:right", "cmd.pane.swap.right", "Pane", "move"},
+        {"pane.swap:up", "cmd.pane.swap.up", "Pane", "move"},
+        {"pane.swap:down", "cmd.pane.swap.down", "Pane", "move"},
+        {"space.new", "common.new_space", "Space", "workspace"},
+        {"space.rename", "cmd.space.rename", "Space", "workspace"},
+        {"space.close", "palette.cmd.space.close", "Space", "workspace kill"},
+        {"space.next", "cmd.space.next", "Space", "workspace"},
+        {"space.prev", "cmd.space.prev", "Space", "workspace"},
+        {"layout.switch", "cmd.layout.switch", "Layout", "look switch"},
+        {"layout.reset", "cmd.layout.reset", "Layout", "new version default restore original"},
+        {"layout.clone", "cmd.layout.clone", "Layout", "clone copy customize"},
+        {"mod.clone", "cmd.mod.clone", "Layout", "clone copy customize"},
+        {"terminal.open", "common.new_terminal", "Terminal", "shell"},
+        {"terminal.copy", "common.copy", "Terminal", "clipboard"},
+        {"terminal.paste", "common.paste", "Terminal", "clipboard"},
+        {"agent.next", "cmd.agent.next", "Agent", ""},
+        {"agent.prev", "cmd.agent.prev", "Agent", ""},
+        {"window.minimize", "palette.cmd.window.minimize", "Window", ""},
+        {"window.maximize", "palette.cmd.window.maximize", "Window", "restore"},
+        {"window.close", "common.close_window", "Window", "quit"},
+        {"app.settings", "cmd.app.settings", "App", "preferences options config look font theme sound"},
+        {"app.help", "common.keys", "App", "keybindings shortcuts help"},
+        {"app.welcome", "cmd.app.welcome", "App", "intro start onboarding"},
+        {"app.whats_new", "cmd.app.whats_new", "App", "release changes news update"},
+        {"app.reset", "cmd.app.reset", "App", "escape hatch broken restore"},
+        {"app.zoom_in", "cmd.app.zoom_in", "App", "bigger font size"},
+        {"app.zoom_out", "cmd.app.zoom_out", "App", "smaller font size"},
+        {"app.zoom_reset", "cmd.app.zoom_reset", "App", "font size"},
+        {"app.quit", "common.quit_agentdesk", "App", "exit"},
         {"app.palette", "", "", ""},  // not listed (the palette itself)
     };
     std::set<std::string> named;
     for (const auto& n : kNamed) {
         named.insert(n.cmd);
-        if (*n.title != '\0')
-            add(n.title, n.cmd, n.group, n.words);
+        if (*n.key != '\0')
+            add(tr(n.key), n.cmd, n.group, n.words, english_text(n.key));
         if (std::string_view(n.cmd) == "app.quit")
             for (const Palette* p : all_palettes())
-                add(std::string("Theme: ") + p->label, std::string("theme:") + p->id, "App", "colors look");
+                add(trf("palette.theme", {p->label}), std::string("theme:") + p->id, "App", "colors look");
     }
     for (const auto& l : s.layouts) {  // "Layout: <Name>", capitalised
         std::string t = layout_display_name(l.name);
         if (!t.empty())
             t[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(t[0])));
-        add("Layout: " + t, "layout:" + l.name, "Layout", "look " + l.name);
+        add(trf("common.layout_n", {t}), "layout:" + l.name, "Layout", "look " + l.name);
     }
     for (const auto& c : kCommands)
         if (!named.contains(c.id))
-            add(c.label, c.id, command_group(c.id), "");
+            add(command_title(c), c.id, command_group(c.id), "", c.label);
     for (const auto& c : s.mods->commands())
         add(c.mod + ": " + c.label, "mod:" + c.mod + ":" + c.id, "Mods", "");
     return all;
 }
 
 // The entries that match `q`: fuzzy on the title (matched letters marked), else on
-// "<group> <title> <command> <words>" at 4 points less and with no letters marked.
+// "<group> <title> <command> <words>" at 4 points less and with no letters marked. In another
+// language the shown group and the English title are searched there too.
 std::vector<PaletteEntry> palette_matches(std::vector<PaletteEntry>& all, const std::string& q) {
     std::vector<PaletteEntry> shown;
     for (auto& e : all) {
         if (auto sc = palette_score(e.title, q, &e.hits)) {
             e.score = *sc;
             shown.push_back(e);
-        } else if (auto sc2 =
-                       palette_score(e.group + " " + e.title + " " + e.cmd + " " + e.words, q, nullptr)) {
+        } else if (auto sc2 = palette_score(
+                       e.group + " " + e.title + " " + e.cmd + " " + e.words +
+                           (e.en != e.title ? " " + std::string(group_text(e.group)) + " " + e.en : std::string()),
+                       q, nullptr)) {
             e.score = *sc2 - 4;
             e.hits.clear();
             shown.push_back(e);
@@ -381,7 +435,7 @@ void palette_search_box(App::State& s) {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, v4(alpha(g_pal->text, 0)));
     ImGui::PushFont(s.fonts.ui, 12.8f);
     ImGui::SetNextItemWidth(fw - input_x - px(10) - esc_w - px(10));
-    if (ImGui::InputTextWithHint("##q", "Type a command\xE2\x80\xA6", s.palette_buf, sizeof s.palette_buf))
+    if (ImGui::InputTextWithHint("##q", tr("palette.hint"), s.palette_buf, sizeof s.palette_buf))
         s.palette_sel = 0;
     ImGui::PopFont();
     ImGui::PopStyleColor();
@@ -439,10 +493,11 @@ bool palette_entry_row(App::State& s, ImDrawList* d, const PaletteEntry& e, int 
     float right = a.x + rw - px(10);
     right -= key_chips(s, d, right, cy, e.chord);
     if (typing) {
-        const float gw = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, e.group.c_str()).x;
+        const char* group = group_text(e.group);
+        const float gw = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, group).x;
         d->AddText(s.fonts.ui, fpx(11.5f),
                    ImVec2(right - gw - (e.chord.empty() ? 0.0f : px(10)), cy - fpx(11.5f) * 0.6f), g_pal->dim,
-                   e.group.c_str());
+                   group);
     }
     return clicked;
 }
@@ -469,7 +524,7 @@ std::string palette_list(App::State& s, const std::vector<PaletteRow>& rows, boo
                 const ImVec2 a = ImGui::GetCursorScreenPos();
                 ImGui::Dummy(ImVec2(lw, px(26)));
                 d->AddText(s.fonts.ui_bold, fpx(11), ImVec2(a.x + px(14), a.y + px(26) - px(4) - fpx(11)),
-                           g_pal->dim, row.header.c_str());
+                           g_pal->dim, group_text(row.header));
                 continue;
             }
             ++idx;
@@ -480,8 +535,7 @@ std::string palette_list(App::State& s, const std::vector<PaletteRow>& rows, boo
         ImGui::Dummy(ImVec2(0, px(6)));
     } else {
         const ImVec2 a = ImGui::GetCursorScreenPos();
-        const std::string msg =
-            std::string("Nothing matches \"") + s.palette_buf + "\". Places are in the picker.";
+        const std::string msg = trf("palette.no_match", {s.palette_buf});
         ImGui::Dummy(ImVec2(fw, px(14) * 2 + fpx(13)));
         ImGui::GetWindowDrawList()->AddText(s.fonts.ui, fpx(13), ImVec2(a.x + px(16), a.y + px(14)),
                                             g_pal->dim, msg.c_str());
@@ -584,7 +638,7 @@ std::string tab_agents(App::State& s, const std::vector<std::string>& ids, std::
         if (const auto it = s.views_by_id.find(id); it != s.views_by_id.end() && is_agent(it->second)) {
             std::string pn = program_of(it->second).name;
             if (pn.empty())
-                pn = "agent";
+                pn = tr("picker.agent");
             programs += (programs.empty() ? "" : " \xC2\xB7 ") + pn;
             names += " " + program_of(it->second).name;
             mine.push_back(id);
@@ -661,19 +715,18 @@ std::vector<PickerRow> picker_rows(App::State& s, const std::string& q) {
     for (const int g : plan.busy)
         put(g);
     if (plan.earlier_row) {
-        char b[64];
-        std::snprintf(b, sizeof b, "earlier: %zu quiet space%s %s", plan.quiet.size(),
-                      plan.quiet.size() > 1 ? "s" : "", s.picker_earlier ? "\xE2\x96\xB4" : "\xE2\x96\xBE");
+        const std::string b = ui::i18n::trnf("picker.earlier", static_cast<long long>(plan.quiet.size()),
+                                             {s.picker_earlier ? "\xE2\x96\xB4" : "\xE2\x96\xBE"});
         rows.push_back({PickerRow::kEarlier, -1, -1, b, "", "", Attention::kNone});
     }
     if (plan.quiet_listed)
         for (const int g : plan.quiet)
             put(g);
-    rows.push_back({PickerRow::kNew, -1, -1, "+ new tab", "", "tab.new", Attention::kNone});
-    rows.push_back({PickerRow::kNew, -1, -1, "+ new space", "", "space.new", Attention::kNone});
+    rows.push_back({PickerRow::kNew, -1, -1, tr("picker.new_tab"), "", "tab.new", Attention::kNone});
+    rows.push_back({PickerRow::kNew, -1, -1, tr("picker.new_space"), "", "space.new", Attention::kNone});
     for (const auto& r : s.remotes)
         if (r.host->connected())
-            rows.push_back({PickerRow::kNew, -1, -1, "+ new space on " + r.cfg.name, "",
+            rows.push_back({PickerRow::kNew, -1, -1, trf("picker.new_space_on", {r.cfg.name}), "",
                             "space.new_on:" + r.cfg.name, Attention::kNone});
     return rows;
 }
@@ -722,7 +775,7 @@ void picker_tab_content(App::State& s, ImDrawList* d, const PickerRow& r, ImVec2
         right -= px(10);
     }
     if (r.att == Attention::kBlocked || r.att == Attention::kDone) {
-        const char* word = r.att == Attention::kBlocked ? "needs you" : "finished";
+        const char* word = r.att == Attention::kBlocked ? tr("common.needs_you_2") : tr("common.finished");
         const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, word);
         right -= t.x;
         d->AddText(s.fonts.ui, fpx(11), ImVec2(right, cy - t.y * 0.5f), attention_color(r.att), word);
@@ -842,7 +895,7 @@ void draw_picker(App::State& s) {
     ImGui::Begin("##picker", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_AlwaysAutoResize);
-    bool close = overlay_title(s, "Go to\xE2\x80\xA6");
+    bool close = overlay_title(s, tr("common.go_to"));
     if (ImGui::IsWindowAppearing())
         ImGui::SetKeyboardFocusHere();
     // The filter: 36 px, rounded 7, an accent border, with room on the left for the search icon.
@@ -853,8 +906,7 @@ void draw_picker(App::State& s) {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
     ImGui::PushStyleColor(ImGuiCol_Border, v4(g_pal->focus));
     ImGui::SetNextItemWidth(fw);
-    if (ImGui::InputTextWithHint("##pq", "Go to a tab, space or agent\xE2\x80\xA6", s.picker_buf,
-                                 sizeof s.picker_buf))
+    if (ImGui::InputTextWithHint("##pq", tr("picker.hint"), s.picker_buf, sizeof s.picker_buf))
         s.picker_reset = true;
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
@@ -904,6 +956,26 @@ void primary_button_style(bool push) {
     }
 }
 
+namespace {
+// A keybinds group's title as shown; the group names stay English inside (Keymap::help_group).
+const char* help_group_text(std::string_view g) {
+    if (g == "spaces")
+        return tr("help.group.spaces");
+    if (g == "tabs")
+        return tr("help.group.tabs");
+    if (g == "panes")
+        return tr("help.group.panes");
+    if (g == "agents")
+        return tr("help.group.agents");
+    if (g == "terminal")
+        return tr("help.group.terminal");
+    if (g == "window")
+        return tr("help.group.window");
+    return g.data();
+}
+
+}  // namespace
+
 // Keybinds, 640 x 520: every keys.json entry as written (a non-global section's name after its
 // keys), grouped spaces / tabs / panes / agents / terminal / window, filtered by typing (a
 // substring of the keys or of what they do).
@@ -923,7 +995,7 @@ void draw_help(App::State& s) {
         ImGui::EndPopup();
         return;
     }
-    bool close = overlay_title(s, "Keybinds");
+    bool close = overlay_title(s, tr("help.title"));
     if (ImGui::IsWindowAppearing()) {
         s.help_buf[0] = '\0';
         ImGui::SetKeyboardFocusHere();
@@ -936,7 +1008,7 @@ void draw_help(App::State& s) {
     ImGui::PushStyleColor(ImGuiCol_Border, v4(g_pal->focus));
     ImGui::PushStyleColor(ImGuiCol_FrameBg, v4(g_pal->bg));
     ImGui::PushFont(s.fonts.ui, 12.8f);
-    ImGui::InputTextWithHint("##hf", "Type to filter\xE2\x80\xA6", s.help_buf, sizeof s.help_buf);
+    ImGui::InputTextWithHint("##hf", tr("help.hint"), s.help_buf, sizeof s.help_buf);
     ImGui::PopFont();
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(3);
@@ -967,7 +1039,7 @@ void draw_help(App::State& s) {
                 first = false;
                 const ImVec2 a = ImGui::GetCursorScreenPos();
                 ImGui::Dummy(ImVec2(0, fpx(11.5f) + px(4)));
-                d->AddText(s.fonts.ui_medium, fpx(11.5f), a, g_pal->dim, g);
+                d->AddText(s.fonts.ui_medium, fpx(11.5f), a, g_pal->dim, help_group_text(g));
                 head = true;
             }
             // 32 px, 8 px in: the keys (accent, 190 px column), then what they do.
@@ -999,28 +1071,31 @@ void draw_launcher(App::State& s) {
     if (!ImGui::BeginPopupModal("##launcher", nullptr,
                                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize))
         return;
-    const char* what = s.launch_target == LaunchTarget::kSpace        ? "New space"
-                       : s.launch_target == LaunchTarget::kSplitRight ? "Split right"
-                       : s.launch_target == LaunchTarget::kSplitDown  ? "Split down"
-                                                                      : "New tab";
+    const char* what = s.launch_target == LaunchTarget::kSpace        ? tr("common.new_space")
+                       : s.launch_target == LaunchTarget::kSplitRight ? tr("cmd.pane.split.right")
+                       : s.launch_target == LaunchTarget::kSplitDown  ? tr("cmd.pane.split.down")
+                                                                      : tr("common.new_tab");
     heading(s, what);
-    ImGui::TextDisabled("Runs in agent-host; it keeps running when this window closes.");
+    ImGui::TextDisabled("%s", tr("launcher.note"));
     ImGui::Dummy(ImVec2(0, px(2)));
-    ImGui::TextDisabled("Folder");
+    ImGui::TextDisabled("%s", tr("common.folder"));
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##cwd", s.launch_cwd, sizeof s.launch_cwd);
-    ImGui::TextDisabled("Name (optional)");
+    ImGui::TextDisabled("%s", tr("launcher.name"));
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##name", s.launch_name, sizeof s.launch_name);
     ImGui::Dummy(ImVec2(0, px(2)));
     if (!s.remotes.empty()) {
-        ImGui::TextDisabled("Machine");
+        ImGui::TextDisabled("%s", tr("common.machine"));
         ImGui::SetNextItemWidth(-1);
         if (ImGui::BeginCombo("##machine", s.machine_label(s.launch_machine).c_str())) {
-            if (ImGui::Selectable("This computer", s.launch_machine.empty()))
+            if (ImGui::Selectable(trl("common.this_computer"), s.launch_machine.empty()))
                 s.launch_machine.clear();
             for (const auto& r : s.remotes) {
-                const std::string label = r.cfg.name + (r.host->connected() ? "" : "  (not connected)");
+                // The id stays the machine's name whatever the words around it say.
+                const std::string label =
+                    (r.host->connected() ? r.cfg.name : trf("launcher.not_connected", {r.cfg.name})) + "###m-" +
+                    r.cfg.name;
                 if (ImGui::Selectable(label.c_str(), s.launch_machine == r.cfg.name))
                     s.launch_machine = r.cfg.name;
             }
@@ -1064,20 +1139,20 @@ void draw_launcher(App::State& s) {
         ImGui::PopID();
     }
     if (profiles.empty())
-        ImGui::TextDisabled("No profiles (agent-host not connected?)");
+        ImGui::TextDisabled("%s", tr("launcher.no_profiles"));
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !profiles.empty())
         start = s.launcher_sel;
     if (!s.launch_error.empty())
         ImGui::TextColored(v4(g_pal->needs_you), "%s", s.launch_error.c_str());
     if (s.launch_busy)
-        ImGui::TextDisabled("Starting...");
+        ImGui::TextDisabled("%s", tr("launcher.starting"));
     ImGui::Separator();
-    if (ImGui::Button("New git worktree...")) {
+    if (ImGui::Button(trl("launcher.new_worktree"))) {
         ImGui::CloseCurrentPopup();
         run_command(s, "worktree.new");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape) || dialog_outside_click())
+    if (ImGui::Button(trl("common.cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape) || dialog_outside_click())
         ImGui::CloseCurrentPopup();
     if (start >= 0 && lhost->connected() && !s.launch_busy) {
         Placement p;
@@ -1145,13 +1220,13 @@ void draw_rename(App::State& s) {
         for (const auto& [chord, cmd] : s.keymap.global_map())
             if (cmd.rfind(s.rename_kind + ".rename", 0) == 0 && ImGui::IsKeyChordPressed(chord))
                 s.rename_close = true;
-    const char* title = mod_clone                  ? "Duplicate mod"
-                        : s.rename_kind == "space" ? "Rename space"
-                        : s.rename_kind == "tab"   ? "Rename tab"
-                                                   : "Rename pane";
+    const char* title = mod_clone                  ? tr("cmd.mod.clone")
+                        : s.rename_kind == "space" ? tr("cmd.space.rename")
+                        : s.rename_kind == "tab"   ? tr("cmd.tab.rename")
+                                                   : tr("cmd.pane.rename");
     bool cancel = overlay_title(s, title, EscChip::kPlain);
     ImGui::PushFont(s.fonts.ui, 12);
-    ImGui::TextDisabled(mod_clone ? "Which mod" : "Name");
+    ImGui::TextDisabled("%s", mod_clone ? tr("rename.label.mod") : tr("common.name"));
     ImGui::PopFont();
     if (ImGui::IsWindowAppearing())
         ImGui::SetKeyboardFocusHere();
@@ -1165,21 +1240,22 @@ void draw_rename(App::State& s) {
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
     ImGui::PushFont(s.fonts.ui, 11.5f);
-    ImGui::TextDisabled("%s", mod_clone                  ? "its folder name in the mods folder"
-                              : s.rename_kind == "space" ? "empty: named after its folder"
-                              : s.rename_kind == "tab"   ? "empty: its number"
-                                                         : "empty: unnamed");
+    ImGui::TextDisabled("%s", mod_clone                  ? tr("rename.hint.mod")
+                              : s.rename_kind == "space" ? tr("rename.hint.space")
+                              : s.rename_kind == "tab"   ? tr("rename.hint.tab")
+                                                         : tr("rename.hint.pane"));
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, px(6)));
     const float bw = px(80);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2 - px(26));
     ImGui::PushStyleColor(ImGuiCol_Button, v4(raised_color()));
-    cancel = ImGui::Button("Cancel", ImVec2(bw, px(30))) || cancel || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+    cancel = ImGui::Button(trl("common.cancel"), ImVec2(bw, px(30))) || cancel || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
              dialog_outside_click() || std::exchange(s.rename_close, false);
     ImGui::PopStyleColor();
     ImGui::SameLine();
     primary_button_style(true);
-    const bool pressed = ImGui::Button(mod_clone ? "Duplicate" : "Save", ImVec2(bw, px(30))) || enter;
+    const bool pressed =
+        ImGui::Button(mod_clone ? trl("rename.duplicate") : trl("common.save"), ImVec2(bw, px(30))) || enter;
     const bool ok = !cancel && pressed;
     primary_button_style(false);
     if (ok) {  // surrounding white space is dropped

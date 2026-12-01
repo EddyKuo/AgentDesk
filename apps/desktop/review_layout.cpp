@@ -108,11 +108,13 @@ void draw_head_contents(App::State& s, ImVec2 pos, float w, float h) {
     float x = clear_of_traffic_lights(s, pos.x + px(10), pos.y, pos.y + h, px(12));
     const float bs = px(24);
     if (icon_button(s, "##rv-prev", kChevronLeft, ImVec2(x, cy - bs * 0.5f), bs, fpx(14),
-                    with_chord("Previous agent", s.keymap.chord_for("agent.prev")).c_str(), g_pal->dim))
+                    with_chord(tr("cmd.agent.prev"), s.keymap.chord_for("agent.prev")).c_str(),
+                    g_pal->dim))
         run_command(s, "agent.prev");
     x += bs + px(2);
     if (icon_button(s, "##rv-next", ui::icon::kChevronRight, ImVec2(x, cy - bs * 0.5f), bs, fpx(14),
-                    with_chord("Next agent", s.keymap.chord_for("agent.next")).c_str(), g_pal->dim))
+                    with_chord(tr("cmd.agent.next"), s.keymap.chord_for("agent.next")).c_str(),
+                    g_pal->dim))
         run_command(s, "agent.next");
     x += bs + px(10);
 
@@ -146,27 +148,25 @@ void draw_head_contents(App::State& s, ImVec2 pos, float w, float h) {
             dl->PathArcTo(ImVec2(rp.x + bs * 0.5f, cy), px(5.5f), a0, a0 + 4.4f, 18);
             dl->PathStroke(g_pal->dim, 0, px(1.6f));
         } else if (icon_button(s, "##rv-refresh", ui::icon::kRefresh, rp, bs, fpx(14),
-                               with_chord("Refresh changes", s.keymap.chord_for("review.refresh")).c_str(),
+                               with_chord(tr("review.refresh"), s.keymap.chord_for("review.refresh")).c_str(),
                                g_pal->dim)) {
             run_command(s, "review.refresh");
         }
         right = rp.x - px(8);
     }
     if (const int n = agents_in_repo(s, g.top, machine); n >= 2) {
-        const std::string t = std::to_string(n) + " agents in this repo";
+        const std::string t = trnf("review.agents_in_repo", n);
         const float pw = pill(s, dl, 0, cy, t, g_pal->working, true);
         if (right - pw > x + px(120)) {
             pill(s, dl, right - pw, cy, t, g_pal->working, false);
             if (ImGui::IsMouseHoveringRect(ImVec2(right - pw, cy - px(11)), ImVec2(right, cy + px(11))))
-                ImGui::SetTooltip("%s",
-                                  "Other agents work in this checkout too: the list holds everyone's\n"
-                                  "uncommitted changes. A worktree per agent keeps them apart.");
+                ImGui::SetTooltip("%s", tr("review.shared_checkout.tip"));
             right -= pw + px(8);
         }
     }
     // Left: who.
     if (it == s.views_by_id.end()) {
-        dl->AddText(s.fonts.ui, fpx(13), ImVec2(x, cy - fpx(13) * 0.6f), g_pal->dim, "No agent selected");
+        dl->AddText(s.fonts.ui, fpx(13), ImVec2(x, cy - fpx(13) * 0.6f), g_pal->dim, tr("review.no_agent"));
         return;
     }
     const auto& v = it->second;
@@ -211,18 +211,23 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float hh = px(30);
     const float cy = at.y + hh * 0.5f;
-    std::string title = "CHANGES";
-    if (!p.changes.empty())
-        title += " " + std::to_string(p.changes.size()) + (p.changes_more ? "+" : "");
-    // Letter-spaced 0.5 px, the small-caps look of the section titles.
+    const std::string title =
+        p.changes.empty()
+            ? std::string(tr("review.changes"))
+            : trf("review.changes.count", {std::to_string(p.changes.size()) + (p.changes_more ? "+" : "")});
+    // Letter-spaced 0.5 px, the small-caps look of the section titles. Steps by whole UTF-8
+    // characters, so a translated title is not cut inside one.
     float tx = at.x + px(14);
-    for (const char ch : title) {
-        const char one[2] = {ch, 0};
-        dl->AddText(s.fonts.ui_bold, fpx(11.5f), ImVec2(tx, cy - fpx(11.5f) * 0.6f), g_pal->dim, one);
-        tx += s.fonts.ui_bold->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, one).x + px(0.5f);
+    for (std::size_t i = 0; i < title.size();) {
+        const auto lead = static_cast<unsigned char>(title[i]);
+        const std::size_t len = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+        const std::string one = title.substr(i, len);
+        i += len;
+        dl->AddText(s.fonts.ui_bold, fpx(11.5f), ImVec2(tx, cy - fpx(11.5f) * 0.6f), g_pal->dim, one.c_str());
+        tx += s.fonts.ui_bold->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, one.c_str()).x + px(0.5f);
     }
     if (unreachable) {
-        const char* u = "Machine unreachable";
+        const char* u = tr("common.machine_unreachable");
         const float uw = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, u).x;
         dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(at.x + size.x - px(14) - uw, cy - fpx(11.5f) * 0.6f),
                     g_pal->needs_you, u);
@@ -253,7 +258,7 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
                                {0.70f, 0.50f, 0.60f, 0.45f}, px(26), px(8));
             return;
         }
-        note = "No uncommitted changes";
+        note = tr("common.no_uncommitted_changes");
         dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(body.x + px(14), body.y + px(6)), g_pal->faint, note);
         return;
     }
@@ -295,9 +300,9 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
             rx -= px(8);
         };
         if (c.binary) {
-            right_text("binary", g_pal->faint);
+            right_text(tr("review.binary"), g_pal->faint);
         } else if (c.untracked) {
-            right_text("untracked", g_pal->faint);
+            right_text(tr("review.untracked"), g_pal->faint);
         } else {
             right_text(c.del > 0 ? "\xE2\x88\x92" + std::to_string(c.del) : std::string(), g_pal->needs_you);
             right_text(c.add > 0 ? "+" + std::to_string(c.add) : std::string(), g_pal->done);
@@ -326,7 +331,7 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
         const ImVec2 a = ImGui::GetCursorScreenPos();
         ImGui::Dummy(ImVec2(rw, rh));
         d->AddText(s.fonts.ui, fpx(12), ImVec2(a.x + px(14), a.y + rh * 0.5f - fpx(12) * 0.6f), g_pal->faint,
-                   "More files not shown");
+                   tr("review.more_files"));
     }
     ImGui::EndChild();
 }
@@ -342,9 +347,9 @@ void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) 
         // Nothing changed: the "all done" drawing and one line, no file title.
         StateCard card;
         card.art = tok::Art::kAllDone;
-        card.title = "Nothing to review";
+        card.title = tr("review.nothing.title");
         card.title_size = ui::tokens::kTitle.size;
-        card.hint = "The working tree matches the last commit.";
+        card.hint = tr("review.nothing.hint");
         draw_state_card(s, at, size, card);
         return;
     }
@@ -353,11 +358,12 @@ void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) 
     const float bx = at.x + size.x - px(10) - bs * 2 - px(2);
     if (!p.changes.empty()) {
         if (icon_button(s, "##rv-fprev", kChevronLeft, ImVec2(bx, cy - bs * 0.5f), bs, fpx(13),
-                        with_chord("Previous file", chord_in_layout(s, "review.prev_file")).c_str(),
+                        with_chord(tr("review.prev_file"), chord_in_layout(s, "review.prev_file")).c_str(),
                         g_pal->dim))
             run_command(s, "review.prev_file");
         if (icon_button(s, "##rv-fnext", ui::icon::kChevronRight, ImVec2(bx + bs + px(2), cy - bs * 0.5f), bs,
-                        fpx(13), with_chord("Next file", chord_in_layout(s, "review.next_file")).c_str(),
+                        fpx(13),
+                        with_chord(tr("review.next_file"), chord_in_layout(s, "review.next_file")).c_str(),
                         g_pal->dim))
             run_command(s, "review.next_file");
     }
@@ -374,9 +380,9 @@ void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) 
     if (p.diff.empty()) {
         std::string msg = p.diff_message;
         if (open != nullptr && open->binary)
-            msg = "Binary file \xE2\x80\x94 no preview";
+            msg = tr("review.binary_no_preview");
         else if (msg.empty() && !p.changes.empty())
-            msg = p.open_diff.empty() ? "Select a file to see its changes" : "";
+            msg = p.open_diff.empty() ? tr("review.select_file") : "";
         if (!msg.empty())
             dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(body.x + px(14), body.y + px(10)), g_pal->faint,
                         msg.c_str());
@@ -411,7 +417,7 @@ void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) 
             const float ty = a.y + (rh - fs) * 0.5f - px(1);
             if (i >= static_cast<int>(p.diff.size())) {
                 d->AddText(s.fonts.ui, fpx(12), ImVec2(a.x + px(14), ty), g_pal->faint,
-                           "Diff truncated at 1500 lines");
+                           tr("review.diff_truncated"));
                 continue;
             }
             const auto& r = p.diff[static_cast<std::size_t>(i)];
@@ -455,11 +461,11 @@ void draw_changes(App::State& s, ImVec2 pos, ImVec2 size) {
     const std::string cwd = target_folder(s, &machine);
     if (cwd.empty()) {
         StateCard card;
-        card.title = "Select an agent to review its changes";
+        card.title = tr("review.empty.title");
         card.title_size = ui::tokens::kTitle.size;
         card.art = tok::Art::kChanges;
-        card.hint = "Review follows the focused agent and shows the uncommitted changes in its folder.";
-        card.buttons = {{"Go to\xE2\x80\xA6", "app.picker"}};
+        card.hint = tr("review.empty.hint");
+        card.buttons = {{tr("common.go_to"), "app.picker"}};
         draw_state_card(s, pos, size, card);
         return;
     }
@@ -475,7 +481,7 @@ void draw_changes(App::State& s, ImVec2 pos, ImVec2 size) {
         if (p.not_repo) {
             lock.unlock();
             StateCard card;
-            card.title = "Not a git repository";
+            card.title = tr("common.not_a_git_repository");
             card.title_size = ui::tokens::kTitle.size;
             card.art = tok::Art::kFiles;
             card.hint = display_path(cwd);
@@ -488,9 +494,9 @@ void draw_changes(App::State& s, ImVec2 pos, ImVec2 size) {
             lock.unlock();
             StateCard card;
             card.kind = CardKind::kError;
-            card.title = unreachable ? std::string("Machine unreachable") : err;
+            card.title = unreachable ? std::string(tr("common.machine_unreachable")) : err;
             card.title_size = 13.0f;
-            card.buttons = {{"Retry", "review.refresh"}};
+            card.buttons = {{tr("common.retry"), "review.refresh"}};
             draw_state_card(s, pos, size, card);
             ImGui::EndChild();
             return;
@@ -549,12 +555,13 @@ void draw_commit(App::State& s, ImVec2 pos, ImVec2 size) {
     }
     if (!p.committing && s.review.was_committing && p.commit_note.empty()) {
         std::string first = s.review.committing_msg.substr(0, s.review.committing_msg.find('\n'));
-        s.review.committed = "Committed \xE2\x80\x9C" + first + "\xE2\x80\x9D";
+        // Only the message is kept; the sentence is built when drawn, in the language shown then.
+        s.review.committed = first;
     }
     s.review.was_committing = p.committing;
     const float pad = px(12);
     const float bh = px(32);
-    const char* label = p.committing ? "Committing\xE2\x80\xA6" : "Commit";
+    const char* label = p.committing ? tr("common.committing") : tr("common.commit");
     const float bw = s.fonts.ui_medium->CalcTextSizeA(fpx(13), FLT_MAX, 0, label).x + px(32);
     const ImVec2 in_a(pos.x + pad, pos.y + pad);
     const float in_w = size.x - pad * 2 - bw - px(8);
@@ -565,7 +572,7 @@ void draw_commit(App::State& s, ImVec2 pos, ImVec2 size) {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, v4(g_pal->card));
     ImGui::BeginDisabled(!usable || unreachable);
-    bool commit = ImGui::InputTextWithHint("##rv-commitmsg", "Commit message", p.commit_msg,
+    bool commit = ImGui::InputTextWithHint("##rv-commitmsg", tr("common.commit_message"), p.commit_msg,
                                            sizeof p.commit_msg, ImGuiInputTextFlags_EnterReturnsTrue);
     const bool active = ImGui::IsItemActive();
     ImGui::EndDisabled();
@@ -588,7 +595,7 @@ void draw_commit(App::State& s, ImVec2 pos, ImVec2 size) {
     }
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(6));
     ImGui::PushFont(s.fonts.ui_medium, 13);
-    commit |= ImGui::Button((std::string(label) + "##rv-commit").c_str(), ImVec2(bw, bh));
+    commit |= ImGui::Button((std::string(label) + "###rv-commit").c_str(), ImVec2(bw, bh));
     ImGui::PopFont();
     ImGui::PopStyleVar();
     if (can)
@@ -600,16 +607,16 @@ void draw_commit(App::State& s, ImVec2 pos, ImVec2 size) {
     std::string note;
     ImU32 col = g_pal->dim;
     if (unreachable) {
-        note = "Machine unreachable \xE2\x80\x94 commit is off until it answers";
+        note = tr("review.commit_off");
         col = g_pal->needs_you;
     } else if (working && usable && !p.changes.empty()) {
-        note = "\xE2\x9A\xA0 Agent is still working \xE2\x80\x94 files may change";
+        note = tr("review.still_working");
         col = g_pal->working;
     } else if (!p.commit_note.empty()) {
         note = p.commit_note;
         col = g_pal->needs_you;
     } else if (!s.review.committed.empty()) {
-        note = s.review.committed;
+        note = trf("review.committed", {s.review.committed});
         col = g_pal->done;
     }
     if (!note.empty()) {
@@ -667,7 +674,7 @@ std::optional<std::string> exec_review_command(App::State& s, const std::string&
         return std::string();
     }
     if (name == "panel" && arg == "changes" && review_shows(s)) {
-        s.toast("Changes are always shown in Review", "", "", g_pal->info, 3);
+        s.toast(tr("review.changes_in_review"), "", "", g_pal->info, 3);
         return std::string();
     }
     return std::nullopt;

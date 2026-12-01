@@ -86,13 +86,14 @@ bool welcome_header(App::State& s, float w, float h) {
     hd->AddRectFilled(ImVec2(x + px(6), cy - px(5)), ImVec2(x + px(17), cy - px(2)), g_pal->card, px(1));
     hd->AddRectFilled(ImVec2(x + px(6), cy + px(2)), ImVec2(x + px(13), cy + px(5)), g_pal->card, px(1));
     x += m + px(10);
-    const char* kTitle = "Welcome to AgentDesk";
+    const char* kTitle = tr("welcome.title");
     const ImVec2 tt = s.fonts.ui_bold->CalcTextSizeA(fpx(14), FLT_MAX, 0, kTitle);
     hd->AddText(s.fonts.ui_bold, fpx(14), ImVec2(x, cy - tt.y * 0.5f), g_pal->text, kTitle);
     const float close_x = wp.x + w - px(12) - px(26);
-    const ImVec2 dt = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, "Drag to move");
+    const char* drag = tr("welcome.drag_to_move");
+    const ImVec2 dt = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, drag);
     hd->AddText(s.fonts.ui, fpx(11.5f), ImVec2(close_x - px(10) - dt.x, cy - dt.y * 0.5f), g_pal->faint,
-                "Drag to move");
+                drag);
     ImGui::SetCursorScreenPos(ImVec2(close_x, cy - px(13)));
     if (ImGui::InvisibleButton("##w-close", ImVec2(px(26), px(26))))
         skip = true;
@@ -124,32 +125,24 @@ bool welcome_header(App::State& s, float w, float h) {
 // Page 1: what AgentDesk is, three features, then Appearance and Size.
 bool page_intro(App::State& s, float w) {
     bool changed = false;
-    page_title(
-        s, "AgentDesk runs your terminals in the background",
-        "The terminals and agents you open here don't live in this window. They run in agent-host, a small "
-        "background program on your computer. Close AgentDesk, update it, or let it crash, and your agents "
-        "keep working. Open it again and everything is where you left it, as long as the computer is on.");
-    feature(
-        s, w, ui::icon::kBot, "Agents tell you when they need you",
-        "A ring while one works, \xE2\x80\x9CNeeds you\xE2\x80\x9D when it asks something, a sound when it "
-        "finishes.");
-    feature(s, w, ui::icon::kMessages, "Agents can start helpers",
-            "They show up under the agent that started them. Click one to watch it.");
-    feature(s, w, ui::icon::kLayers, "Your other machines, in the same window",
-            "A server or a Mac mini runs its own agent-host, so its agents keep going even while this laptop "
-            "sleeps.");
+    page_title(s, tr("welcome.intro.title"), tr("welcome.intro.text"));
+    feature(s, w, ui::icon::kBot, tr("welcome.intro.attention.title"), tr("welcome.intro.attention.text"));
+    feature(s, w, ui::icon::kMessages, tr("welcome.intro.helpers.title"), tr("welcome.intro.helpers.text"));
+    feature(s, w, ui::icon::kLayers, tr("welcome.intro.machines.title"), tr("welcome.intro.machines.text"));
     {  // a 1 px line before the settings
         const ImVec2 lp = ImGui::GetCursorScreenPos();
         ImGui::GetWindowDrawList()->AddLine(lp, ImVec2(lp.x + ImGui::GetContentRegionAvail().x, lp.y),
                                             g_pal->border);
         ImGui::Dummy(ImVec2(0, px(10)));
     }
-    ImGui::TextDisabled("Appearance");
+    ImGui::TextDisabled("%s", tr("common.appearance"));
     ImGui::SameLine(px(120));
     if (segmented(s, "##wappearance", s.settings.appearance,
-                  {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}}))
+                  {{"system", tr("common.system")},
+                   {"light", tr("common.light")},
+                   {"dark", tr("common.dark")}}))
         changed = true;
-    ImGui::TextDisabled("Size");
+    ImGui::TextDisabled("%s", tr("welcome.intro.size"));
     ImGui::SameLine(px(120));
     if (stepper(s, "wzoom", s.settings.zoom, 0.1f, 0.5f, 3.0f, "%.0f%%", 100.0f)) {
         apply_zoom(s);
@@ -162,10 +155,7 @@ bool page_intro(App::State& s, float w) {
 // each machine and an "Add a machine" row, then a note. Rows are 42 px with a bottom border: a
 // 15 px dim icon, the name (13 px), the state (12 px dim) and an 8 px dot, green when connected.
 void page_machines(App::State& s) {
-    page_title(
-        s, "Add your other machines",
-        "A desktop at home, a server: AgentDesk reaches them over ssh, and agents there keep running while "
-        "this PC sleeps.");
+    page_title(s, tr("welcome.machines.title"), tr("welcome.machines.text"));
     ImDrawList* d = ImGui::GetWindowDrawList();
     const ImVec2 b0 = ImGui::GetCursorScreenPos();
     const float bw = ImGui::GetContentRegionAvail().x;
@@ -187,7 +177,7 @@ void page_machines(App::State& s) {
         d->AddCircleFilled(ImVec2(dot_x + px(4), cy), px(4), ok ? g_pal->done : g_pal->faint);
         d->AddLine(ImVec2(b0.x, y + rh - 0.5f), ImVec2(b0.x + bw, y + rh - 0.5f), g_pal->border);
     };
-    mrow(0, ui::icon::kMonitor, "This computer", "here", true);
+    mrow(0, ui::icon::kMonitor, tr("common.this_computer"), tr("welcome.machines.here"), true);
     for (std::size_t i = 0; i < s.settings.machines.size(); ++i) {
         const auto& m = s.settings.machines[i];
         const std::string st = s.machine_state(m.name);
@@ -204,12 +194,12 @@ void page_machines(App::State& s) {
     draw_icon(s, d, ui::icon::kPlus, fpx(15), ImVec2(ar.x + px(12) + px(7.5f), ar.y + rh * 0.5f),
               g_pal->focus);
     d->AddText(s.fonts.ui, fpx(13), ImVec2(ar.x + px(12) + px(15) + px(10), ar.y + (rh - line_h(13)) * 0.5f),
-               g_pal->focus, "Add a machine");
+               g_pal->focus, tr("common.add_a_machine"));
     d->AddRect(b0, ImVec2(b0.x + bw, b0.y + bh), g_pal->border, px(12));
     ImGui::SetCursorScreenPos(b0);
     ImGui::Dummy(ImVec2(bw, bh));
     gap(px(18));
-    para(s, "Not now? Add machine is at the bottom of the sidebar too.");
+    para(s, tr("welcome.machines.later"));
 }
 
 // A panel card: 12 px padding, rounded 12, a 1 px border (accent when on, dim on hover), an
@@ -276,10 +266,7 @@ bool panel_card(App::State& s, const char* id, const char* glyph, const char* la
 // Page 3: the Files and Changes panels as switches, then a box suggesting what else to ask for.
 bool page_panels(App::State& s) {
     bool changed = false;
-    page_title(
-        s, "Choose your panels",
-        "AgentDesk comes with a couple of panels. Turn one on and it appears beside your terminals. Drag "
-        "this window aside to see it. Later, the buttons in the tab bar open and close them.");
+    page_title(s, tr("welcome.panels.title"), tr("welcome.panels.text"));
     // The first visit to this page starts with both panels off; skipping the welcome leaves
     // both on.
     if (!s.welcome_panels_seen) {
@@ -287,14 +274,12 @@ bool page_panels(App::State& s) {
         s.settings.panels.clear();
         changed = true;
     }
-    changed |= panel_card(s, "files", ui::icon::kFile, "Files",
-                          "The folder you're in as a tree. Open a file to read it, highlighted.");
-    changed |= panel_card(s, "changes", ui::icon::kChanges, "Changes",
-                          "What your agents changed: every file with its diff, and a commit box.");
+    changed |= panel_card(s, "files", ui::icon::kFile, tr("common.files"),
+                          tr("welcome.panels.files.text"));
+    changed |= panel_card(s, "changes", ui::icon::kChanges, tr("common.changes"),
+                          tr("welcome.panels.changes.text"));
     // 12 px padding, rounded 10, raised.
-    const char* kBoard =
-        "Ask your agent for a board of your agents, your pull requests, a cost meter, or the "
-        "sidebar on the right. Not sure what's possible? Ask it that too.";
+    const char* kBoard = tr("welcome.panels.more");
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const float cw = ImGui::GetContentRegionAvail().x;
     const float th = para_at(s, ImVec2(a.x + px(12), 0), cw - px(24), kBoard, false);
@@ -309,9 +294,7 @@ bool page_panels(App::State& s) {
 // an accent border and tint; the key in a chip (8 x 3 px padding, rounded 6, bordered, raised,
 // 13 px semibold), the title (13.5 px semibold) and a line. Then 16 px.
 void palette_key_box(App::State& s, const std::string& pal) {
-    const char* kPal =
-        "It opens the command palette, with every action by name and its key. It works the same "
-        "in every layout.";
+    const char* kPal = tr("welcome.keys.palette_box.text");
     ImDrawList* d = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const float cw = ImGui::GetContentRegionAvail().x;
@@ -330,7 +313,8 @@ void palette_key_box(App::State& s, const std::string& pal) {
     d->AddText(s.fonts.ui_bold, fpx(13), ImVec2(k0.x + (ks.x - kt.x) * 0.5f, k0.y + (ks.y - kt.y) * 0.5f),
                g_pal->text, pal.c_str());
     const float ty = a.y + px(12) + (inner - (line_h(13.5f) + px(2) + body)) * 0.5f;
-    d->AddText(s.fonts.ui_bold, fpx(13.5f), ImVec2(tx, ty), g_pal->text, "One key opens everything");
+    d->AddText(s.fonts.ui_bold, fpx(13.5f), ImVec2(tx, ty), g_pal->text,
+               tr("welcome.keys.palette_box.title"));
     para_at(s, ImVec2(tx, ty + line_h(13.5f) + px(2)), tw, kPal);
     ImGui::Dummy(ImVec2(cw, b.y - a.y));
     gap(px(16));
@@ -341,19 +325,15 @@ void palette_key_box(App::State& s, const std::string& pal) {
 void page_keys(App::State& s) {
     if (const std::string pal = s.keymap.chord_for("app.palette"); !pal.empty())
         palette_key_box(s, pal);
-    page_title(s, "Make it yours", "Everything AgentDesk does is a command.");
-    ImGui::Text("Press %s for the command palette, %s to jump to a space or agent.",
-                s.keymap.chord_for("app.palette").c_str(), s.keymap.chord_for("app.picker").c_str());
+    page_title(s, tr("welcome.keys.title"), tr("welcome.keys.text"));
+    ImGui::TextUnformatted(
+        trf("welcome.keys.press", {s.keymap.chord_for("app.palette"), s.keymap.chord_for("app.picker")})
+            .c_str());
     ImGui::Dummy(ImVec2(0, px(6)));
-    ImGui::TextWrapped(
-        "Change any shortcut in keys.json, the look in Settings (%s), and add C++ mods in the mods "
-        "folder. agentctl drives AgentDesk from a terminal or from your agents.",
-        s.keymap.chord_for("app.settings").c_str());
+    ImGui::TextWrapped("%s", trf("welcome.keys.customize", {s.keymap.chord_for("app.settings")}).c_str());
     ImGui::Dummy(ImVec2(0, px(8)));
-    ImGui::TextDisabled("Tell your agent:");
-    static constexpr const char* kAsk =
-        "Run `agentctl --skill` and read it, then use agentctl to start, watch and report to other agents "
-        "here.";
+    ImGui::TextDisabled("%s", tr("welcome.keys.tell_agent"));
+    const char* kAsk = tr("welcome.keys.ask");
     ImGui::PushStyleColor(ImGuiCol_ChildBg, v4(raised_color()));
     ImGui::BeginChild("##ask", ImVec2(-1, px(52)), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     ImGui::SetCursorPos(ImVec2(px(10), px(8)));
@@ -361,7 +341,8 @@ void page_keys(App::State& s) {
     ImGui::TextUnformatted(kAsk);
     ImGui::PopTextWrapPos();
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - px(72), px(12)));
-    if (ImGui::Button(s.welcome_copied ? "Copied" : "Copy", ImVec2(px(62), px(26)))) {
+    if (ImGui::Button(s.welcome_copied ? trl("common.copied") : trl("common.copy"),
+                      ImVec2(px(62), px(26)))) {
         ImGui::SetClipboardText(kAsk);
         s.welcome_copied = true;
     }
@@ -376,16 +357,15 @@ void page_keys(App::State& s) {
                       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NoScrollbar);
     ImGui::PushFont(s.fonts.ui_bold, 13.5f);
-    ImGui::TextUnformatted("More examples in Settings");
+    ImGui::TextUnformatted(tr("welcome.keys.examples.title"));
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, px(2)));
-    ImGui::TextWrapped("%s", "Settings \xE2\x80\xBA Look has more layouts to try or start from. Your agent "
-                             "can copy any of them and change anything.");
+    ImGui::TextWrapped("%s", tr("welcome.keys.examples.text"));
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
     gap(px(16));
-    para(s, "Something off or missing? Settings \xE2\x80\xBA Send feedback. We read every one.");
+    para(s, tr("welcome.keys.feedback"));
 }
 
 // The footer: one dot per page, Back (hidden on the first page) and Next. Enter or Right goes
@@ -399,13 +379,15 @@ bool welcome_footer(App::State& s, float w, float h) {
         dl->AddCircleFilled(
             ImVec2(ImGui::GetWindowPos().x + px(36) + static_cast<float>(i) * px(14), fy + px(15)), px(3.5f),
             i == page ? g_pal->focus : g_pal->border);
-    const char* next = page < kPages - 1 ? (page == 1 && s.settings.machines.empty() ? "Not now" : "Next")
-                                         : (s.ws.spaces.empty() ? "Open a space" : "Done");
+    const char* next =
+        page < kPages - 1
+            ? (page == 1 && s.settings.machines.empty() ? trl("welcome.not_now") : trl("common.next"))
+            : (s.ws.spaces.empty() ? trl("welcome.open_space") : trl("common.done"));
     ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + w - px(32) - px(220), fy));
     bool back = false;
     if (page > 0) {
         ImGui::PushStyleColor(ImGuiCol_Button, v4(raised_color()));
-        back = ImGui::Button("Back", ImVec2(px(100), px(30)));
+        back = ImGui::Button(trl("common.back"), ImVec2(px(100), px(30)));
         ImGui::PopStyleColor();
     } else {
         ImGui::Dummy(ImVec2(px(100), px(30)));

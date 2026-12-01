@@ -7,9 +7,13 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "agentdesk/ui/i18n.hpp"
+
 namespace agentdesk::ui::mac {
 
 namespace {
+using i18n::tr;
+
 constexpr const char* kEllipsis = "\xE2\x80\xA6";
 constexpr const char* kDash = " \xE2\x80\x94 ";
 
@@ -47,15 +51,15 @@ const char* menu_title(Menu m) {
         case Menu::kApp:
             return "AgentDesk";
         case Menu::kFile:
-            return "File";
+            return tr("mac.menu.file");
         case Menu::kEdit:
-            return "Edit";
+            return tr("mac.menu.edit");
         case Menu::kView:
-            return "View";
+            return tr("mac.menu.view");
         case Menu::kWindow:
-            return "Window";
+            return tr("common.window");
         case Menu::kHelp:
-            return "Help";
+            return tr("mac.menu.help");
     }
     return "";
 }
@@ -65,70 +69,74 @@ std::vector<MenuItem> menu_items(Menu m, const MenuContext& c) {
     std::vector<MenuItem> out;
     switch (m) {
         case Menu::kApp:
-            out = {item("What's new in AgentDesk", "app.whats_new"),
+            out = {item(tr("mac.menu.whats_new_app"), "app.whats_new"),
                    separator(),
-                   item(dots("Settings"), "app.settings"),
-                   item(dots("Check for updates"), "app.settings:updates"),
+                   item(dots(tr("cmd.app.settings")), "app.settings"),
+                   item(dots(tr("mac.menu.check_updates")), "app.settings:updates"),
                    separator(),
-                   item("Hide AgentDesk", "window.minimize"),
-                   item("Close window", "window.close"),
-                   item(dots("Stop all and quit"), "app.exit_all")};
+                   item(tr("common.hide_agentdesk"), "window.minimize"),
+                   item(tr("common.close_window"), "window.close"),
+                   item(dots(tr("mac.menu.stop_all")), "app.exit_all")};
             break;
         case Menu::kFile:
-            out = {item("New tab", "tab.new"),
-                   item("New space", "space.new"),
-                   item(dots("Start a program"), "agent.new"),
+            out = {item(tr("common.new_tab"), "tab.new"),
+                   item(tr("common.new_space"), "space.new"),
+                   item(dots(tr("mac.menu.start_program")), "agent.new"),
                    separator(),
-                   item("Split right", "pane.split:right", tab),
-                   item("Split down", "pane.split:down", tab),
+                   item(tr("cmd.pane.split.right"), "pane.split:right", tab),
+                   item(tr("cmd.pane.split.down"), "pane.split:down", tab),
                    separator(),
-                   item("Close pane", "pane.close", tab),
-                   item("Close tab", "tab.close", tab)};
+                   item(tr("common.close_pane"), "pane.close", tab),
+                   item(tr("common.close_tab"), "tab.close", tab)};
             break;
         case Menu::kEdit:
-            out = {item("Copy", "terminal.copy", tab), item("Paste", "terminal.paste", tab),
-                   item("Select all", "terminal.select_all", tab), separator(),
-                   item(dots("Find"), "terminal.search", tab)};
+            out = {item(tr("common.copy"), "terminal.copy", tab),
+                   item(tr("common.paste"), "terminal.paste", tab),
+                   item(tr("common.select_all"), "terminal.select_all", tab), separator(),
+                   item(dots(tr("mac.menu.find")), "terminal.search", tab)};
             break;
         case Menu::kView:
-            out.push_back(header("Layout"));
+            out.push_back(header(tr("common.layout")));
             for (const auto& [name, shown] : c.layouts)
                 out.push_back(item(shown, "layout.switch:" + name, true, name == c.layout));
             out.push_back(separator());
-            out.push_back(item("Show sidebar", "sidebar.toggle"));
+            out.push_back(item(tr("common.show_sidebar"), "sidebar.toggle"));
             out.push_back(separator());
-            out.push_back(item("Zoom in", "app.zoom_in"));
-            out.push_back(item("Zoom out", "app.zoom_out"));
-            out.push_back(item("Actual size", "app.zoom_reset"));
+            out.push_back(item(tr("cmd.app.zoom_in"), "app.zoom_in"));
+            out.push_back(item(tr("cmd.app.zoom_out"), "app.zoom_out"));
+            out.push_back(item(tr("mac.menu.actual_size"), "app.zoom_reset"));
             out.push_back(separator());
-            out.push_back(item("Command palette", "app.palette"));
-            out.push_back(item("Keyboard shortcuts", "app.help"));
-            out.push_back(item("Edit keys.json", "app.keys"));
+            out.push_back(item(tr("cmd.app.palette"), "app.palette"));
+            out.push_back(item(tr("cmd.app.help"), "app.help"));
+            out.push_back(item(tr("cmd.app.keys"), "app.keys"));
             break;
         case Menu::kWindow: {
-            out = {item("Minimize", "window.minimize"), item("Zoom", "window.maximize"),
-                   item("Fill the desktop", "window.fill", true, c.fill)};
+            out = {item(tr("common.minimize"), "window.minimize"),
+                   item(tr("common.zoom"), "window.maximize"),
+                   item(tr("common.fill_the_desktop"), "window.fill", true, c.fill)};
             if (!c.tabs.empty() && c.space >= 0) {
                 out.push_back(separator());
                 bool settled = false;
                 for (std::size_t i = 0; i < c.tabs.size(); ++i) {
                     const MenuTab& t = c.tabs[i];
                     settled = settled || t.settled;
-                    out.push_back(item(t.settled ? t.title + " (in the Dock)" : t.title,
+                    out.push_back(item(t.settled ? i18n::trf("mac.menu.in_dock", {t.title}) : t.title,
                                        "tab.goto:" + std::to_string(c.space) + ":" + std::to_string(i), true,
                                        t.active));
                 }
-                out.push_back(item("Show all tabs", "tab.unsettle", settled));
+                out.push_back(item(tr("mac.menu.show_all_tabs"), "tab.unsettle", settled));
             }
             out.push_back(separator());
-            out.push_back(item(dots("Go to"), "app.picker"));
+            out.push_back(item(dots(tr("mac.menu.go_to")), "app.picker"));
             break;
         }
         case Menu::kHelp:
-            out = {item("Welcome", "app.welcome"), item("What's new", "app.whats_new"),
-                   item("Keyboard shortcuts", "app.help"), item("Tips for this layout", "layout.tips"),
+            out = {item(tr("cmd.app.welcome"), "app.welcome"),
+                   item(tr("cmd.app.whats_new"), "app.whats_new"),
+                   item(tr("cmd.app.help"), "app.help"),
+                   item(tr("cmd.layout.tips"), "layout.tips"),
                    separator(),
-                   item(dots("Send feedback"), "app.feedback")};
+                   item(dots(tr("cmd.app.feedback")), "app.feedback")};
             break;
     }
     return out;
@@ -184,11 +192,14 @@ float approach(float current, float target, float dt) {
 }
 
 std::string clock_text(int weekday, int hour, int minute) {
-    static constexpr std::array<const char*, 7> kDays = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%s %02d:%02d", kDays[static_cast<std::size_t>(((weekday % 7) + 7) % 7)],
-                  std::clamp(hour, 0, 23), std::clamp(minute, 0, 59));
-    return buf;
+    // Day names are looked up on every call, so the clock follows the interface language.
+    static constexpr std::array<const char*, 7> kDays = {"mac.clock.sun", "mac.clock.mon", "mac.clock.tue",
+                                                         "mac.clock.wed", "mac.clock.thu", "mac.clock.fri",
+                                                         "mac.clock.sat"};
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%02d:%02d", std::clamp(hour, 0, 23), std::clamp(minute, 0, 59));
+    return i18n::trf("mac.clock.time",
+                     {tr(kDays[static_cast<std::size_t>(((weekday % 7) + 7) % 7)]), std::string_view(buf)});
 }
 
 long long ms_to_next_minute(long long ms_into_minute) {

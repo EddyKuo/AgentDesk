@@ -6,36 +6,30 @@ namespace agentdesk::desktop {
 namespace detail {
 
 namespace {
-// The release notes What's new shows (it opens once after an update).
+// The release notes What's new shows (it opens once after an update), as table keys so they
+// follow the interface language.
 constexpr const char* kWhatsNew[] = {
-    "A new look: sidebar with spaces and agents, tab bar, Files and Changes "
-    "panels, picker, command palette, settings and welcome.",
-    "Bigger interface text by default (15 px), adjustable in Settings > Look; Geist and JetBrains Mono are "
-    "bundled.",
-    "New tabs, spaces and splits open a shell in the focused folder; spaces and branches follow cd.",
-    "The + menus list every shell found on this computer, so each new space or tab can use a different one.",
-    "Programs that read the mouse get clicks and the wheel; Shift keeps the mouse for selecting.",
-    "Settle tab puts a running tab away until you show it or it needs you.",
-    "Duplicate or reset a layout, duplicate a mod.",
+    "notes.whats_new.1", "notes.whats_new.2", "notes.whats_new.3", "notes.whats_new.4",
+    "notes.whats_new.5", "notes.whats_new.6", "notes.whats_new.7",
 };
 
 // What's new: the title, one accent bullet per note, then "Got it". Returns true to close.
 bool whats_new_body(App::State& s) {
-    const std::string title = std::string("What's new in ") + AGENTDESK_VERSION_STRING;
+    const std::string title = trf("notes.whats_new.title", {AGENTDESK_VERSION_STRING});
     bool close = overlay_title(s, title.c_str());
-    for (const char* line : kWhatsNew) {
+    for (const char* key : kWhatsNew) {
         ImGui::PushStyleColor(ImGuiCol_Text, v4(g_pal->focus));
         ImGui::TextUnformatted("\xE2\x80\xA2");
         ImGui::PopStyleColor();
         ImGui::SameLine();
-        ImGui::TextWrapped("%s", line);
+        ImGui::TextWrapped("%s", tr(key));
         ImGui::Dummy(ImVec2(0, px(2)));
     }
     ImGui::Dummy(ImVec2(0, px(6)));
     const float bw = px(84);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw - px(18));
     primary_button_style(true);
-    close = ImGui::Button("Got it", ImVec2(bw, px(30))) || close;
+    close = ImGui::Button(trl("common.got_it"), ImVec2(bw, px(30))) || close;
     primary_button_style(false);
     return close;
 }
@@ -73,7 +67,7 @@ void feedback_fields(App::State& s, const std::string& draft, float x, float y, 
         bd->AddText(s.fonts.ui, fpx(13), p, g_pal->dim, text);
         ImGui::Dummy(ImVec2(bw_full, line_h(13) + px(10)));
     };
-    label("Your message (up to 4000 characters).");
+    label(tr("notes.feedback.message_label"));
     {
         if (ImGui::IsWindowAppearing())
             ImGui::SetKeyboardFocusHere();
@@ -91,10 +85,10 @@ void feedback_fields(App::State& s, const std::string& draft, float x, float y, 
         ImGui::PopFont();
         if (s.feedback_buf[0] == '\0')
             bd->AddText(s.fonts.ui, fpx(14), ImVec2(p.x + px(10), p.y + px(10)), g_pal->faint,
-                        "What happened? What did you expect?");
+                        tr("notes.feedback.placeholder"));
         ImGui::Dummy(ImVec2(0, px(10)));
     }
-    label("What gets copied or saved: exactly this, nothing else.");
+    label(tr("notes.feedback.draft_label"));
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         int lines = 1;
@@ -131,11 +125,10 @@ bool feedback_body(App::State& s) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     // The title: 24 px in, 18 px above and below, 19 px semibold.
     const float title_h = px(18) + line_h(19) + px(18);
-    d->AddText(s.fonts.ui_bold, fpx(19), ImVec2(wp.x + px(24), wp.y + px(18)), g_pal->text, "Send feedback");
+    d->AddText(s.fonts.ui_bold, fpx(19), ImVec2(wp.x + px(24), wp.y + px(18)), g_pal->text,
+               tr("cmd.app.feedback"));
     // Then the note, 13 px accent, wrapped, 12 px below.
-    const char* kNoServer =
-        "AgentDesk sends nothing by itself: copy the draft or save it to a file, then send it "
-        "the way you like.";
+    const char* kNoServer = tr("notes.feedback.no_server");
     float y = wp.y + title_h;
     for_each_wrapped_line(
         s.fonts.ui, fpx(13), kNoServer, ww - px(48),
@@ -153,10 +146,11 @@ bool feedback_body(App::State& s) {
     const float foot_y = wp.y + wh - px(16) - btn_h;
     const float note_h = s.feedback_note.empty() ? 0.0f : px(10) + line_h(13);
     feedback_fields(s, draft, wp.x, y, ww, std::max(px(40), foot_y - px(16) - note_h - y));
-    // After Copy or Save: a 13 px accent note over the footer.
+    // After Copy or Save: a 13 px accent note over the footer. feedback_note holds which one
+    // ("saved" or "copied"), so the note follows a language change.
     if (!s.feedback_note.empty())
         d->AddText(s.fonts.ui, fpx(13), ImVec2(wp.x + px(24), foot_y - px(16) - line_h(13)), g_pal->focus,
-                   s.feedback_note.c_str());
+                   s.feedback_note == "saved" ? tr("notes.feedback.saved") : tr("notes.feedback.copied"));
     const bool empty = s.feedback_buf[0] == '\0';
     auto width_of = [&](const char* text) {
         return s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, text).x + px(28) + 2.0f;
@@ -174,17 +168,20 @@ bool feedback_body(App::State& s) {
                    on ? accent_foreground() : g_pal->dim, text);
         return hit;
     };
-    const float copy_x = wp.x + ww - px(24) - width_of("Copy");
-    const float save_x = copy_x - (px(10) + width_of("Save to file"));
-    const float cancel_x = save_x - (px(10) + width_of("Cancel"));
-    const bool close = button("##fb-cancel", "Cancel", false, false, cancel_x);
-    if (button("##fb-save", "Save to file", false, empty, save_x)) {
+    const char* copy = tr("common.copy");
+    const char* save = tr("notes.feedback.save_to_file");
+    const char* cancel = tr("common.cancel");
+    const float copy_x = wp.x + ww - px(24) - width_of(copy);
+    const float save_x = copy_x - (px(10) + width_of(save));
+    const float cancel_x = save_x - (px(10) + width_of(cancel));
+    const bool close = button("##fb-cancel", cancel, false, false, cancel_x);
+    if (button("##fb-save", save, false, empty, save_x)) {
         save_feedback(draft);
-        s.feedback_note = "Saved in the feedback folder.";
+        s.feedback_note = "saved";
     }
-    if (button("##fb-copy", "Copy", true, empty, copy_x)) {
+    if (button("##fb-copy", copy, true, empty, copy_x)) {
         ImGui::SetClipboardText(draft.c_str());
-        s.feedback_note = "Copied. Paste it where you want to send it.";
+        s.feedback_note = "copied";
     }
     return close;
 }
@@ -246,13 +243,13 @@ void draw_confirm(App::State& s) {
     const float bw = px(84);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2 - px(26));
     ImGui::PushStyleColor(ImGuiCol_Button, v4(raised_color()));
-    cancel = ImGui::Button("Cancel", ImVec2(bw, px(30))) || cancel || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
-             dialog_outside_click();
+    cancel = ImGui::Button(trl("common.cancel"), ImVec2(bw, px(30))) || cancel ||
+             ImGui::IsKeyPressed(ImGuiKey_Escape) || dialog_outside_click();
     ImGui::PopStyleColor();
     ImGui::SameLine();
     primary_button_style(true);
-    const bool ok =
-        ImGui::Button("Confirm", ImVec2(bw, px(30))) || ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+    const bool ok = ImGui::Button(trl("notes.confirm.confirm"), ImVec2(bw, px(30))) ||
+                    ImGui::IsKeyPressed(ImGuiKey_Enter, false);
     primary_button_style(false);
     if (cancel)
         ImGui::CloseCurrentPopup();
@@ -276,7 +273,7 @@ void list_running_sessions(App::State& s) {
                           display_path(v.cwd).c_str());
     }
     if (running == 0)
-        ImGui::TextDisabled("(no running sessions)");
+        ImGui::TextDisabled("%s", tr("notes.exit.no_running"));
 }
 
 // Asks agent-host to stop every session and exit. The answer comes on a HostClient thread:
@@ -312,8 +309,8 @@ void draw_exit(App::State& s) {
     center_next(px(520), 0.2f);
     if (!ImGui::BeginPopupModal("##exit", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize))
         return;
-    heading(s, "Exit and stop all sessions");
-    ImGui::TextDisabled("These sessions will be force-stopped and agent-host will exit:");
+    heading(s, tr("cmd.app.exit_all"));
+    ImGui::TextDisabled("%s", tr("notes.exit.text"));
     list_running_sessions(s);
     std::string error;
     bool pending = false;
@@ -327,12 +324,12 @@ void draw_exit(App::State& s) {
     ImGui::PushStyleColor(ImGuiCol_Button, v4(alpha(g_pal->needs_you, 210)));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(IM_COL32(255, 255, 255, 255)));
     ImGui::BeginDisabled(pending);
-    if (ImGui::Button(pending ? "Stopping\xE2\x80\xA6" : "Stop all and exit"))
+    if (ImGui::Button(pending ? trl("notes.exit.stopping") : trl("notes.exit.stop_all")))
         request_host_shutdown(s);
     ImGui::EndDisabled();
     ImGui::PopStyleColor(2);
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (ImGui::Button(trl("common.cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape))
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
@@ -347,21 +344,17 @@ void draw_close_notice(App::State& s) {
     if (!ImGui::BeginPopupModal("##closenotice", nullptr,
                                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize))
         return;
-    heading(s, "Sessions keep running");
-    ImGui::TextWrapped(
-        "Closing this window only detaches. Your sessions keep running in agent-host, and reopening "
-        "AgentDesk "
-        "brings back the same spaces, tabs and panes. To end everything, run \"Exit and stop all "
-        "sessions\" from the command palette.");
+    heading(s, tr("notes.close_notice.title"));
+    ImGui::TextWrapped("%s", tr("notes.close_notice.text"));
     primary_button_style(true);
-    if (ImGui::Button("Close window")) {
+    if (ImGui::Button(trl("common.close_window"))) {
         s.settings.close_notice_shown = true;  // shown once (design doc 4.3)
         save_settings(s.settings);
         s.exit_now = true;
     }
     primary_button_style(false);
     ImGui::SameLine();
-    if (ImGui::Button("Cancel"))
+    if (ImGui::Button(trl("common.cancel")))
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }

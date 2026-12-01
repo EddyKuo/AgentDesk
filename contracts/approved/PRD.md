@@ -1,6 +1,6 @@
 ---
 contract_type: PRD
-version: 5.1.0
+version: 5.2.0
 status: approved
 author_agent: PM
 sprint: 11
@@ -10,12 +10,15 @@ skills_used:
   - shared/domain-coding-agents@1.0.0
 upstream_deps:
   - raw_requirement@2026-11-16
-  - docs/design/AgentDesk_Design.md@3.1
+  - docs/design/AgentDesk_Design.md@3.7
   - sprint/current/status.md@2026-11-26
 downstream_consumers:
   - RD
   - QA
 change_summary: |
+  5.2.0（Minor）：使用者 2026-12-01 要求介面多語系：英文、繁體中文、簡體中文、日文，內建在 agent-ui，
+  在介面上選了就立即切換。新增 FR-60（2.8），設計見設計文件 7.26、ADR-46，本契約改鎖定設計文件 v3.7。
+  既有需求不變；英文介面維持原樣。下游 RD、QA 需確認 FR-60。上一版保存在 `contracts/deprecated/PRD_v5.1.0.md`。
   5.1.0（Minor）：使用者 2026-11-26 要求程式開啟時自動檢查有哪些 CLI 與 shell 可用，不要列出用不到的。
   FR-32 改為 host 每次啟動都偵測：新裝的程式自動加入，程式不在了就不列出；macOS 只列登入 shell 與常用的 shell。
   下游 RD、QA 需重新確認 FR-32。上一版保存在 `contracts/deprecated/PRD_v5.0.1.md`。
@@ -41,7 +44,7 @@ change_summary: |
 
 # Product Requirements Document：AgentDesk
 
-> 本契約鎖定設計文件 **v3.1**（`docs/design/AgentDesk_Design.md`），對應產品版本 0.2.0。設計文件之後的變更若影響第 2～5 節，必須依憲法 6.3 將本契約升版，下游才能採用。各需求對應的設計文件章節見第 8 節。
+> 本契約鎖定設計文件 **v3.7**（`docs/design/AgentDesk_Design.md`），對應產品版本 0.2.0。設計文件之後的變更若影響第 2～5 節，必須依憲法 6.3 將本契約升版，下游才能採用。各需求對應的設計文件章節見第 8 節。
 
 ## 1. 產品概述
 
@@ -348,6 +351,17 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 - Given 目前版面是 workspace、系統為深色，When 使用者選了一個深色主題，Then 只換掉 workspace 的深色主題，其他版面與淺色主題不變。
 
 **驗證**：使用者驗收（2026-11-19）。
+
+#### FR-60 介面語言（ADR-46）
+**優先級**：P2
+**描述**：介面提供英文、繁體中文、簡體中文、日文。所有介面文字集中在一張翻譯表（`libs/ui/i18n/strings.csv`），建置時編進 agent-ui；資料夾的 `lang/<代碼>.json` 可覆蓋內建譯文。設定 › Look 的「Language」可選「跟隨系統」或其中一種語言，下一個畫面就換過去，不必重開。沒有翻譯的文字顯示英文。中日文的漢字補字字型跟著語言換。終端機內容、使用者取的名稱、主題與 mod 的文字、命令 id、host 的訊息不翻譯。
+**驗收**：
+- Given 介面是英文，When 使用者在設定選「繁體中文」，Then 不重開程式，選單、側欄、設定頁在下一個畫面換成繁體中文，開著的設定頁與彈出視窗不關閉。
+- Given 語言是「跟隨系統」、系統語言是日文，When AgentDesk 啟動，Then 介面是日文；系統語言不是四種之一時是英文。
+- Given 翻譯表裡某個 key 沒有簡體中文，When 語言是簡體中文，Then 該處顯示英文。
+- Given 英文介面，When 和加入多語系之前比較，Then 每個畫面的文字相同。
+
+**驗證**：`I18nTable.*`、`I18n.*`、ctest `I18nKeys`；四種語言的截圖（`agent-ui --lang <代碼> --screenshot`）。
 
 ### 2.9 更新與使用統計
 
@@ -714,7 +728,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 
 ## 8. 需求追溯
 
-| 需求 | 設計文件 v3.1 章節 |
+| 需求 | 設計文件 v3.7 章節 |
 |---|---|
 | US-01、US-02、US-05 | 3.3 session、3.4 停止、4 協定 |
 | US-03 | 3.1 生命週期、4.6 attach、7.12 重新連線 |
@@ -730,4 +744,5 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 | FR-28、FR-32 | 3.6 提示鉤子、3.2 profile |
 | FR-35、FR-36、FR-37 | 5 更新、交接與使用統計 |
 | FR-41～FR-59 | 7.16～7.25 版面與主題 |
+| FR-60 | 7.26 介面語言 |
 | FR-39 | 2.3 平台分離、9 平台差異 |

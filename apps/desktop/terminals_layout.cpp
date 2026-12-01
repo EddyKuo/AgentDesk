@@ -121,11 +121,12 @@ void draw_terminals_bar(App::State& s, ImVec2 pos, float width, float height) {
             run_command(s, cmd);
         right -= px(8);
     };
-    icon_btn("##tm-new", ui::icon::kPlus, "tab.new", "New tab");                 // no menu: a new tab at once
-    icon_btn("##tm-keys", "\xF3\xB0\x98\xB3", "app.palette", "Commands");  // nf-md-apple_keyboard_command
+    icon_btn("##tm-new", ui::icon::kPlus, "tab.new", tr("common.new_tab"));  // no menu: a new tab at once
+    icon_btn("##tm-keys", "\xF3\xB0\x98\xB3", "app.palette",
+             tr("terminals.commands"));  // nf-md-apple_keyboard_command
     // Not in the original bar: this layout has no sidebar, so without this button Settings (and the
     // layout picker on its Look page) could only be found through a shortcut or the palette.
-    icon_btn("##tm-settings", ui::icon::kSettings, "app.settings", "Settings and layouts");
+    icon_btn("##tm-settings", ui::icon::kSettings, "app.settings", tr("terminals.settings"));
     // Space chip: 30 px high and round, 10 px left and 12 px right padding, 8 px gap; a 15 px icon
     // and the space name (at most 160 px).
     // With the round window buttons the bar starts 10 px after them.
@@ -141,7 +142,8 @@ void draw_terminals_bar(App::State& s, ImVec2 pos, float width, float height) {
         if (hov) {
             dl->AddRectFilled(a, ImVec2(a.x + side, a.y + side), l.chip, px(8));
             const std::string chord = s.keymap.chord_for("sidebar.toggle");
-            ImGui::SetTooltip("%s", chord.empty() ? "Show sidebar" : ("Show sidebar  " + chord).c_str());
+            ImGui::SetTooltip("%s", chord.empty() ? tr("common.show_sidebar")
+                                                  : trf("terminals.show_sidebar_key", {chord}).c_str());
         }
         draw_icon(s, dl, ui::icon::kSidebar, fpx(17), ImVec2(a.x + side * 0.5f, cy), hov ? l.text : l.dim);
         if (hit)
@@ -192,12 +194,12 @@ void draw_terminals_bar(App::State& s, ImVec2 pos, float width, float height) {
             s.focus_view(s.ws.focused_session());
         }
         if (begin_menu("##tabctx")) {  // Rename, New tab, Close, acting on this tab by id
-            if (menu_row(s, ui::icon::kEdit, "Rename", s.keymap.chord_for("tab.rename")))
+            if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("tab.rename")))
                 run_command(s, "tab.rename:" + tab.id);
-            if (menu_row(s, ui::icon::kPlus, "New tab", s.keymap.chord_for("tab.new")))
+            if (menu_row(s, ui::icon::kPlus, trl("common.new_tab"), s.keymap.chord_for("tab.new")))
                 run_command(s, "tab.new");
             menu_separator();
-            if (menu_row(s, ui::icon::kClose, "Close", s.keymap.chord_for("tab.close")))
+            if (menu_row(s, ui::icon::kClose, trl("common.close"), s.keymap.chord_for("tab.close")))
                 close_tab = tab.id;
             ImGui::EndPopup();
         }
