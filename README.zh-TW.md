@@ -51,7 +51,7 @@ AgentDesk 由三個程式組成：
   上面的快捷鍵是 Windows 的；macOS 把 Ctrl 換成 Cmd。
 - **更新不中斷終端機**：AgentDesk 可以自我更新，agent-host 也可以單獨更新：新的 host 會接手所有終端機，裡面的程式繼續執行。沒有內建的更新伺服器，要設定 `AGENTDESK_RELEASES_URL` 才會檢查。
 
-完整的使用說明見 [docs/user-guide.md](docs/user-guide.md)。
+第一次使用可以先看附截圖的[操作手冊](docs/manual/README.md)；完整的使用說明見 [docs/user-guide.md](docs/user-guide.md)。
 
 ## 系統需求
 
@@ -179,6 +179,7 @@ build/<preset>/tests/unit_tests --gtest_filter='VtEngine.*'
 
 | 文件 | 內容 |
 |---|---|
+| [docs/manual/README.md](docs/manual/README.md) | 操作手冊（附截圖） |
 | [docs/user-guide.md](docs/user-guide.md) | 使用說明 |
 | [contracts/approved/PRD.md](contracts/approved/PRD.md) | 產品需求與驗收條件 |
 | [docs/design/AgentDesk_Design.md](docs/design/AgentDesk_Design.md) | 詳細設計：架構、協定、host、UI、平台差異；決策紀錄在第 11 章 |

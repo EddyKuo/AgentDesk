@@ -51,7 +51,7 @@ They talk over a local channel limited to your own user account: a named pipe on
   The shortcuts above are the Windows ones; on macOS use Cmd in place of Ctrl.
 - **Updates without losing terminals.** AgentDesk can update itself, and agent-host can update on its own: the new host takes over every terminal and the programs in them keep running. There is no built-in update server: set `AGENTDESK_RELEASES_URL` to enable checks.
 
-The full manual (in Traditional Chinese) is [docs/user-guide.md](docs/user-guide.md).
+A step-by-step manual with screenshots is in [docs/manual/README.md](docs/manual/README.md), and the full guide is [docs/user-guide.md](docs/user-guide.md) (both in Traditional Chinese).
 
 ## Requirements
 
@@ -179,6 +179,7 @@ One source tree serves both platforms. Shared code has no platform `#ifdef`s: wh
 
 | Document | Contents |
 |---|---|
+| [docs/manual/README.md](docs/manual/README.md) | Step-by-step manual with screenshots |
 | [docs/user-guide.md](docs/user-guide.md) | User guide |
 | [contracts/approved/PRD.md](contracts/approved/PRD.md) | Product requirements and acceptance criteria |
 | [docs/design/AgentDesk_Design.md](docs/design/AgentDesk_Design.md) | Detailed design: architecture, protocol, host, UI, platform differences; decisions in chapter 11 |
