@@ -450,6 +450,7 @@ notes.whats_new.4,"The + menus list every shell found on this computer, so each 
 notes.whats_new.5,Programs that read the mouse get clicks and the wheel; Shift keeps the mouse for selecting.,會讀取滑鼠的程式可以收到點擊和滾輪；按住 Shift 則維持用滑鼠選取文字。,会读取鼠标的程序可以收到点击和滚轮；按住 Shift 则仍用鼠标选择文本。,マウスを読み取るプログラムにはクリックとホイールが届きます。Shift を押すとマウスで選択できます。,What's new: release note,
 notes.whats_new.6,Settle tab puts a running tab away until you show it or it needs you.,「收起分頁」會先把執行中的分頁收起來，直到你叫出它或它需要你。,“收起标签页”会先把运行中的标签页收起来，直到你调出它或它需要你。,「タブをしまう」は、実行中のタブを、表示するか対応が必要になるまでしまっておきます。,What's new: release note; Settle tab is a command name,
 notes.whats_new.7,"Duplicate or reset a layout, duplicate a mod.",可以複製或重設版面，也可以複製 mod。,可以复制或重置布局，也可以复制 mod。,レイアウトの複製とリセット、Mod の複製ができます。,What's new: release note,
+notes.whats_new.languages,"The interface speaks English, Traditional Chinese, Simplified Chinese and Japanese: pick one in Settings › Look › Language.",介面支援英文、繁體中文、簡體中文與日文：在「設定 › 外觀 › 語言」選擇。,界面支持英文、繁体中文、简体中文和日文：在“设置 › 外观 › 语言”中选择。,インターフェースが英語・繁体字中国語・簡体字中国語・日本語に対応しました。「設定 › 外観 › 言語」で選べます。,What's new: first note of 0.3.0,
 notes.whats_new.title,What's new in {0},{0} 新功能,{0} 新功能,{0} の新機能,What's new dialog title; {0} = version,
 notice.keys_applied,keys.json applied,已套用 keys.json,已应用 keys.json,keys.json を適用しました,Toast after keys.json changed on disk,
 notice.keys_not_applied,keys.json not applied,未套用 keys.json,未应用 keys.json,keys.json を適用できませんでした,Toast title; body is the first error,
