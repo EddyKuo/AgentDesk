@@ -73,23 +73,36 @@ void draw_brand(App::State& s, ImVec2 pos, float w, bool rail) {
     const float x = pos.x + (rail                    ? px(6)
                              : mac_window_buttons(s) ? px(76)
                                                      : px(14) + std::max(0.0f, system_buttons - px(8)));
-    if (!rail) {
-        const float m = px(20);
-        draw_brand_mark(dl, ImVec2(x, cy - m * 0.5f), m);
-        const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(13.5f), FLT_MAX, 0, "AgentDesk");
-        dl->AddText(s.fonts.ui_bold, fpx(13.5f), ImVec2(x + m + px(8), cy - t.y * 0.5f), g_pal->text,
-                    "AgentDesk");
-    }
     const float b = px(26);
-    float bx = rail ? pos.x + (w - b) * 0.5f : pos.x + w - px(10) - b;
+    const float toggle_x = rail ? pos.x + (w - b) * 0.5f : pos.x + w - px(10) - b;
+    const float search_x = toggle_x - b - px(4);
+    if (!rail) {
+        // The mark and name get what is left before the search button: the name shrinks to fit,
+        // down to a floor, then gives way, and so does the mark (system buttons, zoom and a narrow
+        // sidebar all eat into the row).
+        const float room = search_x - px(6) - x;
+        const float m = px(18);
+        if (room >= m) {
+            draw_brand_mark(dl, ImVec2(x, cy - m * 0.5f), m);
+            const float text_room = room - m - px(7);
+            float size = fpx(12.0f);
+            ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(size, FLT_MAX, 0, "AgentDesk");
+            if (t.x > text_room && t.x > 0) {
+                size *= text_room / t.x;
+                t = s.fonts.ui_bold->CalcTextSizeA(size, FLT_MAX, 0, "AgentDesk");
+            }
+            if (size >= fpx(10.0f))
+                dl->AddText(s.fonts.ui_bold, size, ImVec2(x + m + px(7), cy - t.y * 0.5f), g_pal->text,
+                            "AgentDesk");
+        }
+    }
     // On the rail the round window buttons fill the row; the rail's own "»" widens it again.
     if (!(rail && mac_window_buttons(s)) &&
-        icon_button(s, "##sidebar-toggle", ui::icon::kSidebar, ImVec2(bx, cy - b * 0.5f), b, fpx(15), nullptr,
-                    g_pal->dim))
+        icon_button(s, "##sidebar-toggle", ui::icon::kSidebar, ImVec2(toggle_x, cy - b * 0.5f), b, fpx(15),
+                    nullptr, g_pal->dim))
         run_command(s, "sidebar.rail");
     if (!rail) {
-        bx -= b + px(4);
-        if (icon_button(s, "##search", ui::icon::kSearch, ImVec2(bx, cy - b * 0.5f), b, fpx(15), nullptr,
+        if (icon_button(s, "##search", ui::icon::kSearch, ImVec2(search_x, cy - b * 0.5f), b, fpx(15), nullptr,
                         g_pal->dim))
             run_command(s, "app.picker");
     }
