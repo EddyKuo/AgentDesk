@@ -58,7 +58,7 @@ sdk="$app/Contents/Resources/sdk"
 mkdir -p "$sdk/include/agentdesk" "$sdk/examples"
 cp libs/modapi/include/agentdesk/mod_api.h libs/modapi/include/agentdesk/mod_sdk.hpp "$sdk/include/agentdesk/"
 for m in mods/*/; do
-  cp -R "$m" "$sdk/examples/"
+  cp -R "${m%/}" "$sdk/examples/"  # no trailing slash: BSD cp would copy only the contents
 done
 rm -f "$sdk/examples/CMakeLists.txt"
 cp libs/modapi/sdk/CMakeLists.txt "$sdk/"

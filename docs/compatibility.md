@@ -1,6 +1,35 @@
 # 相容性矩陣
 
-依設計文件 6.3：每次 release 記錄環境、Agent CLI 版本與測試結果。不以 shell 通過取代 Agent 驗收。
+依設計文件 10.3：每次 release 記錄環境、Agent CLI 版本與測試結果。不以 shell 通過取代 Agent 驗收。沒有實測的項目寫「未實測」，不沿用前一版的結果。
+
+## 0.3.0（2026-12-01）
+
+GitHub Release `v0.3.0`（pre-release），由 `.github/workflows/release.yml` 建置、測試、打包。和 0.2.0 相比新增介面多語系（英文、繁中、簡中、日文）；vcpkg baseline 與隨附 ConPTY 的版本不變。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| 平台 | Windows x64（GitHub Actions `windows-2025` runner） | Apple Silicon，最低 macOS 13（`LSMinimumSystemVersion` 13.0、vcpkg triplet `arm64-osx-agentdesk`）；GitHub Actions `macos-15` runner |
+| 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset，Xcode 26.3 |
+| 依賴 | libvterm 0.3.3、Dear ImGui 1.93.0 docking、nlohmann-json 3.12.0、lunasvg 3.5.0、GoogleTest 1.18.0（測試）、Microsoft.Windows.Console.ConPTY 1.24.260710001 | libvterm 0.3.3、Dear ImGui 1.93.0 docking（macOS backend 有修改）、nlohmann-json 3.12.0、lunasvg 3.5.0、FreeType 2.15.0、GoogleTest 1.18.0（測試） |
+| 自動測試 | ctest 534／534（release workflow） | ctest 467／467（release workflow；本機另跑 467／467，`sprint/current/status.md` 2026-12-01） |
+| 打包檢查 | `smoke_zip` 通過（release workflow） | 只檢查 zip 產生；未跑 smoke test |
+| GPU／驅動、DPI、輸入法 | 未記錄；未實測 | 未記錄；四種介面語言在 macOS 截圖確認（status 2026-12-01），注音輸入未實測 |
+| Claude Code、Codex CLI | 未實測（這一版沒有用實際 Agent 驗收） | 未實測 |
+
+## 0.2.0（2026-12-01）
+
+GitHub Release `v0.2.0`（pre-release），第一個含 macOS 版的 release。版本號在 2026-11-19 升為 0.2.0；第一次跑 release workflow（2026-11-26）在 Windows 打包時失敗（`smoke_zip` 寫死 0.1.0 的資料夾名稱），修正後 2026-12-01 重跑成功並發布。0.2.0 起狀態 hook 改為 `agentctl hook`，取代 0.1.0 的 PowerShell 腳本。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| 平台 | Windows x64（GitHub Actions `windows-2025` runner） | Apple Silicon，最低 macOS 13；GitHub Actions `macos-15` runner |
+| 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset，Xcode 26.3 |
+| 依賴 | 同 0.3.0 | 同 0.3.0 |
+| 自動測試 | ctest 520／520（release workflow） | ctest 453／453（release workflow） |
+| 打包檢查 | `smoke_zip` 通過（release workflow） | 只檢查 zip 產生；未跑 smoke test |
+| 實機檢查 | 未記錄 | 2026-11-25 在 Mac 上用 `main`（4925323，tag 之前的版本）打包後以隔離的資料夾檢查：打字（含中文）、關窗後接回、`report-state`、強制停止、host 交接（shell 的 pid 與變數保留）、9 個版面的截圖（status 2026-11-25） |
+| GPU／驅動、DPI、輸入法 | 未記錄；未實測 | 未記錄；注音輸入未實測 |
+| Claude Code、Codex CLI | 未實測 | 未實測（設計文件 12.2 列為待人工驗收） |
 
 ## 0.1.0（2026-11-17）
 
@@ -16,7 +45,7 @@
 | Command Prompt | 系統內建 | 原生 exe | ✅ 輸入、輸出、resize、中斷、停止 | 整合測試 |
 | PING.EXE | 系統內建 | 原生 exe | ✅ 寫入 0x03 可中斷（內建與隨附 ConPTY 皆是） | `ConPty.CtrlCByteInterruptsPing` |
 | Claude Code | 2.1.326 | 原生 exe | ✅ 顯示、縮放、Ctrl+C 結束；OSC 7501 回報 idle（僅隨附 ConPTY） | `docs/poc/evidence/s1-8-*.json`、`s3-claude-via-host-ui.json` |
-| Codex CLI | 0.155.1 | 原生 exe | ✅ 啟動、結束；不送 OSC 7501；hook 腳本以模擬事件驗證 | `docs/poc/evidence/s1-8-codex-bundled.json` |
+| Codex CLI | 0.155.1 | 原生 exe | ✅ 啟動、結束；不送 OSC 7501；hook 以模擬事件驗證（當時是 PowerShell 腳本，0.2.0 起改為 `agentctl hook`） | `docs/poc/evidence/s1-8-codex-bundled.json` |
 | PowerShell 7、Windows PowerShell 5.1 | — | 原生 exe | 🟡 profile 已偵測；未跑專屬測試 | — |
 
 | ConPTY | DA1 回覆 | OSC 7501 查詢回覆 | 狀態回報 | 鍵盤位元組 |
@@ -26,9 +55,20 @@
 
 ## 尚未驗證
 
+完整清單見設計文件 12.2。
+
+Windows：
+
 - 繁中注音輸入、候選視窗位置、Enter 不重複送出
 - 100%／150%／200% DPI
 - 兩個實際 Agent 同時互動並各自送出 prompt
 - Codex hook 在實際 Codex 工作中的狀態轉換
-- 8 小時 soak（已跑 30 分鐘，見 `docs/poc/evidence/m4-soak-30min.json`）
 - 以另一個 Windows 帳號連線被拒
+- 8 小時 soak 已在 0.1.0 之後通過（2026-11-18，`docs/poc/evidence/m4-soak-8h.json`、`contracts/inbox/TestReport_sprint5.md`），0.2.0 與 0.3.0 沒有重跑
+
+macOS：
+
+- 實際的 Claude Code、Codex 狀態顯示
+- 注音輸入（組字顯示、選字窗位置、組字中的按鍵不送進程式）、Option 鍵的五種設定
+- Retina 與外接螢幕之間移動、紅綠燈位置與拖曳上方列、通知音效、mod 啟用、實際 ssh 連線
+- release zip 的 smoke test（release workflow 只在 Windows 跑 `smoke_zip`）

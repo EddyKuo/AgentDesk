@@ -1,8 +1,9 @@
 # AgentDesk mod SDK: builds the example mods, and your own next to them.
-#   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   (in a VS 2022 x64 prompt)
+#   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   (Windows: in a VS 2022 x64 prompt)
 #   cmake --build build
-# Each mod comes out as build\mods\<name>\mod.dll with its mod.json; copy that folder into
-# %LOCALAPPDATA%\AgentDesk\mods and enable it in Settings > Mods.
+# Each mod comes out as build/mods/<name>/mod.dll (Windows) or mod.dylib (macOS) with its
+# mod.json; copy that folder into the data folder's mods (%LOCALAPPDATA%\AgentDesk\mods, or
+# ~/Library/Application Support/AgentDesk/mods on macOS) and enable it in Settings > Mods.
 cmake_minimum_required(VERSION 3.20)
 project(agentdesk_mods CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -11,7 +12,8 @@ if(MSVC)
     add_compile_options(/utf-8 /EHsc /W4)
 endif()
 
-# agentdesk_mod(<name> <sources>): one mod DLL, built as mods/<name>/mod.dll.
+# agentdesk_mod(<name> <sources>): one mod library, built as mods/<name>/mod.dll (Windows) or
+# mods/<name>/mod.dylib (macOS).
 function(agentdesk_mod name)
     string(REPLACE "-" "_" target "mod_${name}")
     add_library(${target} SHARED ${ARGN})
@@ -19,6 +21,13 @@ function(agentdesk_mod name)
     set(out "${CMAKE_BINARY_DIR}/mods/${name}")
     set_target_properties(${target} PROPERTIES OUTPUT_NAME mod RUNTIME_OUTPUT_DIRECTORY "${out}"
         RUNTIME_OUTPUT_DIRECTORY_DEBUG "${out}" RUNTIME_OUTPUT_DIRECTORY_RELEASE "${out}")
+    if(APPLE)
+        # A shared library on macOS is a LIBRARY output named lib<name>.dylib by default;
+        # AgentDesk looks for exactly mods/<name>/mod.dylib.
+        set_target_properties(${target} PROPERTIES PREFIX "" SUFFIX ".dylib"
+            LIBRARY_OUTPUT_DIRECTORY "${out}" LIBRARY_OUTPUT_DIRECTORY_DEBUG "${out}"
+            LIBRARY_OUTPUT_DIRECTORY_RELEASE "${out}")
+    endif()
     foreach(f mod.json settings.json)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${f}")
             add_custom_command(TARGET ${target} POST_BUILD
