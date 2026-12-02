@@ -17,7 +17,7 @@ AgentDesk 是 Windows 11 與 macOS 上的原生 AI coding agent 工作台。你�
 
 介面與行為依 [herdr-app](https://github.com/herdrdev/herdr-app) 的原始碼複刻，用 C++ 重寫，不追求與 herdr 的協定相容。
 
-目前版本 0.3.0。支援平台：Windows 11 x64，以及 Apple Silicon 的 macOS 13 Ventura 以上。
+目前版本 0.4.0。支援平台：Windows 11 x64，以及 Apple Silicon 的 macOS 13 Ventura 以上。
 
 ## 運作方式
 

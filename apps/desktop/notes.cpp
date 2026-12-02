@@ -9,7 +9,7 @@ namespace {
 // The release notes What's new shows (it opens once after an update), as table keys so they
 // follow the interface language.
 constexpr const char* kWhatsNew[] = {
-    "notes.whats_new.languages", "notes.whats_new.1", "notes.whats_new.2", "notes.whats_new.3", "notes.whats_new.4",
+    "notes.whats_new.paste", "notes.whats_new.languages", "notes.whats_new.1", "notes.whats_new.2", "notes.whats_new.3", "notes.whats_new.4",
     "notes.whats_new.5", "notes.whats_new.6", "notes.whats_new.7",
 };
 

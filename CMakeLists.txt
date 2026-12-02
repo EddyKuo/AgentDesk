@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.25)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
 project(AgentDesk
-    VERSION 0.3.0
+    VERSION 0.4.0
     DESCRIPTION "Native workbench for AI coding agent CLIs"
     LANGUAGES C CXX)
 
