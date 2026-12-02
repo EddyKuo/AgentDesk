@@ -11,7 +11,7 @@ A fresh clone needs the bundled ConPTY first; see "Building from source" in the 
 ## 2. Package
 
 ```bat
-build\msvc-x64-release\tools\agentdesk_package.exe --version 0.2.0
+build\msvc-x64-release\tools\agentdesk_package.exe --version 0.3.0
 ```
 
 This writes two files to `dist\`:
@@ -22,7 +22,7 @@ This writes two files to `dist\`:
 Then smoke-test the zip in a clean folder, with an isolated pipe and data folder (`vt_probe` plays a fake agent that reports its state):
 
 ```bat
-build\msvc-x64-release\tools\qa\smoke_zip.exe --zip dist\AgentDesk-0.2.0-win-x64.zip --probe build\msvc-x64-release\tools\vt_probe.exe
+build\msvc-x64-release\tools\qa\smoke_zip.exe --zip dist\AgentDesk-0.3.0-win-x64.zip --probe build\msvc-x64-release\tools\vt_probe.exe
 ```
 
 `--version` defaults to 0.1.0, so always pass it.
@@ -42,11 +42,12 @@ Smoke-test it like the Windows zip: unzip into a clean folder and run `AgentDesk
 
 Steps 1 and 2 are for checking a release locally; publishing is done by `.github/workflows/release.yml`:
 
-1. Make sure `project(... VERSION x.y.z)` in `CMakeLists.txt` is the version to release; the workflow stops if the tag says otherwise.
-2. Tag the commit on `main` and push the tag: `git tag v0.2.0` and `git push origin v0.2.0`.
-3. The workflow builds and tests the Release preset on Windows and macOS, packages both zips, smoke-tests the Windows zip, and creates the GitHub Release with `AgentDesk-<version>-win-x64.zip`, `AgentDesk-<version>-macos-arm64.zip`, their SHA-256 and the generated change list. Versions below 1.0 are marked pre-release. The Windows symbols zip stays in the run's artifacts (`package-windows`).
+1. Make sure `project(... VERSION x.y.z)` in `CMakeLists.txt` (and `version` in `vcpkg.json`) is the version to release; the workflow stops if the tag says otherwise.
+2. Add a section for the version to `docs/compatibility.md` (design doc 10.3: every release records the environment, the agent CLI versions and the test results). Write "not verified" for anything that was not tested on this version rather than carrying an older result forward. Fill in the CI test counts once the workflow has run.
+3. Tag the commit on `main` and push the tag: `git tag v<version>` and `git push origin v<version>`, for example `v0.3.0`.
+4. The workflow builds and tests the Release preset on Windows and macOS, packages both zips, smoke-tests the Windows zip, and creates the GitHub Release with `AgentDesk-<version>-win-x64.zip`, `AgentDesk-<version>-macos-arm64.zip`, their SHA-256 and the generated change list. Versions below 1.0 are marked pre-release. The Windows symbols zip stays in the run's artifacts (`package-windows`).
 
-If a run fails before publishing, fix it and run the workflow again by hand (Actions, Release, "Run workflow", with the existing tag). If the release already exists, delete it first (`gh release delete v0.2.0`), or the last step fails.
+If a run fails before publishing, fix it and run the workflow again by hand (Actions, Release, "Run workflow", with the existing tag). If the release already exists, delete it first (`gh release delete v<version>`), or the last step fails.
 
 ## Code signing and SmartScreen
 
@@ -65,10 +66,14 @@ Both files have the same shape:
 
 ```json
 {
-  "version": "0.2.1",
+  "version": "0.3.0",
   "targets": {
     "windows-x86_64": {
-      "url": "https://github.com/<owner>/AgentDesk/releases/download/v0.2.1/AgentDesk-0.2.1-win-x64.zip",
+      "url": "https://github.com/<owner>/AgentDesk/releases/download/v0.3.0/AgentDesk-0.3.0-win-x64.zip",
+      "sha256": "<sha256 of that zip>"
+    },
+    "darwin-aarch64": {
+      "url": "https://github.com/<owner>/AgentDesk/releases/download/v0.3.0/AgentDesk-0.3.0-macos-arm64.zip",
       "sha256": "<sha256 of that zip>"
     }
   }

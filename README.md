@@ -17,7 +17,7 @@ AgentDesk is a native workbench for AI coding agents on Windows 11 and macOS. Ru
 
 The interface and behaviour are ported from the source of [herdr-app](https://github.com/herdrdev/herdr-app) and rewritten in C++. AgentDesk does not aim for protocol compatibility with herdr.
 
-Current version: 0.2.0. Platforms: Windows 11 x64, and macOS 13 Ventura or later on Apple Silicon.
+Current version: 0.3.0. Platforms: Windows 11 x64, and macOS 13 Ventura or later on Apple Silicon.
 
 ## How it works
 
@@ -36,7 +36,7 @@ They talk over a local channel limited to your own user account: a named pipe on
 - **Keeps running in the background.** Closing the window only disconnects; reopening reattaches with a snapshot followed by live updates.
 - **Spaces, tabs and splits.** A space is a place you work in, usually a repo. It holds tabs, and each tab splits right or down, zooms, and swaps panes by drag. The host keeps the layout, so it comes back when you reopen, in every window.
 - **Trustworthy agent status.** Process state and agent state are shown separately. Agent state comes only from structured reports: OSC 7501 from Claude Code 2.1.295 and later (no setup needed), and `agentctl hook` for Codex CLI. Without a trusted source the state is Unknown; AgentDesk never guesses from screen text. When the shell shows its prompt again, the agent's status is cleared.
-- **Attention and notifications.** An agent that needs you always plays a sound. An agent you are not watching that finishes is marked Done and shows a toast; click it to jump there.
+- **Attention and notifications.** An agent that needs you always plays a sound. An agent you are not watching that finishes is marked Done and shows a toast; click it to jump there. Sounds and toasts can be turned off separately.
 - **Shell picker.** The sidebar's "+" lists the shells found on the machine: PowerShell 7, Windows PowerShell, Command Prompt and each WSL distribution on Windows; your login shell and `/etc/shells` on macOS.
 - **Folder tracking.** AgentDesk adds a prompt hook to PowerShell, Command Prompt, WSL bash, zsh and bash, so `cd` updates the space name, the branch and the Files/Changes panels.
 - **Files and Changes panels.** A file tree with git status and a read-only preview, and the uncommitted changes with diffs and commit.
@@ -44,12 +44,15 @@ They talk over a local channel limited to your own user account: a named pipe on
 - **git worktrees.** Type a branch name to create a checkout and open it as a new space.
 - **Sub-agents.** `agentctl run --task ...` inside an AgentDesk terminal starts a sub-agent; `agentctl wait` waits for it and `agentctl report` sends its result back to the parent.
 - **Remote machines.** Through `ssh <target> agentctl bridge`, another machine's spaces and agents appear in the same sidebar.
-- **Layouts.** Seven built-in layouts plus custom JSON layouts: AgentDesk (the default workspace), Terminals (optional square corners, gaps and keyboard resizing), Stage (one agent on a large stage, live thumbnails of the rest below; Ctrl+Shift+M), Inbox (the agents that need you as a queue of cards you can answer, snooze or open; Ctrl+Shift+I), Review (the terminal beside the agent's diff and a commit box), Pair (two agents side by side in separate worktrees with one shared prompt and a race result; Ctrl+Shift+2) and AgentDesk Mac (menu bar, floating window and Dock). Two fun layouts appear once you turn on Settings > Look > Fun layouts: AgentDesk Classic (the whole window drawn in characters, monochrome) and Garden (each agent is a small drawn creature that shows its state). All share one set of spacing, type, shadow and motion rules and respect the system's reduce-motion setting.
+- **Layouts.** Seven built-in layouts plus custom JSON layouts: AgentDesk (the default workspace), Terminals (optional square corners, gaps and keyboard resizing), Stage (one agent on a large stage, live thumbnails of the rest below; Ctrl+Shift+M), Inbox (the agents that need you as a queue of cards you can answer, snooze or open; Ctrl+Shift+I), Review (the terminal beside the agent's diff and a commit box; Ctrl+Shift+R), Pair (two agents side by side in separate worktrees with one shared prompt and a race result; Ctrl+Shift+2) and AgentDesk Mac (menu bar, floating window and Dock). Two fun layouts appear once you turn on Settings › Look › Fun layouts: AgentDesk Classic (the whole window drawn in characters, monochrome) and Garden (each agent is a small drawn creature that shows its state). All share one set of spacing, type, shadow and motion rules and respect the system's reduce-motion setting.
 - **Focus mode.** Ctrl+Shift+. shows only the current terminal with a thin strip of status dots for the other agents; an agent that needs you lights the window edge and still plays a sound.
 - **Timeline.** Ctrl+Shift+H shows when each agent worked, waited for you and finished. agent-host records only times and states (up to 24 hours), so it keeps recording while the window is closed; `agentctl timeline` prints the same history.
 - **Themes and mods.** AgentDesk's own themes plus herdr's and themes made for the layouts. Appearance can switch between light and dark on a schedule (fixed times or sunrise and sunset from a latitude you type in; no network, no location service). A theme editor copies a theme, previews every change live and checks contrast. Mods are written in C++ (`mod.dll` on Windows, `mod.dylib` on macOS) and add commands, panels and notifications.
-  The shortcuts above are the Windows ones; on macOS use Cmd in place of Ctrl.
+- **Interface languages.** English, Traditional Chinese, Simplified Chinese and Japanese: Settings › Look › Language, applied at once. Terminal output is not translated.
+- **Paste anything.** Paste text, files copied in Explorer or Finder (as quoted paths), and pictures such as screenshots (saved as PNG and pasted as a path, which Claude Code and Codex attach as an image).
 - **Updates without losing terminals.** AgentDesk can update itself, and agent-host can update on its own: the new host takes over every terminal and the programs in them keep running. There is no built-in update server: set `AGENTDESK_RELEASES_URL` to enable checks.
+
+The shortcuts above are the Windows ones; on macOS use Cmd in place of Ctrl.
 
 A step-by-step manual with screenshots is in [docs/manual/README.md](docs/manual/README.md), and the full guide is [docs/user-guide.md](docs/user-guide.md) (both in Traditional Chinese).
 
@@ -71,7 +74,7 @@ The executables are not code-signed yet, so the first run may show "Windows prot
 ### macOS
 
 1. Unzip `AgentDesk-<version>-macos-arm64.zip` and move `AgentDesk.app` to Applications.
-2. The app is signed ad hoc, not with a Developer ID, so the first start needs Control-click → Open (or System Settings → Privacy & Security → Open Anyway).
+2. The app is signed ad hoc, not with a Developer ID, so macOS blocks the first start. On macOS 15 and later, try to open it once, then click Open Anyway in System Settings › Privacy & Security. On macOS 14 and earlier, Control-click the app and choose Open.
 3. Open AgentDesk. Terminals get your login shell's `PATH`, so programs installed with Homebrew or npm are found even when the app is started from the Finder.
 
 ### Where things are
@@ -188,11 +191,16 @@ One source tree serves both platforms. Shared code has no platform `#ifdef`s: wh
 | [docs/integrations/agent-hooks.md](docs/integrations/agent-hooks.md) | Installing the agent status hooks |
 | [docs/release.md](docs/release.md) | Making a release |
 | [docs/compatibility.md](docs/compatibility.md) | Compatibility matrix |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Developing AgentDesk: build, tests, code style, workflow |
+| [docs/design/design-concept.md](docs/design/design-concept.md) | Design concept, for new developers |
+| [docs/design/use-cases.md](docs/design/use-cases.md) | Use cases UC-01 to UC-21 |
+| [docs/design/i18n-plan.md](docs/design/i18n-plan.md) | How interface languages work |
+| [docs/research/herdr-app/code-map.md](docs/research/herdr-app/code-map.md) | Map from AgentDesk code to the herdr-app source |
 | [CLAUDE.md](CLAUDE.md) | Project guide for Claude Code: commands, architecture, invariants |
 
 ## Privacy and network
 
-AgentDesk has no default server. It checks for updates only when `AGENTDESK_RELEASES_URL` is set, and sends anonymous daily usage counts only when `AGENTDESK_TELEMETRY_URL` is set (Settings → Privacy shows exactly what would be sent and turns it off; `DO_NOT_TRACK` also turns it off). Feedback is copied or saved to a file, never sent. Diagnostic logs never contain what you type.
+AgentDesk has no default server. It checks for updates only when `AGENTDESK_RELEASES_URL` is set, and sends anonymous daily usage counts only when `AGENTDESK_TELEMETRY_URL` is set (Settings › Privacy shows exactly what would be sent and turns it off; `DO_NOT_TRACK` also turns it off). Feedback is copied or saved to a file, never sent. Diagnostic logs never contain what you type.
 
 ## License
 

@@ -14,7 +14,7 @@ std::string map(std::string_view uri) {
 }  // namespace
 
 TEST(CwdUri, WslDistroFoldersMapToWslLocalhost) {
-    EXPECT_EQ(map("file://Ubuntu/home/eddy/repo"), R"(\\wsl.localhost\Ubuntu\home\eddy\repo)");
+    EXPECT_EQ(map("file://Ubuntu/home/user/repo"), R"(\\wsl.localhost\Ubuntu\home\user\repo)");
     EXPECT_EQ(map("file://Ubuntu-22.04/"), R"(\\wsl.localhost\Ubuntu-22.04\)");
     EXPECT_EQ(map("file://Ubuntu/home/a%20b"), R"(\\wsl.localhost\Ubuntu\home\a b)");
 }

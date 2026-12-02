@@ -2,7 +2,7 @@
 
 這份手冊照使用的順序說明 AgentDesk 怎麼操作，每一節附一張截圖。完整的功能說明與所有選項在[使用說明](../user-guide.md)。
 
-截圖是 macOS 上的繁體中文介面，示範的專案與 Agent 是假的。Windows 的畫面相同，只有視窗左上角的按鈕和快捷鍵不同；本手冊的快捷鍵寫成「Windows／macOS」。
+截圖是 macOS 上的繁體中文介面，示範的專案與 Agent 是假的。Windows 的畫面相同，只有視窗左上角的按鈕和快速鍵不同；本手冊的快速鍵寫成「Windows／macOS」。
 
 ## 目錄
 
@@ -16,7 +16,7 @@
 8. [換一個版面](#8-換一個版面)
 9. [設定與介面語言](#9-設定與介面語言)
 10. [關閉視窗與停止工作](#10-關閉視窗與停止工作)
-11. [常用快捷鍵](#11-常用快捷鍵)
+11. [常用快速鍵](#11-常用快速鍵)
 12. [常見問題](#12-常見問題)
 
 ## 1. 安裝與第一次開啟
@@ -31,7 +31,10 @@
 **macOS（Apple Silicon）**
 
 1. 解壓 `AgentDesk-<版本>-macos-arm64.zip`，把 `AgentDesk.app` 拖進「應用程式」。
-2. 這個 app 還沒經過 Apple 公證。第一次開啟時按住 Control 點 app、選「打開」；或在終端機執行一次 `xattr -dr com.apple.quarantine /Applications/AgentDesk.app`。
+2. 這個 app 還沒經過 Apple 公證，第一次開啟會被擋下：
+   - macOS 15 以上：先開一次，再到「系統設定 › 隱私權與安全性」按「強制打開」。
+   - macOS 14 以前：按住 Control 點 app，選「打開」。
+   - 兩種都可以改在終端機執行一次 `xattr -dr com.apple.quarantine /Applications/AgentDesk.app`。
 
 第一次開啟會出現歡迎頁：先選外觀（淺色、深色或跟隨系統）與大小，按「下一步」可以加入遠端機器、選要顯示的面板。之後想再看一次，可以在命令面板搜尋「歡迎」。
 
@@ -45,14 +48,14 @@ AgentDesk 由兩個程式組成：你看到的視窗（agent-ui），以及在�
 
 - **側欄上半：空間**。一個空間通常對應一個專案資料夾，名稱會跟著終端機所在的 repo 自動變。
 - **側欄下半：Agent**。所有回報狀態的 Agent 依狀態分組：
-  - 「等你回應」（紅）：Agent 在問你問題或要權限。
-  - 「完成」（綠）：在你沒看的時候做完了，看過之後會變成「閒置」。
-  - 「工作中」（黃色轉圈）。
+  - 「等你回應」（紅色）：Agent 在問你問題或要權限。
+  - 「完成」（綠色）：在你沒看的時候做完了，看過之後會變成「閒置」。
+  - 「工作中」（黃色，會轉圈）。
 
   點任何一列就跳到那個 Agent。
 - **上方：分頁**。一個空間可以有好幾個分頁，分頁上的轉圈和紅點代表裡面 Agent 的狀態。右側的「檔案」「變更」按鈕打開右邊的面板（見第 7 節）。
 - **中間：面板**。分頁可以左右或上下分割成幾個終端機，目前的面板有彩色外框。截圖左邊是 Agent，右邊是一般的 shell。
-- **下方：狀態列**。顯示機器、目前分支、Agent 數量，以及幾個在等你回應。右邊的「⇧⌘P 命令」點一下就開命令面板。
+- **下方：狀態列**。顯示機器、目前分支、Agent 數量，以及幾個在等你回應。右邊的「命令」（前面顯示它的快速鍵）點一下就開命令面板。
 
 ## 3. 開始一個工作
 
@@ -75,7 +78,7 @@ AgentDesk 由兩個程式組成：你看到的視窗（agent-ui），以及在�
 
 **複製與貼上**：和一般程式一樣，Windows 用 Ctrl+C／Ctrl+V，macOS 用 ⌘C／⌘V。
 
-- 用滑鼠拖曳選取終端機裡的文字，放開就已經複製好了；雙擊選一個字，三擊選一整行。
+- 用滑鼠拖曳選取終端機裡的文字，放開就已經複製好了；雙擊選一個字，三擊選一整行。不想放開就複製，可以在「設定 › 外觀」關掉「選取即複製」。
 - Windows 上沒有選取文字時，Ctrl+C 會送給程式當成中斷（停止正在跑的指令），有選取時才是複製。macOS 的 ⌘C 只負責複製，要中斷程式按 ⌃C。
 - 貼上的東西可以是：
   - 文字：照原樣貼上；超過一行時會先讓你確認。
@@ -97,7 +100,7 @@ AgentDesk 不會從畫面上的文字猜 Agent 的狀態，只看 Agent 自己�
 
 ## 5. 用命令面板找功能
 
-所有功能都能從命令面板執行：按 Ctrl+Shift+P／⇧⌘P，輸入幾個字就會篩選，右邊顯示它的快捷鍵。中文或英文都搜得到，最近用過的排在最前面。
+所有功能都能從命令面板執行：按 Ctrl+Shift+P／⇧⌘P，輸入幾個字就會篩選，右邊顯示它的快速鍵。中文或英文都搜得到，最近用過的排在最前面。
 
 ![命令面板：輸入 split 找到分割的命令](images/command-palette.png)
 
@@ -107,7 +110,7 @@ Ctrl+Shift+K／⌘P 是「前往」：搜尋空間、分頁或 Agent，直接跳
 
 在側欄的空間上按右鍵，可以：
 
-- 重新命名（F2）。
+- 重新命名（Shift+F2／⇧F2）。
 - 新增或開啟 worktree。
 - 關閉這個空間。關閉前會先確認，因為空間裡的程式會一起結束。
 
@@ -123,9 +126,9 @@ Ctrl+Shift+K／⌘P 是「前往」：搜尋空間、分頁或 Agent，直接跳
 
 ![檔案面板](images/files-panel.png)
 
-**變更**：列出所有還沒提交的檔案和增減的行數，點檔案看差異。在下方輸入提交訊息、按「提交」，就會把全部變更 commit（會先執行 `git add -A`）。
+**變更**：列出所有還沒提交的檔案和增減的行數，點檔案看差異。在下方輸入提交訊息、按「提交」，就會提交全部變更（會先執行 `git add -A`）。
 
-![變更面板：左邊是檔案清單，下面是差異](images/changes-panel.png)
+![變更面板：上面是檔案清單，下面是差異，最下面是提交訊息](images/changes-panel.png)
 
 ## 8. 換一個版面
 
@@ -155,8 +158,10 @@ Ctrl+Shift+K／⌘P 是「前往」：搜尋空間、分頁或 Agent，直接跳
 
 其他版面：
 
-- 審閱（Review）：一邊看 Agent 改了什麼，一邊 commit。
-- 配對（Pair）：兩個 Agent 做同一件事，左右比較。
+- 審閱（Review）：Ctrl+Shift+R／⇧⌘R。一邊看 Agent 改了什麼，一邊提交。
+- 配對（Pair）：Ctrl+Shift+2／⇧⌘2。兩個 Agent 做同一件事，左右比較。
+- 專注模式：Ctrl+Shift+.／⇧⌘.。只留目前的終端機，其他 Agent 縮成底下一排小點。
+- 時間軸：Ctrl+Shift+H／⇧⌘H。看每個 Agent 什麼時候在工作、在等你、做完。
 - AgentDesk Mac：仿 macOS 桌面的外觀。
 
 各版面的細節見使用說明的「版面」一節。
@@ -168,7 +173,7 @@ Ctrl+Shift+K／⌘P 是「前往」：搜尋空間、分頁或 Agent，直接跳
 - 換版面、主題、淺色或深色、字型與大小。
 - 設定預設的 shell。
 
-其他頁面是鍵盤（macOS 的 Option 鍵）、機器（遠端電腦）、提醒（提示音與通知）、Mod、更新與隱私。
+其他頁面是鍵盤（只有 macOS，設定 Option 鍵）、機器（遠端電腦）、提醒（提示音與通知）、Mod、更新與隱私。
 
 ![設定的外觀頁](images/settings.png)
 
@@ -187,11 +192,11 @@ Ctrl+Shift+K／⌘P 是「前往」：搜尋空間、分頁或 Agent，直接跳
 | 中斷目前的 Agent | 命令面板「停止目前的工作階段」 | 送出 Ctrl+C；5 秒後還沒停，可以強制停止 |
 | 全部停止並離開 | 命令面板「結束並停止所有工作階段」 | 列出還在跑的工作，確認後全部停止，背景的 agent-host 也結束 |
 
-背景的 agent-host 也可以從命令列關掉：`agentctl shutdown --stop-sessions`。登出或重新開機後，原本的工作無法接回，會顯示為「Lost」；AgentDesk 不會自動重跑任何指令。
+背景的 agent-host 也可以從命令列關掉：`agentctl shutdown --stop-sessions`。登出或重新開機後，原本的工作無法接回，會顯示為「遺失」；AgentDesk 不會自動重跑任何指令。
 
-## 11. 常用快捷鍵
+## 11. 常用快速鍵
 
-忘了哪個鍵時，按 Ctrl+Shift+/（macOS：⌘/）會列出目前所有的快捷鍵。
+忘了哪個鍵時，按 Ctrl+Shift+/（macOS：⌘/）會列出目前所有的快速鍵。
 
 **複製、貼上與終端機**
 
@@ -227,7 +232,7 @@ Windows 上也可以用 Ctrl+Shift+C／Ctrl+Shift+V（和 Windows Terminal 相�
 | 往右／往下分割 | Ctrl+Shift+O／Ctrl+Shift+E | ⌘D／⇧⌘D |
 | 關閉面板 | Ctrl+Shift+X | ⇧⌘W |
 | 放大或還原面板 | Ctrl+Shift+Z | ⇧⌘Enter |
-| 移到旁邊的面板 | Alt+方向鍵 | ⌥⌘方向鍵 |
+| 移到旁邊的面板 | Alt+←／Alt+→，或 Alt+H／J／K／L | ⌥⌘方向鍵 |
 | 上一個／下一個 Agent | Alt+↑／Alt+↓ | ⌘[／⌘] |
 
 **找功能、版面與視窗**
@@ -239,12 +244,14 @@ Windows 上也可以用 Ctrl+Shift+C／Ctrl+Shift+V（和 Windows Terminal 相�
 | 隱藏或顯示側欄 | Ctrl+Shift+B | ⌘B |
 | 切換版面 | Ctrl+Shift+L | ⇧⌘L |
 | 舞台／收件匣版面 | Ctrl+Shift+M／Ctrl+Shift+I | ⇧⌘M／⇧⌘I |
-| 放大／縮小／還原字級 | Ctrl+=／Ctrl+-／Ctrl+0 | ⌘=／⌘-／⌘0 |
+| 審閱／配對版面 | Ctrl+Shift+R／Ctrl+Shift+2 | ⇧⌘R／⇧⌘2 |
+| 專注模式／時間軸 | Ctrl+Shift+.／Ctrl+Shift+H | ⇧⌘.／⇧⌘H |
+| 放大／縮小／重設縮放 | Ctrl+=／Ctrl+-／Ctrl+0 | ⌘=／⌘-／⌘0 |
 | 設定 | Ctrl+, | ⌘, |
-| 所有快捷鍵 | Ctrl+Shift+/ | ⌘/ |
-| 快捷鍵與版面改壞了，全部重設 | Ctrl+Alt+Shift+Esc | ⌃⌥⇧Esc |
+| 所有快速鍵 | Ctrl+Shift+/ | ⌘/ |
+| 快速鍵與版面改壞了，全部重設 | Ctrl+Alt+Shift+Esc | ⌃⌥⇧Esc |
 
-每個快捷鍵都可以在 `keys.json` 裡改：「設定 › 外觀 › 快速鍵 › 編輯 keys.json」。
+每個快速鍵都可以在 `keys.json` 裡改：「設定 › 外觀 › 快速鍵 › 編輯 keys.json」。
 
 ## 12. 常見問題
 
@@ -263,7 +270,7 @@ Windows 上也可以用 Ctrl+Shift+C／Ctrl+Shift+V（和 Windows Terminal 相�
 - Windows：`%LOCALAPPDATA%\AgentDesk`
 - macOS：`~/Library/Application Support/AgentDesk`
 
-設定在 `ui.json`，快捷鍵在 `keys.json`。
+設定在 `ui.json`，快速鍵在 `keys.json`。
 
 **怎麼連到另一台電腦上的 Agent？**
 
@@ -274,4 +281,4 @@ Windows 上也可以用 Ctrl+Shift+C／Ctrl+Shift+V（和 Windows Terminal 相�
 
 **還有問題？**
 
-到 [GitHub Issues](https://github.com/EddyKuo/AgentDesk/issues) 回報，或在 AgentDesk 的設定頁按「傳送意見回饋」。
+到 [GitHub Issues](https://github.com/EddyKuo/AgentDesk/issues) 回報，或在 AgentDesk 的設定頁按「傳送意見回饋」。AgentDesk 只會產生草稿，由你複製或存成檔案後自行寄出。

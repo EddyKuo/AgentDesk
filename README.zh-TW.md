@@ -17,7 +17,7 @@ AgentDesk 是 Windows 11 與 macOS 上的原生 AI coding agent 工作台。你�
 
 介面與行為依 [herdr-app](https://github.com/herdrdev/herdr-app) 的原始碼複刻，用 C++ 重寫，不追求與 herdr 的協定相容。
 
-目前版本 0.2.0。支援平台：Windows 11 x64，以及 Apple Silicon 的 macOS 13 Ventura 以上。
+目前版本 0.3.0。支援平台：Windows 11 x64，以及 Apple Silicon 的 macOS 13 Ventura 以上。
 
 ## 運作方式
 
@@ -34,22 +34,25 @@ AgentDesk 由三個程式組成：
 ## 功能
 
 - **背景執行**：終端機在 agent-host 裡繼續跑，重開視窗時以快照加即時更新接回。
-- **space、分頁、分割**：一個 space 是一個工作地點，通常是一個 repo。底下有多個分頁，每個分頁可以往右或往下分割、放大、拖曳交換面板。版面由 host 保存，重開後還原；同時開幾個視窗，看到的都是同一份版面。
-- **可信的 Agent 狀態**：程序狀態與 Agent 狀態分開顯示。Agent 狀態只來自結構化回報：Claude Code 2.1.295 以上的 OSC 7501（不用設定），以及 Codex CLI 透過 `agentctl hook`。沒有可信來源時顯示 Unknown，AgentDesk 不從畫面文字猜。shell 重新顯示提示字元時，Agent 的狀態會被清掉。
-- **提醒與通知**：Agent 需要你時一定會響；你沒在看的 Agent 做完時標成 Done 並跳出通知，點一下就跳過去。提示音與通知可以分別關掉。
+- **空間、分頁、分割**：一個空間（space）是一個工作地點，通常是一個 repo。底下有多個分頁，每個分頁可以往右或往下分割、放大、拖曳交換面板。版面由 host 保存，重開後還原；同時開幾個視窗，看到的都是同一份版面。
+- **可信的 Agent 狀態**：程序狀態與 Agent 狀態分開顯示。Agent 狀態只來自結構化回報：Claude Code 2.1.295 以上的 OSC 7501（不用設定），以及 Codex CLI 透過 `agentctl hook`。沒有可信來源時顯示「未知」，AgentDesk 不從畫面文字猜。shell 重新顯示提示字元時，Agent 的狀態會被清掉。
+- **提醒與通知**：Agent 需要你時一定會響；你沒在看的 Agent 做完時標成「完成」並跳出通知，點一下就跳過去。提示音與通知可以分別關掉。
 - **選擇 shell**：側欄的「+」列出這台電腦找到的 shell。Windows 是 PowerShell 7、Windows PowerShell、命令提示字元與各個 WSL 發行版；macOS 是登入 shell 與 `/etc/shells` 列出的 shell。
-- **資料夾追蹤**：AgentDesk 替 PowerShell、命令提示字元、WSL 的 bash、zsh 與 bash 加上提示字元鉤子，在 shell 裡 `cd` 之後，space 名稱、分支與 Files／Changes 面板都會跟著變。
-- **Files 與 Changes 面板**：檔案樹加 git 狀態與唯讀預覽；未提交的變更、差異與 commit。
-- **命令面板與快捷鍵**：模糊搜尋的命令面板、所有快捷鍵的清單、跳到 space／分頁／Agent 的清單，以及用 `keys.json` 改鍵。macOS 有以 Cmd 為主的鍵表，以及 Option 鍵當 Alt 的設定。
-- **git worktree**：輸入分支名稱就能建立 checkout，並開成新的 space。
+- **資料夾追蹤**：AgentDesk 替 PowerShell、命令提示字元、WSL 的 bash、zsh 與 bash 加上提示字元鉤子，在 shell 裡 `cd` 之後，空間名稱、分支與檔案／變更面板都會跟著變。
+- **檔案與變更面板**：檔案樹加 git 狀態與唯讀預覽；未提交的變更、差異與提交。
+- **命令面板與快速鍵**：模糊搜尋的命令面板、所有快速鍵的清單、跳到空間／分頁／Agent 的清單，以及用 `keys.json` 改鍵。macOS 有以 Cmd 為主的鍵表，以及 Option 鍵當 Alt 的設定。
+- **git worktree**：輸入分支名稱就能建立 checkout，並開成新的空間。
 - **子 Agent**：在 AgentDesk 的終端機裡執行 `agentctl run --task ...` 開子 Agent；`agentctl wait` 等它，`agentctl report` 把結果送回父 Agent。
-- **遠端機器**：透過 `ssh <目標> agentctl bridge`，另一台機器的 space 與 Agent 會出現在同一個側欄。
-- **版面**：內建 7 種，也能用 JSON 自訂。AgentDesk（預設的 workspace）、Terminals（可改成直角、調整間距、用鍵盤調整面板大小）、Stage（一個 Agent 在大的主舞台上，其他的在下方排成即時縮圖；Ctrl+Shift+M）、Inbox（需要你的 Agent 排成卡片，可以直接回答、延後或打開；Ctrl+Shift+I）、Review（終端機旁邊就是這個 Agent 的 diff 與 commit 區）、Pair（兩個 Agent 各用自己的 worktree 並排，共用一個輸入列，比誰先做完；Ctrl+Shift+2）、AgentDesk Mac（選單列、浮動視窗與 Dock）。在設定 › Look 打開「Fun layouts」後，還有兩個好玩的版面：AgentDesk Classic（整個視窗用字元畫成單色終端機）與 Garden（每個 Agent 是一隻自己畫的小動物，動作代表它的狀態）。畫法都是 AgentDesk 自己的，共用同一套間距、字級、陰影與動畫規則，並遵守 Windows 的「減少動畫」設定。
+- **遠端機器**：透過 `ssh <目標> agentctl bridge`，另一台機器的空間與 Agent 會出現在同一個側欄。
+- **版面**：內建 7 種，也能用 JSON 自訂。AgentDesk（預設的工作區）、終端機（Terminals：可改成直角、調整間距、用鍵盤調整面板大小）、舞台（Stage：一個 Agent 放大在舞台上，其他的在下方排成即時縮圖；Ctrl+Shift+M）、收件匣（Inbox：需要你的 Agent 排成卡片，可以直接回答、稍後提醒或打開；Ctrl+Shift+I）、審閱（Review：終端機旁邊就是這個 Agent 的差異與提交區；Ctrl+Shift+R）、配對（Pair：兩個 Agent 各用自己的 worktree 並排，共用一個輸入列，比誰先做完；Ctrl+Shift+2）、AgentDesk Mac（選單列、浮動視窗與 Dock）。在「設定 › 外觀」打開「趣味版面」後，還有兩個好玩的版面：AgentDesk Classic（整個視窗用字元畫成單色終端機）與花園（Garden：每個 Agent 是一隻自己畫的小動物，動作代表它的狀態）。所有版面共用同一套間距、字級、陰影與動畫規則，並遵守系統的減少動態效果設定。
 - **專注模式**：Ctrl+Shift+. 只留目前的終端機，底下一條細列用小點顯示其他 Agent；有 Agent 需要你時視窗邊緣會亮，也照樣播放提示音。
 - **時間軸**：Ctrl+Shift+H 看每個 Agent 什麼時候在工作、在等你、做完。agent-host 只記時間與狀態（最多 24 小時），關掉視窗也繼續記；`agentctl timeline` 可以在命令列看同樣的紀錄。
 - **主題與 mod**：AgentDesk 自己的主題、herdr 的主題，以及為版面配好的主題。外觀可以依時間切換淺色與深色（固定時間，或依你輸入的緯度算日出日落；不連網、不用定位）。主題編輯器可以複製主題、即時預覽並檢查對比。mod 用 C++ 寫（Windows 是 `mod.dll`，macOS 是 `mod.dylib`），可以加命令、面板與通知。
-  上面的快捷鍵是 Windows 的；macOS 把 Ctrl 換成 Cmd。
+- **介面語言**：English、繁體中文、简体中文、日本語，在「設定 › 外觀 › 介面語言」切換，選了立即生效；終端機裡的內容不翻譯。
+- **貼上任何東西**：終端機裡可以貼文字、在檔案總管或 Finder 複製的檔案（貼成路徑），以及截圖等圖片（存成 PNG 後貼上路徑，Claude Code 與 Codex 會當成附加圖片）。
 - **更新不中斷終端機**：AgentDesk 可以自我更新，agent-host 也可以單獨更新：新的 host 會接手所有終端機，裡面的程式繼續執行。沒有內建的更新伺服器，要設定 `AGENTDESK_RELEASES_URL` 才會檢查。
+
+上面的快速鍵是 Windows 的；macOS 把 Ctrl 換成 Cmd。
 
 第一次使用可以先看附截圖的[操作手冊](docs/manual/README.md)；完整的使用說明見 [docs/user-guide.md](docs/user-guide.md)。
 
@@ -71,7 +74,7 @@ AgentDesk 由三個程式組成：
 ### macOS
 
 1. 解壓 `AgentDesk-<版本>-macos-arm64.zip`，把 `AgentDesk.app` 移到「應用程式」。
-2. app 是 ad-hoc 簽章，不是 Developer ID，所以第一次開啟要按住 Control 點選 → 打開（或到「系統設定」→「隱私權與安全性」→「仍要打開」）。
+2. app 是 ad-hoc 簽章，不是 Developer ID，第一次開啟會被擋下。macOS 15 以上：先開一次，再到「系統設定 › 隱私權與安全性」按「強制打開」。macOS 14 以前：按住 Control 點 app，選「打開」。
 3. 打開 AgentDesk。終端機會取得登入 shell 的 `PATH`，所以即使從 Finder 啟動，也找得到用 Homebrew 或 npm 裝的程式。
 
 ### 檔案位置
@@ -86,17 +89,17 @@ AgentDesk 由三個程式組成：
 
 ## 快速上手
 
-1. 新開的面板一開始是 shell。`cd` 到專案資料夾，space 名稱與分支會跟著變。
+1. 新開的面板一開始是 shell。`cd` 到專案資料夾，空間名稱與分支會跟著變。
 2. 輸入 `claude` 或 `codex` 啟動 Agent。它需要你的時候，側欄的 Agents 區會標出來並播放提示音。
-3. 分割、開分頁與 space：
+3. 分割、開分頁與空間：
 
    | | Windows | macOS |
    |---|---|---|
    | 往右／往下分割 | Ctrl+Shift+O／Ctrl+Shift+E | ⌘D／⇧⌘D |
-   | 新分頁／新 space | Ctrl+Shift+T／Ctrl+Shift+N | ⌘T／⌘N |
+   | 新分頁／新空間 | Ctrl+Shift+T／Ctrl+Shift+N | ⌘T／⌘N |
    | 命令面板 | Ctrl+Shift+P | ⇧⌘P |
-   | 跳到 space、分頁或 Agent | Ctrl+Shift+K | ⌘P |
-   | 所有快捷鍵 | Ctrl+Shift+/ | ⌘/ |
+   | 跳到空間、分頁或 Agent | Ctrl+Shift+K | ⌘P |
+   | 所有快速鍵 | Ctrl+Shift+/ | ⌘/ |
    | 設定 | Ctrl+, | ⌘, |
 
 4. 關掉視窗，工作照常執行。再打開 AgentDesk 就會接回來。
@@ -114,7 +117,7 @@ agentctl update                         # 更換 agent-host，終端機繼續執
 agentctl --skill                        # 給在 AgentDesk 裡執行的 Agent 看的說明
 ```
 
-加上 `--json` 時，stdout 只有結果。退出碼：0 成功、2 參數錯誤、3 連不上 host、4 找不到或名稱歧義、5 被拒絕、6 啟動失敗、7 逾時。`send` 沒加 `--enter` 就不會按 Enter。
+加上 `--json` 時，stdout 只有結果。結束代碼：0 成功、2 參數錯誤、3 連不上 host、4 找不到或名稱歧義、5 被拒絕、6 啟動失敗、7 逾時。`send` 沒加 `--enter` 就不會按 Enter。
 
 ## 從原始碼建置
 
@@ -188,11 +191,16 @@ build/<preset>/tests/unit_tests --gtest_filter='VtEngine.*'
 | [docs/integrations/agent-hooks.md](docs/integrations/agent-hooks.md) | 安裝 Agent 狀態 hook |
 | [docs/release.md](docs/release.md) | 發布流程 |
 | [docs/compatibility.md](docs/compatibility.md) | 相容性矩陣 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 參與開發：建置、測試、程式風格、提交流程（英文） |
+| [docs/design/design-concept.md](docs/design/design-concept.md) | 設計概念（給新加入的開發者） |
+| [docs/design/use-cases.md](docs/design/use-cases.md) | 使用情境 UC-01～UC-21 |
+| [docs/design/i18n-plan.md](docs/design/i18n-plan.md) | 介面多語系的做法 |
+| [docs/research/herdr-app/code-map.md](docs/research/herdr-app/code-map.md) | 程式與 herdr-app 原始碼的對照 |
 | [CLAUDE.md](CLAUDE.md) | 給 Claude Code 的專案指南：指令、架構、不變式 |
 
 ## 隱私與網路
 
-AgentDesk 沒有預設伺服器。只有設定 `AGENTDESK_RELEASES_URL` 才會檢查更新；只有設定 `AGENTDESK_TELEMETRY_URL` 才會送出匿名的每日使用統計（設定 › Privacy 會逐字顯示要送的內容，也可以關閉；設定 `DO_NOT_TRACK` 同樣會關閉）。意見回饋只能複製或存成檔案，不會送出。診斷紀錄不會包含你輸入的內容。
+AgentDesk 沒有預設伺服器。只有設定 `AGENTDESK_RELEASES_URL` 才會檢查更新；只有設定 `AGENTDESK_TELEMETRY_URL` 才會送出匿名的每日使用統計（「設定 › 隱私」會逐字顯示要送的內容，也可以關閉；設定 `DO_NOT_TRACK` 同樣會關閉）。意見回饋只能複製或存成檔案，不會送出。診斷紀錄不會包含你輸入的內容。
 
 ## 授權
 
