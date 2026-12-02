@@ -2,6 +2,20 @@
 
 依設計文件 10.3：每次 release 記錄環境、Agent CLI 版本與測試結果。不以 shell 通過取代 Agent 驗收。沒有實測的項目寫「未實測」，不沿用前一版的結果。
 
+## 0.4.0（2026-12-02）
+
+GitHub Release `v0.4.0`（pre-release），由 `.github/workflows/release.yml` 建置、測試、打包。和 0.3.0 相比：終端機可以貼上圖片（存成 PNG 後貼上路徑）；macOS 的 mod SDK 修正（範例建得出 `mods/<name>/mod.dylib`，打包時不再把範例攤平）；文件審閱修正。依賴與隨附 ConPTY 的版本不變。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| 平台 | Windows x64（GitHub Actions `windows-2025` runner） | Apple Silicon，最低 macOS 13；GitHub Actions `macos-15` runner |
+| 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
+| 依賴 | 同 0.3.0 | 同 0.3.0 |
+| 自動測試 | ctest 542／542（`main` 的 CI，cc4b55f；release workflow 的結果見該次執行） | ctest 475／475（同上；本機另跑 475／475） |
+| 打包檢查 | `smoke_zip`（release workflow） | 只檢查 zip 產生；未跑 smoke test。mod SDK 的三個範例在 Mac 上建置成功（打包前以相同的檔案配置驗證） |
+| 貼上圖片 | 只有編譯與單元測試，未實機貼過 | PNG、TIFF 圖片與文字的貼上在 Mac 上以隔離的 host 實測（status 2026-12-02） |
+| Claude Code、Codex CLI | 未實測（圖片路徑會被當成附加圖片，是依兩者的行為推定，未用實際 Agent 確認） | 未實測 |
+
 ## 0.3.0（2026-12-01）
 
 GitHub Release `v0.3.0`（pre-release），由 `.github/workflows/release.yml` 建置、測試、打包。和 0.2.0 相比新增介面多語系（英文、繁中、簡中、日文）；vcpkg baseline 與隨附 ConPTY 的版本不變。

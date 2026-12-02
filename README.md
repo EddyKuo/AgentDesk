@@ -17,7 +17,7 @@ AgentDesk is a native workbench for AI coding agents on Windows 11 and macOS. Ru
 
 The interface and behaviour are ported from the source of [herdr-app](https://github.com/herdrdev/herdr-app) and rewritten in C++. AgentDesk does not aim for protocol compatibility with herdr.
 
-Current version: 0.3.0. Platforms: Windows 11 x64, and macOS 13 Ventura or later on Apple Silicon.
+Current version: 0.4.0. Platforms: Windows 11 x64, and macOS 13 Ventura or later on Apple Silicon.
 
 ## How it works
 
