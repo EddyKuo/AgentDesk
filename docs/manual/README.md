@@ -73,6 +73,15 @@ AgentDesk 由兩個程式組成：你看到的視窗（agent-ui），以及在�
 
 想讓好幾個 Agent 在同一個 repo 平行工作、又不互相干擾，可以用「新增 worktree…」：輸入分支名稱，AgentDesk 會建立一個獨立的 checkout，開成新空間。
 
+**複製與貼上**：和一般程式一樣，Windows 用 Ctrl+C／Ctrl+V，macOS 用 ⌘C／⌘V。
+
+- 用滑鼠拖曳選取終端機裡的文字，放開就已經複製好了；雙擊選一個字，三擊選一整行。
+- Windows 上沒有選取文字時，Ctrl+C 會送給程式當成中斷（停止正在跑的指令），有選取時才是複製。macOS 的 ⌘C 只負責複製，要中斷程式按 ⌃C。
+- 貼上的東西可以是：
+  - 文字：照原樣貼上；超過一行時會先讓你確認。
+  - 在檔案總管或 Finder 複製的檔案：貼成它們的路徑。
+  - 截圖或從瀏覽器複製的圖片：AgentDesk 先存成 PNG 檔，再貼上檔案路徑。Claude Code 和 Codex 收到圖片路徑會當成附加的圖片。這些檔案放在系統的暫存資料夾，7 天後自動刪掉。
+
 ## 4. Agent 需要你的時候
 
 Agent 停下來問你問題或要求權限時，會發生這幾件事：
@@ -182,19 +191,58 @@ Ctrl+Shift+K／⌘P 是「前往」：搜尋空間、分頁或 Agent，直接跳
 
 ## 11. 常用快捷鍵
 
+忘了哪個鍵時，按 Ctrl+Shift+/（macOS：⌘/）會列出目前所有的快捷鍵。
+
+**複製、貼上與終端機**
+
+| 動作 | Windows | macOS |
+|---|---|---|
+| 複製選取的文字 | Ctrl+C（有選取時） | ⌘C |
+| 貼上文字、檔案或圖片 | Ctrl+V | ⌘V |
+| 中斷正在跑的指令 | Ctrl+C（沒有選取時） | ⌃C |
+| 全選終端機內容（含捲動紀錄） | — | ⌘A |
+| 在終端機裡搜尋 | Ctrl+Shift+F | ⌘F |
+| 刪掉前一個字 | Ctrl+Backspace | ⌥Backspace |
+| 往前／往後跳一個字 | Ctrl+←／Ctrl+→ | ⌥←／⌥→ |
+| 跳到行首／行尾 | Home／End | ⌘←／⌘→ |
+
+Windows 上也可以用 Ctrl+Shift+C／Ctrl+Shift+V（和 Windows Terminal 相同），或 Ctrl+Insert／Shift+Insert。
+
+**分頁與空間**
+
+| 動作 | Windows | macOS |
+|---|---|---|
+| 新分頁／關閉分頁 | Ctrl+Shift+T／Ctrl+Shift+W | ⌘T／⌘W |
+| 上一個／下一個分頁 | Ctrl+Shift+Tab／Ctrl+Tab | ⌃⇧Tab／⌃Tab |
+| 跳到第 N 個分頁 | Ctrl+1～9 | ⌘1～9 |
+| 新空間 | Ctrl+Shift+N | ⌘N |
+| 上一個／下一個空間 | Ctrl+Shift+PgUp／Ctrl+Shift+PgDn | ⌥⌘[／⌥⌘] |
+| 跳到第 N 個空間 | Alt+1～9 | ⌃1～9 |
+| 重新命名分頁／空間 | F2／Shift+F2 | F2／⇧F2 |
+
+**面板與 Agent**
+
+| 動作 | Windows | macOS |
+|---|---|---|
+| 往右／往下分割 | Ctrl+Shift+O／Ctrl+Shift+E | ⌘D／⇧⌘D |
+| 關閉面板 | Ctrl+Shift+X | ⇧⌘W |
+| 放大或還原面板 | Ctrl+Shift+Z | ⇧⌘Enter |
+| 移到旁邊的面板 | Alt+方向鍵 | ⌥⌘方向鍵 |
+| 上一個／下一個 Agent | Alt+↑／Alt+↓ | ⌘[／⌘] |
+
+**找功能、版面與視窗**
+
 | 動作 | Windows | macOS |
 |---|---|---|
 | 命令面板 | Ctrl+Shift+P | ⇧⌘P |
 | 前往空間、分頁或 Agent | Ctrl+Shift+K | ⌘P |
-| 新分頁／新空間 | Ctrl+Shift+T／Ctrl+Shift+N | ⌘T／⌘N |
-| 往右／往下分割 | Ctrl+Shift+O／Ctrl+Shift+E | ⌘D／⇧⌘D |
-| 放大或還原面板 | Ctrl+Shift+Z | ⇧⌘Enter |
-| 上一個／下一個 Agent | Alt+↑／Alt+↓ | ⌘[／⌘] |
 | 隱藏或顯示側欄 | Ctrl+Shift+B | ⌘B |
 | 切換版面 | Ctrl+Shift+L | ⇧⌘L |
-| 在終端機裡搜尋 | Ctrl+Shift+F | ⌘F |
+| 舞台／收件匣版面 | Ctrl+Shift+M／Ctrl+Shift+I | ⇧⌘M／⇧⌘I |
+| 放大／縮小／還原字級 | Ctrl+=／Ctrl+-／Ctrl+0 | ⌘=／⌘-／⌘0 |
 | 設定 | Ctrl+, | ⌘, |
 | 所有快捷鍵 | Ctrl+Shift+/ | ⌘/ |
+| 快捷鍵與版面改壞了，全部重設 | Ctrl+Alt+Shift+Esc | ⌃⌥⇧Esc |
 
 每個快捷鍵都可以在 `keys.json` 裡改：「設定 › 外觀 › 快速鍵 › 編輯 keys.json」。
 

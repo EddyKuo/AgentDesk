@@ -782,6 +782,7 @@ tabbar.new_menu.open_worktree,Open worktree…,開啟 worktree…,打开 worktre
 tabbar.new_menu.start_agent,Start an agent,啟動 Agent,启动 Agent,エージェントを起動,"""+"" menu: section caption",
 terminal.menu.find,Find...,尋找...,查找...,検索...,terminal right-click menu,
 terminal.menu.rename_pane,Rename pane...,重新命名面板...,重命名窗格...,ペインの名前を変更...,terminal right-click menu,
+terminal.notice.image_failed,Could not save the copied image for pasting,無法儲存要貼上的圖片,无法保存要粘贴的图片,貼り付ける画像を保存できませんでした,terminal tooltip after pasting an image fails,
 terminal.notice.paste_nul,Paste rejected: contains NUL,已拒絕貼上：內容含有 NUL,已拒绝粘贴：内容包含 NUL,貼り付けを拒否しました：NUL が含まれています,terminal tooltip after a refused paste,
 terminal.notice.paste_too_large,Paste rejected: larger than 1 MiB,已拒絕貼上：超過 1 MiB,已拒绝粘贴：超过 1 MiB,貼り付けを拒否しました：1 MiB を超えています,terminal tooltip after a refused paste,
 terminal.notice.paths_unsafe,Paths containing control characters cannot be pasted safely,含有控制字元的路徑無法安全貼上,包含控制字符的路径无法安全粘贴,制御文字を含むパスは安全に貼り付けできません,terminal tooltip after dropping files,

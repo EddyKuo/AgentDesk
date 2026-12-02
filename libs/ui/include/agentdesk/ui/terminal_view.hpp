@@ -91,7 +91,9 @@ private:
     void request_paste(TerminalSource& source, std::string text);
     // full (terminal.paste): copied files as quoted paths, text, else an image alone as Ctrl+V.
     // !full (terminal.paste_image, Ctrl+V): text, else Ctrl+V.
-    void paste_clipboard(TerminalSource& source, bool full);
+    // forward_key: Ctrl+V; with nothing to paste the program gets the key.
+    void paste_clipboard(TerminalSource& source, bool forward_key);
+    void paste_image(TerminalSource& source);
     void paste_paths(TerminalSource& source, const std::vector<std::string>& paths);
     void draw_paste_popup(TerminalSource& source);
     void draw_context_menu(TerminalSource& source, const terminal::ScreenSnapshot& snap);

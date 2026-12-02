@@ -46,6 +46,7 @@ set(_ui_sources
     src/design_tokens.cpp
     src/garden.cpp
     src/i18n.cpp
+    src/clipboard.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/layout_defaults.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/i18n_strings.cpp)
 # What differs per system lives in its own files (*_win.cpp; *_posix.cpp and macos/*.mm, ADR-30)
@@ -86,7 +87,7 @@ if(APPLE)
     target_link_libraries(agentdesk_ui PRIVATE agentdesk::modapi lunasvg::lunasvg
         "-framework AppKit" "-framework CoreText" "-framework CoreFoundation" "-framework Carbon")
 else()
-    target_link_libraries(agentdesk_ui PRIVATE agentdesk::modapi shell32 ole32 bcrypt shcore lunasvg::lunasvg)
+    target_link_libraries(agentdesk_ui PRIVATE agentdesk::modapi shell32 ole32 windowscodecs bcrypt shcore lunasvg::lunasvg)
 endif()
 target_link_libraries(agentdesk_ui PUBLIC imgui::imgui agentdesk::terminal agentdesk::host agentdesk::ipc agentdesk::protocol)
 

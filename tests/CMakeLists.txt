@@ -14,6 +14,7 @@ set(_unit_sources
     unit/vt_engine_test.cpp
     unit/vt_handover_test.cpp
     unit/input_mapping_test.cpp
+    unit/clipboard_test.cpp
     unit/protocol_test.cpp
     unit/remote_screen_test.cpp
     unit/workspace_test.cpp

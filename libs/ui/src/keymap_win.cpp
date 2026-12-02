@@ -63,7 +63,8 @@ constexpr std::pair<const char*, const char*> kTerminal[] = {
     {"ctrl-shift-v", "terminal.paste"},
     {"shift-insert", "terminal.paste"},
     {"ctrl-shift-f", "terminal.search"},
-    // terminal.paste_image: the clipboard text, else Ctrl+V so the program reads the clipboard.
+    // terminal.paste_image: like terminal.paste (files, text, an image as a PNG path); with nothing
+    // to paste, Ctrl+V goes to the program.
     {"ctrl-v", "terminal.paste_image"},
     {"ctrl-backspace", "send:\x17"},
     {"ctrl-left",

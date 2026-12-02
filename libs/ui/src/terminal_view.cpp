@@ -80,7 +80,8 @@ CellColors colors_of(const terminal::Cell& cell, const TerminalTheme& theme) {
                                   (static_cast<std::uint64_t>(reverse) << 61);
         Slot& slot = cache[static_cast<std::size_t>((key ^ (key >> 29) ^ (key >> 47)) % cache.size())];
         if (!slot.used || slot.key != key) {
-            const auto p = classic::mono_cell(out.fg, out.bg, cell.default_fg, cell.default_bg, reverse, *theme.mono);
+            const auto p =
+                classic::mono_cell(out.fg, out.bg, cell.default_fg, cell.default_bg, reverse, *theme.mono);
             slot = {key, true, {p.fg, p.bg}};
         }
         out = slot.out;
@@ -600,22 +601,47 @@ void TerminalView::paste_paths(TerminalSource& source, const std::vector<std::st
         notice_ = "terminal.notice.paths_unsafe";
 }
 
-void TerminalView::paste_clipboard(TerminalSource& source, bool full) {
+void TerminalView::paste_clipboard(TerminalSource& source, bool forward_key) {
     const ClipboardContent clip = read_clipboard();
-    if (full && !clip.files.empty()) {
-        paste_paths(source, clip.files);  // copied files paste as if dropped
+    switch (choose_paste(clip)) {
+        case PasteKind::kFiles:
+            paste_paths(source, clip.files);  // copied files paste as if dropped
+            return;
+        case PasteKind::kText:
+            // Windows console programs expect the terminal to paste clipboard text.
+            request_paste(source, *clip.text);
+            return;
+        case PasteKind::kImage:
+            paste_image(source);
+            return;
+        case PasteKind::kNothing:
+            break;
+    }
+    // Ctrl+V with nothing to paste is the program's own key (vim, readline's quoted insert).
+    if (forward_key) {
+        scroll_offset_ = 0;
+        source.send(host::TextInput{std::u32string(1, U'v'), terminal::kModCtrl});
+    }
+}
+
+void TerminalView::paste_image(TerminalSource& source) {
+    // Saved as a PNG file whose path is pasted, the way a dropped image arrives: Claude Code and
+    // Codex attach an image path, and it works for any program, not only those that read the
+    // clipboard themselves.
+    const auto dir = pasted_image_dir();
+    std::error_code ec;
+    if (dir.empty() || (!std::filesystem::create_directories(dir, ec) && ec)) {
+        notice_ = "terminal.notice.image_failed";
         return;
     }
-    if (clip.text) {
-        // Windows console programs expect the terminal to paste clipboard text.
-        request_paste(source, *clip.text);
+    prune_pasted_images(dir, std::filesystem::file_time_type::clock::now(), std::chrono::hours(24 * 7));
+    const auto file = dir / pasted_image_name(std::chrono::system_clock::now());
+    if (!save_clipboard_image(file)) {
+        notice_ = "terminal.notice.image_failed";
         return;
     }
-    if (full && !clip.image)
-        return;
-    // An image alone (a screenshot): Ctrl+V, so the program reads the clipboard itself.
-    scroll_offset_ = 0;
-    source.send(host::TextInput{std::u32string(1, U'v'), terminal::kModCtrl});
+    const auto u8 = file.u8string();
+    paste_paths(source, {std::string(u8.begin(), u8.end())});
 }
 
 void TerminalView::run_command(const std::string& cmd, TerminalSource& source,
@@ -626,9 +652,9 @@ void TerminalView::run_command(const std::string& cmd, TerminalSource& source,
     } else if (cmd == "terminal.copy") {
         copy_selection(snap);
     } else if (cmd == "terminal.paste") {
-        paste_clipboard(source, true);
-    } else if (cmd == "terminal.paste_image") {
         paste_clipboard(source, false);
+    } else if (cmd == "terminal.paste_image") {
+        paste_clipboard(source, true);
     } else if (cmd == "terminal.search") {
         open_search();
     } else if (cmd == "terminal.select_all") {
@@ -1238,7 +1264,7 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
         open_context_menu_ = true;
     // Middle-click pastes when the program doesn't take it.
     if (item.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle) && !report_mouse && source.can_input())
-        paste_clipboard(source, true);
+        paste_clipboard(source, false);
 
     // Paint.
     ImDrawList* dl = ImGui::GetWindowDrawList();
