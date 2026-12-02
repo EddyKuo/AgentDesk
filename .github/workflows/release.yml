@@ -174,8 +174,14 @@ jobs:
           cd dist
           win="AgentDesk-$VERSION-win-x64.zip"
           mac="AgentDesk-$VERSION-macos-arm64.zip"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           {
             echo "## Downloads"
+            echo
+            echo "- **Windows 11 x64**: [$win]($base/$win)"
+            echo "- **macOS, Apple Silicon**: [$mac]($base/$mac)"
+            echo
+            echo "The same files are listed under *Assets* at the bottom of this page."
             echo
             echo "| File | Platform | SHA-256 |"
             echo "|---|---|---|"
@@ -185,15 +191,14 @@ jobs:
             echo "## Before you run it"
             echo
             echo "- **Windows**: the programs are not code-signed, so SmartScreen may show \"Windows protected your PC\". Choose *More info*, then *Run anyway*."
-            echo "- **macOS**: the app is signed ad hoc and not notarized. After unzipping, run \`xattr -dr com.apple.quarantine AgentDesk.app\` once, or right-click the app and choose *Open*."
+            echo "- **macOS**: the app is signed ad hoc and not notarized, so macOS blocks the first start. On macOS 15 and later, try to open it once, then click *Open Anyway* in System Settings › Privacy & Security; on macOS 14 and earlier, Control-click the app and choose *Open*. Or run \`xattr -dr com.apple.quarantine AgentDesk.app\` once after unzipping."
           } > ../notes.md
           cat ../notes.md
 
+      # A regular release marked Latest, so the repository page and releases/latest point at its
+      # downloads (a pre-release is never "Latest" and does not show there).
       - name: Create the release
         run: |
-          major=${VERSION%%.*}
-          pre=""
-          [ "$major" = "0" ] && pre="--prerelease"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag $pre \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "AgentDesk $VERSION" --notes-file notes.md --generate-notes \
             "dist/AgentDesk-$VERSION-win-x64.zip" "dist/AgentDesk-$VERSION-macos-arm64.zip"

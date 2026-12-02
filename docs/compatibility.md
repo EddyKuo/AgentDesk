@@ -4,7 +4,7 @@
 
 ## 0.4.0（2026-12-02）
 
-GitHub Release `v0.4.0`（pre-release），由 `.github/workflows/release.yml` 建置、測試、打包。和 0.3.0 相比：終端機可以貼上圖片（存成 PNG 後貼上路徑）；macOS 的 mod SDK 修正（範例建得出 `mods/<name>/mod.dylib`，打包時不再把範例攤平）；文件審閱修正。依賴與隨附 ConPTY 的版本不變。
+GitHub Release `v0.4.0`（一般 release，標為 Latest；發布時是 pre-release，2026-12-02 改掉），由 `.github/workflows/release.yml` 建置、測試、打包。和 0.3.0 相比：終端機可以貼上圖片（存成 PNG 後貼上路徑）；macOS 的 mod SDK 修正（範例建得出 `mods/<name>/mod.dylib`，打包時不再把範例攤平）；文件審閱修正。依賴與隨附 ConPTY 的版本不變。
 
 | 項目 | Windows | macOS |
 |---|---|---|
