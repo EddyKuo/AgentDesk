@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.7｜日期：2026-12-01｜產品版本 0.2.0｜需求契約：`contracts/approved/PRD.md` 5.2.0
+版本 v3.8｜日期：2026-12-02｜產品版本 0.2.0｜需求契約：`contracts/approved/PRD.md` 5.2.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.8 | 2026-12-02 | 終端機貼上可以貼圖片（7.9）：剪貼簿的圖片存成 PNG，貼上它的路徑，Claude Code 與 Codex 會當成附加圖片。複製的檔案、文字、圖片在 ⌘V／Ctrl+Shift+V 與 Ctrl+V 都依同樣順序處理 |
 | 3.7 | 2026-12-01 | 新增介面多語系（7.26、ADR-46）：英文、繁中、簡中、日文，翻譯表內建在 agent-ui，設定裡選了就立即切換 |
 | 3.6 | 2026-11-26 | macOS 關閉終端機時，也以 session id 找出 shell 已結束後留下、在其他 process group 的 job（第 8 章）。之前只靠終端機列舉，shell 一結束，kernel 就把終端機和 session 分開，這些 job 會一直執行下去 |
 | 3.5 | 2026-11-26 | host 每次啟動都偵測 profile：新裝的程式自動加入，使用者刪掉的不加回來，程式不在了就不列出（3.2）。macOS 的 shell 只列常用的（登入 shell、zsh、bash、fish、nu、pwsh、elvish、xonsh），sh、dash、csh、tcsh、ksh 只在是登入 shell 時列出（3.2、9） |
@@ -615,7 +616,7 @@ sequenceDiagram
 | 重設快捷鍵與版面 | Ctrl+Alt+Shift+Esc | 同左 |
 | 終端機：複製、貼上 | Ctrl+Shift+C、Ctrl+Insert；Ctrl+Shift+V、Shift+Insert；有選取時 Ctrl+C 複製 | ⌘C、⌘V |
 | 終端機：搜尋、全選 | Ctrl+Shift+F | ⌘F、⌘A |
-| 終端機：貼圖片 | Ctrl+V | ⌃V |
+| 終端機：貼上（剪貼簿什麼都沒有時把按鍵交給程式） | Ctrl+V | ⌃V |
 | 終端機：刪前一個字、逐字移動 | Ctrl+Backspace、Ctrl+←／→ | ⌥Backspace、⌥←／→ |
 | 終端機：行首、行尾、刪到行首 | — | ⌘←、⌘→、⌘Backspace |
 
@@ -675,7 +676,7 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 - **選取**：拖曳、雙擊選字、三擊選行，含歷史；拖出邊緣時每 50 ms 自動捲動 1～5 行；放開即複製。按住 Shift 時不把滑鼠交給程式而是選取。程式沒讀滑鼠時中鍵貼上。
 - **滑鼠**：程式開啟滑鼠回報（DECSET 1000／1002／1003）時，點擊、拖曳、移動與滾輪以 SGR 編碼送給程式。滾輪：在 alternate screen 且程式沒讀滑鼠時送方向鍵；否則捲動歷史，每格 3 行 × `scroll_speed`。右鍵預設開選單，可改成交給程式（`terminal.right_click`），Shift＋右鍵一定開選單。
 - **搜尋**：畫面與歷史（最多 5000 行，向 host 分頁讀取），ASCII 不分大小寫；從最新的符合處開始，Enter 往舊、Shift+Enter 往新，Esc 關閉。
-- **貼上**：超過 1 MiB 或含 NUL 拒絕；多行先確認（預覽 4 KB）；依終端機模式加 bracketed paste。複製或拖進來的檔案貼成加引號的路徑。`terminal.paste_image`：剪貼簿有文字就貼文字；只有圖片時送 Ctrl+V，讓程式自己讀剪貼簿。
+- **貼上**：超過 1 MiB 或含 NUL 拒絕；多行先確認（預覽 4 KB）；依終端機模式加 bracketed paste。複製或拖進來的檔案貼成加引號的路徑。剪貼簿的內容依序處理：複製的檔案貼路徑；再來是文字；只有圖片，或文字只是一個連結（瀏覽器複製圖片時會附上）或空白時，把圖片存成 PNG 再貼上它的路徑。圖片放在暫存資料夾的 `AgentDesk/pastes/`，每次貼圖片時刪掉超過 7 天的；存不了時顯示提示。試算表、投影片這類同時放了文字和圖片的內容貼文字。macOS 只有 RTF 時貼它的純文字。`terminal.paste` 與 `terminal.paste_image`（Ctrl+V）的差別只在剪貼簿沒有可貼的東西時，後者把 Ctrl+V 交給程式（vim、shell 的 quoted insert）。之前只有圖片時是送 Ctrl+V 讓程式自己讀剪貼簿，只對會讀剪貼簿的程式有效，文字和圖片同時存在時圖片會被忽略。遠端機器上的終端機收到的是這台電腦的路徑，對方讀不到（拖進來的檔案也一樣）。
 - **剪貼簿**：程式不能寫入（OSC 52 不註冊回呼）。
 - **連結**：按住 Ctrl（macOS 是 Cmd）移上去出現手形游標，點擊才開啟；OSC 8 超連結優先於文字比對。比對規則照 Ghostty；允許的 scheme：https、http、mailto、ftp、file、ssh、git、tel、magnet、ipfs、ipns、gemini、gopher、news。路徑（絕對、相對目前資料夾、`~/`、`$HOME`、`$PWD`、其他環境變數）必須存在；去掉結尾的句點與 `:行[:欄]`。`file:` URL 必須指向這台電腦上存在的檔案（Windows 的 UNC 不探測）。程式與指令檔不執行：Windows 對 .exe、.com、.bat、.cmd、.ps1、.psm1、.vbs、.vbe、.js、.jse、.wsf、.wsh、.msi、.msp、.scr、.lnk、.pif、.hta、.cpl、.reg、.url 改用 `explorer /select` 標出，並去掉結尾的句點與空白、拒絕檔案串流的冒號；macOS 對 .app、.command、.sh、.tool、.pkg、.dmg、.workflow、.scpt、.jar、.terminal、.py、.rb、.pl 與任何可執行檔改用 `open -R` 標出。
 - **尺寸**：面板寬高換算成欄列，拖曳時合併約 50 ms；字型與 DPI 改變也觸發 resize。只有控制者會送 resize；唯讀的面板裁切顯示。
