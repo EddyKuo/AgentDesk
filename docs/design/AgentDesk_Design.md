@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.8｜日期：2026-12-02｜產品版本 0.4.0｜需求契約：`contracts/approved/PRD.md` 5.2.0
+版本 v3.9｜日期：2026-12-09｜產品版本 0.4.0｜需求契約：`contracts/approved/PRD.md` 5.2.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.9 | 2026-12-09 | 新增半透明視窗（7.27、ADR-47）：設定 › Look 的「Translucent window」與不透明度，側欄、分頁列和終端機透出模糊的桌面。只有 Windows；視窗在建立時決定能不能半透明，從不透明打開要重開 AgentDesk 才生效 |
 | 3.8 | 2026-12-02 | 終端機貼上可以貼圖片（7.9）：剪貼簿的圖片存成 PNG，貼上它的路徑，Claude Code 與 Codex 會當成附加圖片。複製的檔案、文字、圖片在 ⌘V／Ctrl+Shift+V 與 Ctrl+V 都依同樣順序處理 |
 | 3.7 | 2026-12-01 | 新增介面多語系（7.26、ADR-46）：英文、繁中、簡中、日文，翻譯表內建在 agent-ui，設定裡選了就立即切換 |
 | 3.6 | 2026-11-26 | macOS 關閉終端機時，也以 session id 找出 shell 已結束後留下、在其他 process group 的 job（第 8 章）。之前只靠終端機列舉，shell 一結束，kernel 就把終端機和 session 分開，這些 job 會一直執行下去 |
@@ -993,6 +994,17 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 - **覆蓋檔**：啟動時讀資料夾的 `lang/<代碼>.json`（`{"key": "文字"}`），蓋過內建譯文；不認得的 key、`{n}` 與英文不同的譯文略過並寫到 stderr。
 - **不翻譯**：終端機內容、使用者取的名稱、主題與 mod 的文字、命令 id、`keys.json`、host 傳來的訊息、log 與崩潰記錄、快捷鍵名稱。
 
+### 7.27 半透明視窗（ADR-47）
+
+使用者要求加上半透明效果（2026-12-09）。herdr 的做法是 `window_blur` 加上 `terminal_opacity`，背景透明、介面外框帶一點透明度（觀察自 herdr 的設定說明，見 `docs/research/herdr-updates-2026-12.md`）。AgentDesk 的做法如下：
+
+- **設定**：`ui.json` 的 `translucent`（預設 `false`）與 `window_opacity`（0.3～1.0，預設 0.8）。設定 › Look 的「Translucent window」開關，打開後多一列「Opacity」（每次 5%）。只在 Windows 出現（`window_offers_translucency()`）。
+- **畫在哪裡**：調色盤裡只有 `sidebar` 與 `term_bg` 乘上不透明度（`theme_commands.cpp` 的 `translucent_palette`）；根視窗不填底色，版面樹裡背景是 `canvas` 的節點不畫，終端機不再自己鋪一層底色（`TerminalTheme::fill_background`）。原因：半透明的顏色疊兩層就幾乎不透明，所以每塊區域只上一層。卡片、選單、對話框和提示維持不透明，文字才讀得清楚。
+- **Windows 的做法**：視窗用 DirectComposition 的 swap chain（`CreateSwapChainForComposition`，預乘 alpha），加上 `WS_EX_NOREDIRECTIONBITMAP`，底下就沒有會顯示成黑色的 redirection surface；模糊用 `SetWindowCompositionAttribute` 的 acrylic accent，顏色幾乎全透明，色調交給主題。每一格先清成全透明，ImGui 的混合方式畫在透明黑上正好是預乘的顏色。
+- **只在啟動時決定**：HWND swap chain 換成 composition 之後，前一個 swap chain 的最後一格會留在畫面上蓋住模糊，所以視窗建立時讀 `ui.json`（`saved_translucent()`）決定要哪一種。啟動時是半透明的視窗，執行中關掉或打開都在下一格生效；啟動時是不透明的視窗，打開後設定列改顯示「下次啟動 AgentDesk 時生效」。
+- **不透明時完全照舊**：沒打開的視窗仍用 HWND swap chain（`DXGI_SCALING_NONE`、拖拉時的填色），`screenshot_ui` 用的 PrintWindow 也讀得到；截圖和改動前相同（只差在畫面上的分支名稱）。composition 建立失敗時退回 HWND swap chain，設定列顯示要重開，畫面維持不透明。
+- **`--report`** 多一個 `translucent`：這個視窗現在是否半透明。
+
 ## 8. 安全與隱私
 
 | 項目 | 設計 |
@@ -1031,6 +1043,7 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 | 程式資源 | 執行檔旁的 `fonts\`、`sounds\`、`programs\`、`themes\`、`mods\` | `AgentDesk.app/Contents/Resources/` |
 | 更新 | `windows-x86_64`；PowerShell 重開 | `darwin-aarch64`；`/bin/sh` 加 `open` 重開 |
 | 打包 | zip（含 `conpty\`） | `.app`（ad-hoc 簽章）加 zip |
+| 半透明視窗 | DirectComposition＋acrylic 模糊（7.27） | 還沒有，設定不出現 |
 | 只有一邊有的 | WSL 發行版、隨附 ConPTY、Ctrl+Esc 攔截 | 設定 › Keyboard、⌘H／⌥⌘H |
 
 ## 10. 測試與驗收
@@ -1128,6 +1141,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-44 | 新版面在兩個平台的做法（2026-11-24） | 合併 Windows 端的版面與 macOS 端時的決定：(1) 視窗按鈕：macOS 保留系統的紅綠燈，AgentDesk 不畫自己的按鈕（`mac_window_buttons()`、`windows_window_buttons()` 都看 `window_draws_own_buttons()`），設定裡的「Window buttons」只在 Windows 出現；各版面頂端列靠 `clear_of_traffic_lights()` 讓開系統按鈕。(2) 系統呼叫：本機時間與時區、減少動畫、高對比、環境變數、取代檔案失敗的原因都加到 `desktop_os.hpp`，兩個平台各自實作。(3) 快捷鍵：macOS 的新版面切換鍵用 Cmd 加 Windows 的字母，單一版面的按鍵用 Cmd+Option，因為單獨的 Option 會輸入字元；寫死按鍵的測試分到 `tests/unit/win/` 與 `tests/unit/posix/`。(4) 編號：macOS 端的 ADR-30、ADR-31、FR-39、FR-40 有 62 個檔案引用，所以改 Windows 端的編號 | 使用者 2026-11-24 要求合併且不能改壞 macOS。macOS 端還沒有編譯過合併後的程式（12.2） |
 | ADR-45 | Windows 端改用中立的平台介面（2026-11-24） | 完成 `docs/design/platform-abstraction.md` 第 1～8 步。(1) `Session` 不再等原生 handle：根程序結束由 `Pty` 的回呼通知，actor 只等自己的佇列；Windows 用 `RegisterWaitForSingleObject`。(2) 隨附 ConPTY 的選擇收進平台層（`win::pty_conpty()`），`HostConfig`、`SessionConfig` 不再帶 `ConPtyApi`。(3) 一般子程序合為 `platform::Process`；host 的 git 與更新用的工具不放進 kill-on-close Job（`git gc` 之類會留在背景）。(4) Named Pipe 的安全設定與雙向身分檢查照舊，只是搬進 `StreamListener`。(5) 交接流程合為一份。(6) `FolderWatch` 與 `WindowHost` 不做成共用介面，沿用原本的做法，因為 macOS 端無法在這裡驗證。(7) 分成七個 commit：第 2、3 步和第 7、8 步各合成一個，交接邏輯另外一個；放在同一個 PR | 使用者 2026-11-24 要求完成審查列出的所有項目。對外行為、協定與檔案格式不變；macOS 端還沒有在實機編譯過（12.2） |
 | ADR-46 | 介面多語系，翻譯內建在 agent-ui（2026-12-01） | 使用者要求英文、繁中、簡中、日文，在介面上選了就換。翻譯表用一份 CSV（試算表能直接編輯，git diff 看得懂），建置時編進執行檔，所以不會缺檔；資料夾的 `lang/*.json` 可以覆蓋，改字不必重建。ImGui 元件的 id 原本由標籤文字算出來，換語言會讓 id 改變（彈出視窗關掉、狀態遺失、兩個標籤譯成同一個字時衝突），所以標籤一律用 `文字###key`。key 用字串加 ctest 檢查，不用產生 enum：少一個建置工具，改譯文只重編一個檔。英文是原文，畫面和之前完全相同；herdr 只有英文，其他語言是 AgentDesk 自己的延伸（ADR-15 的例外）。代價：key 打錯要到跑 ctest 才知道 |
+| ADR-47 | 半透明視窗用 DirectComposition，啟動時決定（2026-12-09） | 使用者要求加上半透明效果。考慮過的做法：(1) `DwmExtendFrameIntoClientArea` 加上 HWND swap chain：flip model 的 HWND swap chain 不理會 alpha，畫面還是不透明；(2) 分層視窗（`WS_EX_LAYERED`）：整個視窗一起變淡，文字也跟著淡，而且和 DX11 flip model 不相容；(3) DirectComposition swap chain 加系統模糊，也就是 herdr 的 GPUI 外殼的做法，選這個。執行中切換 swap chain 時，舊的 HWND swap chain 最後一格會留在 composition visual 下面，實測整片不透明，所以改成視窗建立時決定，不透明的視窗打開設定後要重開。不透明的視窗完全不走新路徑，截圖與 QA 工具照舊。模糊用的 `SetWindowCompositionAttribute` 沒有公開文件，找不到時只透明、不模糊。代價：從不透明打開要重開；macOS 還沒做；半透明時拖拉視窗邊緣，畫面會暫時拉伸到下一格畫好；高對比、亮色桌面下的可讀性要人工驗收。7.27 |
 
 ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提到的「設計文件 2.4」等章節編號是 v2.21 的，對照舊版 `docs/archive/AgentDesk_Design_v2.21.md`。
 
@@ -1156,6 +1170,7 @@ ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提�
 | Windows | 繁中注音與候選視窗、100%／150%／200% DPI、Codex hook 實機、另一個 Windows 帳號連線被拒、實際 ssh 連到另一台電腦 |
 | macOS | 注音輸入（組字顯示、選字窗位置、組字中的按鍵不送進程式）、Option 鍵的五種設定、實際的 Claude Code／Codex 狀態顯示、Retina 與外接螢幕之間移動、紅綠燈位置與拖曳上方列、通知音效、mod 啟用、實際 ssh 連線 |
 | macOS | 實際視窗裡各版面頂端列與紅綠燈的位置（含 Focus）、新版面的快捷鍵、減少動畫與增加對比 |
+| Windows | 半透明視窗（7.27）：亮色與深色桌布下各主題的可讀性、高對比模式、多螢幕間拖曳、拖拉邊緣時的畫面 |
 
 ### 12.3 待決事項
 
@@ -1180,6 +1195,7 @@ OQ-01～OQ-10 已決定：OQ-01 名稱 AgentDesk、OQ-08 MIT License（ADR-10）
 | OSC 7501 的 RIS 規則 | libvterm 不通知 RIS，沒有實作 |
 | 版面引擎未用的欄位 | 7.2 最後一點 |
 | 螢幕閱讀器 | 沒有支援 |
+| macOS 半透明視窗 | 7.27 只做了 Windows；macOS 可用 `NSVisualEffectView` 加上透明的 Metal layer，設定列目前不出現 |
 
 ## 13. 術語與參考資料
 

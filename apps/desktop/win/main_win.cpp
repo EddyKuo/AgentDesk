@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <dbghelp.h>
+#include <dcomp.h>
 #include <dwmapi.h>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -37,6 +38,13 @@
 #include "agentdesk/ui/updates.hpp"
 #include "agentdesk/ui/window_place.hpp"
 #include "app.hpp"
+#include "window_ops.hpp"
+
+namespace agentdesk::desktop {
+// win/window_ops_win.cpp: what the app asked for, and whether this window can do it.
+bool window_translucent_wanted();
+void window_note_translucency(bool supported);
+}  // namespace agentdesk::desktop
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam,
                                                              LPARAM lParam);
@@ -59,6 +67,13 @@ struct Gfx {
     bool occluded = false;
     DXGI_RGBA fill{};
     bool fill_set = false;
+    // Translucent window: the swap chain is DirectComposition's (premultiplied alpha), shown through
+    // this device, target and visual; otherwise an HWND swap chain.
+    bool composition = false;
+    bool translucent = false;  // the blur is on and frames start transparent
+    IDCompositionDevice* dcomp = nullptr;
+    IDCompositionTarget* target = nullptr;
+    IDCompositionVisual* visual = nullptr;
 } g_gfx;
 
 HANDLE g_wake = nullptr;  // set by IPC threads; the UI loop wakes and redraws
@@ -124,10 +139,46 @@ void release_rtv() {
 
 void destroy_device();
 
-bool create_swap_chain(HWND hwnd) {
-    // DXGI_SCALING_NONE: while a window edge is dragged, DWM shows the last frame at its own size
-    // (top-left aligned) and fills the uncovered strip with the background colour, instead of
-    // stretching it to the new size until the next frame lands. Flip model only (DXGI_SCALING docs).
+// The translucent window's swap chain: DirectComposition shows it with its alpha (an HWND swap
+// chain's alpha is ignored). Its buffers need an explicit size and can only stretch while the
+// window is resized; WM_SIZE draws a frame at each new size anyway.
+bool create_composition_swap_chain(HWND hwnd, IDXGIDevice* dxgi_device, IDXGIFactory2* factory) {
+    RECT rc{};
+    ::GetClientRect(hwnd, &rc);
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    sd.Width = static_cast<UINT>(std::max<LONG>(rc.right - rc.left, 1));
+    sd.Height = static_cast<UINT>(std::max<LONG>(rc.bottom - rc.top, 1));
+    sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2;
+    sd.Scaling = DXGI_SCALING_STRETCH;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    sd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+    HRESULT hr = factory->CreateSwapChainForComposition(g_gfx.device, &sd, nullptr, &g_gfx.swap);
+    if (SUCCEEDED(hr))
+        hr = ::DCompositionCreateDevice(dxgi_device, IID_PPV_ARGS(&g_gfx.dcomp));
+    if (SUCCEEDED(hr))
+        hr = g_gfx.dcomp->CreateTargetForHwnd(hwnd, TRUE, &g_gfx.target);
+    if (SUCCEEDED(hr))
+        hr = g_gfx.dcomp->CreateVisual(&g_gfx.visual);
+    if (SUCCEEDED(hr))
+        hr = g_gfx.visual->SetContent(g_gfx.swap);
+    if (SUCCEEDED(hr))
+        hr = g_gfx.target->SetRoot(g_gfx.visual);
+    if (SUCCEEDED(hr))
+        hr = g_gfx.dcomp->Commit();
+    return SUCCEEDED(hr);
+}
+
+void release_swap_chain();
+
+// `composition`: the window started with translucency on, so it gets the composition swap chain
+// (falling back to an HWND one when that cannot be made). Otherwise an HWND swap chain: what screen
+// captures of the window (PrintWindow, the screenshot checks) can read, with DXGI_SCALING_NONE
+// while it is resized. A window cannot move from one to the other: the HWND swap chain's last frame
+// stays on screen under the composition visual, hence the choice at startup only.
+bool create_swap_chain(HWND hwnd, bool composition) {
     IDXGIDevice* dxgi_device = nullptr;
     IDXGIAdapter* adapter = nullptr;
     IDXGIFactory2* factory = nullptr;
@@ -137,18 +188,25 @@ bool create_swap_chain(HWND hwnd) {
     if (SUCCEEDED(hr))
         hr = adapter->GetParent(IID_PPV_ARGS(&factory));
     if (SUCCEEDED(hr)) {
-        DXGI_SWAP_CHAIN_DESC1 sd{};
-        sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        sd.SampleDesc.Count = 1;
-        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sd.BufferCount = 2;
-        sd.Scaling = DXGI_SCALING_NONE;
-        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-        hr = factory->CreateSwapChainForHwnd(g_gfx.device, hwnd, &sd, nullptr, nullptr, &g_gfx.swap);
-        if (FAILED(hr)) {  // some drivers refuse NONE: fall back to the stretching default
-            sd.Scaling = DXGI_SCALING_STRETCH;
+        g_gfx.composition = composition && create_composition_swap_chain(hwnd, dxgi_device, factory);
+        if (!g_gfx.composition) {
+            release_swap_chain();
+            // DXGI_SCALING_NONE: while a window edge is dragged, DWM shows the last frame at its own
+            // size (top-left aligned) and fills the uncovered strip with the background colour,
+            // instead of stretching it to the new size until the next frame lands. Flip model only.
+            DXGI_SWAP_CHAIN_DESC1 sd{};
+            sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            sd.SampleDesc.Count = 1;
+            sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+            sd.BufferCount = 2;
+            sd.Scaling = DXGI_SCALING_NONE;
+            sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+            sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
             hr = factory->CreateSwapChainForHwnd(g_gfx.device, hwnd, &sd, nullptr, nullptr, &g_gfx.swap);
+            if (FAILED(hr)) {  // some drivers refuse NONE: fall back to the stretching default
+                sd.Scaling = DXGI_SCALING_STRETCH;
+                hr = factory->CreateSwapChainForHwnd(g_gfx.device, hwnd, &sd, nullptr, nullptr, &g_gfx.swap);
+            }
         }
         if (SUCCEEDED(hr))
             factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
@@ -159,10 +217,11 @@ bool create_swap_chain(HWND hwnd) {
         adapter->Release();
     if (dxgi_device)
         dxgi_device->Release();
+    agentdesk::desktop::window_note_translucency(g_gfx.composition);
     return SUCCEEDED(hr);
 }
 
-bool create_device(HWND hwnd) {
+bool create_device(HWND hwnd, bool composition) {
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
     D3D_FEATURE_LEVEL got{};
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2,
@@ -171,7 +230,7 @@ bool create_device(HWND hwnd) {
         hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2, D3D11_SDK_VERSION,
                                &g_gfx.device, &got, &g_gfx.context);
     }
-    if (FAILED(hr) || !create_swap_chain(hwnd)) {
+    if (FAILED(hr) || !create_swap_chain(hwnd, composition)) {
         destroy_device();
         return false;
     }
@@ -179,10 +238,50 @@ bool create_device(HWND hwnd) {
     return true;
 }
 
-void destroy_device() {
+void release_swap_chain() {
     release_rtv();
+    if (g_gfx.visual)
+        g_gfx.visual->Release();
+    if (g_gfx.target)
+        g_gfx.target->Release();
+    if (g_gfx.dcomp)
+        g_gfx.dcomp->Release();
     if (g_gfx.swap)
         g_gfx.swap->Release();
+    g_gfx.visual = nullptr;
+    g_gfx.target = nullptr;
+    g_gfx.dcomp = nullptr;
+    g_gfx.swap = nullptr;
+}
+
+// The system's blur behind the window (the acrylic accent, as herdr's GPUI shell sets it for a
+// blurred window): what shows through the translucent parts. An almost clear tint, so the theme's
+// colours do the tinting. The call is undocumented; where it is missing, the window is see-through
+// without the blur.
+void set_window_blur(HWND hwnd, bool on) {
+    struct AccentPolicy {
+        int state;  // 0 disabled, 4 acrylic blur behind
+        int flags;
+        DWORD gradient;  // 0xAABBGGRR
+        int animation;
+    };
+    struct CompositionData {
+        DWORD attribute;  // 19: WCA_ACCENT_POLICY
+        void* data;
+        SIZE_T size;
+    };
+    using SetAttribute = BOOL(WINAPI*)(HWND, CompositionData*);
+    static const auto set = reinterpret_cast<SetAttribute>(  // NOLINT: a looked-up export
+        ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
+    if (set == nullptr)
+        return;
+    AccentPolicy accent{on ? 4 : 0, 0, on ? 0x01000000u : 0u, 0};
+    CompositionData data{19, &accent, sizeof(accent)};
+    set(hwnd, &data);
+}
+
+void destroy_device() {
+    release_swap_chain();
     if (g_gfx.context)
         g_gfx.context->Release();
     if (g_gfx.device)
@@ -527,12 +626,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const bool automated = dev.exit_after_ms > 0;
     const ui::window_place::Place place = start_place(automated);
     const auto& pr = place.rect;
-    HWND hwnd = ::CreateWindowW(wc.lpszClassName, L"AgentDesk", WS_OVERLAPPEDWINDOW, pr.x, pr.y, pr.w, pr.h,
-                                nullptr, nullptr, instance, nullptr);
+    // Translucency is set up with the window (see create_swap_chain). No redirection surface then:
+    // the composition swap chain is all the window shows, so a translucent frame lets the desktop
+    // through instead of black.
+    const bool glass = agentdesk::desktop::saved_translucent();
+    const DWORD ex_style = glass ? WS_EX_NOREDIRECTIONBITMAP : 0;
+    HWND hwnd = ::CreateWindowExW(ex_style, wc.lpszClassName, L"AgentDesk", WS_OVERLAPPEDWINDOW, pr.x, pr.y,
+                                  pr.w, pr.h, nullptr, nullptr, instance, nullptr);
     g_normal_rect = pr;
     g_main_hwnd = hwnd;
     HHOOK reserved_hook = nullptr;  // see sync_reserved_hook
-    if (!create_device(hwnd)) {
+    if (!create_device(hwnd, glass)) {
         destroy_device();
         ::UnregisterClassW(wc.lpszClassName, instance);
         ::MessageBoxW(nullptr, L"Direct3D 11 is not available", L"AgentDesk", MB_ICONERROR);
@@ -569,6 +673,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // loop (running = false).
     auto draw_frame = [&] {
         g_drawing = true;
+        if (const bool want = g_gfx.composition && agentdesk::desktop::window_translucent_wanted();
+            want != g_gfx.translucent) {
+            set_window_blur(hwnd, want);
+            g_gfx.translucent = want;
+        }
         if (g_gfx.pending_w != 0 && g_gfx.pending_h != 0) {
             release_rtv();
             g_gfx.swap->ResizeBuffers(0, g_gfx.pending_w, g_gfx.pending_h, DXGI_FORMAT_UNKNOWN, 0);
@@ -587,10 +696,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         app.frame();
         ImGui::Render();
         const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
-        const float clear[4] = {bg.x, bg.y, bg.z, 1.0f};
+        // Translucent: start from nothing, so what the app draws (with ImGui's blending, which
+        // leaves premultiplied colour over transparent black) is all that covers the blur.
+        const float clear[4] = {g_gfx.translucent ? 0.0f : bg.x, g_gfx.translucent ? 0.0f : bg.y,
+                                g_gfx.translucent ? 0.0f : bg.z, g_gfx.translucent ? 0.0f : 1.0f};
         // The colour DWM fills the uncovered strip with while the window grows (DXGI_SCALING_NONE).
         if (const DXGI_RGBA fill{bg.x, bg.y, bg.z, 1.0f};
-            fill.r != g_gfx.fill.r || fill.g != g_gfx.fill.g || fill.b != g_gfx.fill.b || !g_gfx.fill_set) {
+            !g_gfx.composition &&
+            (fill.r != g_gfx.fill.r || fill.g != g_gfx.fill.g || fill.b != g_gfx.fill.b || !g_gfx.fill_set)) {
             g_gfx.swap->SetBackgroundColor(&fill);
             g_gfx.fill = fill;
             g_gfx.fill_set = true;
@@ -598,13 +711,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         g_gfx.context->OMSetRenderTargets(1, &g_gfx.rtv, nullptr);
         g_gfx.context->ClearRenderTargetView(g_gfx.rtv, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+
         const HRESULT hr = g_gfx.swap->Present(1, 0);
         g_gfx.occluded = hr == DXGI_STATUS_OCCLUDED;
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
             ImGui_ImplDX11_Shutdown();
             dx11_backend = false;
             destroy_device();
-            if (!create_device(hwnd) || !(dx11_backend = ImGui_ImplDX11_Init(g_gfx.device, g_gfx.context)))
+            if (!create_device(hwnd, glass) ||
+                !(dx11_backend = ImGui_ImplDX11_Init(g_gfx.device, g_gfx.context)))
                 running = false;
         }
         g_drawing = false;

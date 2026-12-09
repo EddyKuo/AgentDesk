@@ -315,6 +315,10 @@ float saved_zoom() {
     return load_settings().zoom;
 }
 
+bool saved_translucent() {
+    return load_settings().translucent;
+}
+
 // The loop ended: telemetry's clean quit, then a downloaded update goes in place (AgentDesk is
 // not restarted for it).
 void App::on_quit() {
@@ -421,6 +425,7 @@ long long App::next_wakeup_ms() const {
 Json App::report() const {
     Json out = {{"connected", s_->host->connected()}, {"host_instance_id", s_->host->host_instance_id()}};
     out["ambient_k"] = ambient_strength();
+    out["translucent"] = window_translucent(*s_);  // Settings > Look > Translucent window, where shown
     Json list = Json::array();
     for (const auto& s : s_->host->sessions()) {
         const auto v = s->view();

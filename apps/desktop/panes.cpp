@@ -265,6 +265,8 @@ void draw_pane_body(App::State& s, const std::string& id, const ui::SessionView&
         !v.parent.empty() && s.views_by_id.count(v.parent) ? s.pane_title(v.parent) : std::string();
     vs.view.cell_width = s.settings.cell_width;
     vs.view.theme.default_bg = g_pal->term_bg;
+    // Every layout paints term_bg under the body already; a translucent one must not get a second coat.
+    vs.view.theme.fill_background = !window_see_through(s);
     vs.view.theme.default_fg = g_pal->term_fg;
     vs.view.theme.cursor = g_pal->cursor;
     vs.view.theme.selection = g_pal->selection;

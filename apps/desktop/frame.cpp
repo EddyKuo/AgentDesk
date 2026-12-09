@@ -153,13 +153,16 @@ void draw_layout_block(App::State& s, const LayoutSpec& l, const lay::Node& n, c
 // (or left to right for angles near 90 / 270). `tree` is the one placed this frame.
 void draw_layout_backgrounds(App::State& s, const LayoutSpec& l, const lay::Node& tree) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool see_through = window_see_through(s);  // the canvas is the blurred desktop
     for (const auto& id : s.placed.order) {
         const lay::Node* n = tree.find(id);
         const lay::Placed& p = s.placed.nodes.at(id);
         const ImVec2 a(p.outer.x, p.outer.y);
         const ImVec2 b(p.outer.right(), p.outer.bottom());
         const float radius = n->radius ? px(*n->radius) : 0.0f;
-        if (l.look_applies && n->background.is_string()) {
+        if (see_through && n->background.is_string() && n->background.get<std::string>() == "canvas") {
+            // nothing: see the root window's background in frame()
+        } else if (l.look_applies && n->background.is_string()) {
             if (const auto c = layout_color(n->background.get<std::string>()))
                 dl->AddRectFilled(a, b, *c, radius);
         } else if (const auto g = l.look_applies ? safe::gradient(n->background) : std::nullopt) {
@@ -616,15 +619,19 @@ void App::frame() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    // A translucent window paints no canvas: the blurred desktop is the canvas, and the chrome and
+    // terminals each lay their one translucent coat over it (update_palette).
+    const bool see_through = window_see_through(s);
     ImGui::Begin("##root", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav |
-                     ImGuiWindowFlags_NoScrollWithMouse);
+                     ImGuiWindowFlags_NoScrollWithMouse | (see_through ? ImGuiWindowFlags_NoBackground : 0));
     ImGui::PopStyleVar(3);
     const ImVec2 origin = vp->WorkPos;
     const ImVec2 full = vp->WorkSize;
-    ImGui::GetWindowDrawList()->AddRectFilled(origin, ImVec2(origin.x + full.x, origin.y + full.y),
-                                              g_pal->bg);
+    if (!see_through)
+        ImGui::GetWindowDrawList()->AddRectFilled(origin, ImVec2(origin.x + full.x, origin.y + full.y),
+                                                  g_pal->bg);
     // Commands raised while the layout draws wait for the end of it (State::deferred_commands).
     traffic_lights_input(s, origin);
     s.defer_commands = true;

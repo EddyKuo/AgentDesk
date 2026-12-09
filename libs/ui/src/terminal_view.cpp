@@ -1269,7 +1269,8 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     // Paint.
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(f.origin, f.area_max, true);
-    dl->AddRectFilled(f.origin, f.area_max, theme.default_bg);
+    if (theme.fill_background)
+        dl->AddRectFilled(f.origin, f.area_max, theme.default_bg);
     std::string scratch;
     if (hist)
         paint_history_rows(dl, f, snap, *hist, scratch);

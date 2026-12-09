@@ -32,6 +32,9 @@ struct TerminalTheme {
     const std::array<ImU32, 16>* ansi = nullptr;
     // Every colour put on one ramp (the Classic layout's monochrome terminal); none: as they are.
     std::optional<classic::MonoRamp> mono;
+    // Whether the view paints default_bg under the grid. False when the pane has painted it
+    // already: with a translucent default_bg, a second coat would make it nearly opaque.
+    bool fill_background = true;
 };
 
 // Most history lines a view fetches for scrolling and search (paged, 200 per request).

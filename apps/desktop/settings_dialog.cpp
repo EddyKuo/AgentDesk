@@ -302,6 +302,24 @@ bool look_theme(App::State& s) {
             changed = true;
         settings_row_done(s);
     }
+    if (window_offers_translucency()) {
+        // A window made opaque only turns translucent once AgentDesk starts again.
+        const bool later = s.settings.translucent && !window_supports_translucency();
+        settings_row(s, tr("settings.translucent.label"),
+                     tr(later ? "settings.translucent.restart" : "settings.translucent.note"), px(36), px(20));
+        if (settings_toggle("##translucent", s.settings.translucent)) {
+            s.settings.translucent = !s.settings.translucent;
+            changed = true;
+        }
+        settings_row_done(s);
+        if (s.settings.translucent && !later) {
+            settings_row(s, tr("settings.window_opacity.label"), tr("settings.window_opacity.note"),
+                         px(kStepperW), px(kStepperH));
+            changed |=
+                stepper(s, "window-opacity", s.settings.window_opacity, 0.05f, 0.3f, 1.0f, "%.0f%%", 100.0f);
+            settings_row_done(s);
+        }
+    }
     changed |= look_ambient(s);
     settings_gap(px(12));
     settings_wrapped(s, tr("settings.theme.per_layout_note"), g_pal->faint);

@@ -144,6 +144,8 @@ Settings load_settings_unchecked() {
     if (s.language != "auto" && !ui::i18n::from_code(s.language))
         s.language = "auto";
     s.window_buttons = j.value("window_buttons", "mac") == "windows" ? "windows" : "mac";
+    s.translucent = j.value("translucent", false);
+    s.window_opacity = std::clamp(j.value("window_opacity", 0.8f), 0.3f, 1.0f);
     read_themes(j, s);
     s.zoom = std::clamp(j.value("zoom", 1.0f), 0.5f, 3.0f);
     s.font_size = std::clamp(j.value("font_size", 14.0f), 8.0f, 32.0f);  // the stepper's 8-32
@@ -269,6 +271,8 @@ void save_settings(const Settings& s) {
             {"ambient", s.ambient},
             {"ambient_done", s.ambient_done},
             {"window_buttons", s.window_buttons},
+            {"translucent", s.translucent},
+            {"window_opacity", s.window_opacity},
             {"theme_dark", s.theme_dark},
             {"theme_light", s.theme_light},
             {"layout_themes",

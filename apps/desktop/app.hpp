@@ -35,6 +35,8 @@ struct AppConfig {
 std::filesystem::path data_folder();
 // The zoom from ui.json (a first run's pick when there is none); sizes the window before App exists.
 float saved_zoom();
+// Whether ui.json turns translucency on; the window is set up for it (or not) when it is made.
+bool saved_translucent();
 
 class App {
 public:

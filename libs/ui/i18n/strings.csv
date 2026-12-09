@@ -701,6 +701,9 @@ settings.theme.edit_copy,Edit a copy...,編輯副本...,编辑副本...,コピ�
 settings.theme.new,New theme,新增主題,新建主题,新しいテーマ,Settings > Look: last theme card,
 settings.theme.per_layout_note,For the layout you're in: each layout keeps its own light and dark theme.,套用在目前的版面：每個版面各自記住自己的淺色與深色主題。,应用于当前布局：每个布局各自保存自己的浅色和深色主题。,現在のレイアウト用です。レイアウトごとにライトとダークのテーマを個別に保持します。,Settings > Look: note above theme cards,
 settings.theme.section,Theme,主題,主题,テーマ,Settings > Look: section heading,
+settings.translucent.label,Translucent window,半透明視窗,半透明窗口,半透明のウインドウ,Settings > Look: row label (Windows),
+settings.translucent.note,"The desktop shows through the sidebar, tab bar and terminals, blurred. Menus and dialogs stay solid.",側欄、分頁列和終端機會透出模糊的桌面，選單和對話框維持不透明。,侧栏、标签栏和终端会透出模糊的桌面，菜单和对话框保持不透明。,サイドバー、タブバー、ターミナルの後ろにぼかしたデスクトップが透けて見えます。メニューとダイアログは不透明のままです。,Settings > Look: row note,
+settings.translucent.restart,Turns on the next time AgentDesk starts.,下次啟動 AgentDesk 時生效。,下次启动 AgentDesk 时生效。,次回 AgentDesk を起動したときに有効になります。,Settings > Look: row note while translucency waits for a restart,
 settings.ui_font.default,Default (Geist),預設（Geist）,默认（Geist）,既定（Geist）,Font combo: the bundled font (220 px),
 settings.ui_font.label,Interface font,介面字型,界面字体,インターフェースのフォント,Settings > Look: row label,
 settings.ui_text.label,Interface text,介面文字,界面文字,インターフェースの文字,Settings > Look: row label,
@@ -725,6 +728,8 @@ settings.updates.update_core,Update agent-host,更新 agent-host,更新 agent-ho
 settings.window_buttons.label,Window buttons,視窗按鈕,窗口按钮,ウインドウボタン,Settings > Look: row label (Windows),
 settings.window_buttons.note,"Round ones at the top left, or Windows' at the top right.",左上角的圓形按鈕，或右上角的 Windows 按鈕。,左上角的圆形按钮，或右上角的 Windows 按钮。,左上の丸いボタン、または右上の Windows のボタン。,Settings > Look: row note,
 settings.window_buttons.round,Round,圓形,圆形,丸型,"Window buttons choice (segmented, 78 px)",78px
+settings.window_opacity.label,Opacity,不透明度,不透明度,不透明度,Settings > Look: row label (shown while the window is translucent),
+settings.window_opacity.note,Lower lets more of the desktop through.,數字越小，透出的桌面越多。,数值越小，透出的桌面越多。,小さいほどデスクトップがよく透けます。,Settings > Look: row note,
 settings.worktrees.label,Worktrees folder,Worktree 資料夾,worktree 文件夹,ワークツリーのフォルダー,Settings > Look: row label,
 settings.worktrees.note,Empty: {0},留空：{0},留空：{0},空欄の場合：{0},Settings > Look: row note; {0} = default folder path,
 settings.zoom.note,"Everything: terminals, panels, text.",全部一起：終端機、面板、文字。,全部一起：终端、面板、文字。,すべて：ターミナル、パネル、文字。,Settings > Look: row note,

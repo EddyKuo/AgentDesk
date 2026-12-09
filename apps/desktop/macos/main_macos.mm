@@ -338,6 +338,12 @@ void window_set_title(NativeWindow w, const std::string& utf8) {
 
 bool window_draws_own_buttons() { return false; }
 
+// Not yet on macOS: the Metal layer and the window stay opaque, so Settings does not offer it.
+bool window_offers_translucency() { return false; }
+bool window_supports_translucency() { return false; }
+
+void window_set_translucent(NativeWindow /*w*/, bool /*on*/) {}
+
 void app_hide(bool others) {
     if (others)
         [NSApp hideOtherApplications:nil];

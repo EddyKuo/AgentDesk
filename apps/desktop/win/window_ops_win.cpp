@@ -12,7 +12,33 @@ HWND hwnd(NativeWindow w) {
     return static_cast<HWND>(w);
 }
 
+// UI thread only: the app sets the wish, the frame loop reads it; the shell says whether its swap
+// chain can be translucent (DirectComposition).
+bool g_translucent_wanted = false;
+bool g_translucency_supported = false;
+
 }  // namespace
+
+bool window_offers_translucency() {
+    return true;
+}
+
+bool window_supports_translucency() {
+    return g_translucency_supported;
+}
+
+void window_note_translucency(bool supported) {
+    g_translucency_supported = supported;
+}
+
+void window_set_translucent(NativeWindow /*w*/, bool on) {
+    g_translucent_wanted = on;
+}
+
+// The shell's side (main_win.cpp): what the next frame should be drawn as.
+bool window_translucent_wanted() {
+    return g_translucent_wanted;
+}
 
 bool window_is_maximized(NativeWindow w) {
     return ::IsZoomed(hwnd(w)) != FALSE;

@@ -194,6 +194,11 @@ struct Settings {
     // "mac": three round buttons at the top left (the layout's traffic_lights); "windows": the usual
     // minimize, maximize and close at the top right.
     std::string window_buttons = "mac";
+    // Translucent window (Settings > Look, where the system can blur behind the window): the
+    // canvas, chrome and terminal backgrounds are drawn at `window_opacity` (0.3..1) over the
+    // blurred desktop; cards, menus and dialogs stay solid.
+    bool translucent = false;
+    float window_opacity = 0.8f;
     std::string theme_dark = "midnight";
     std::string theme_light = "paper";
     // A layout is a look: each keeps its own dark and light theme (layout -> {dark, light}).
@@ -1679,6 +1684,11 @@ bool motion_reduced();
 std::optional<std::string> exec_theme_command(App::State& s, const std::string& name, const std::string& arg);
 // Sets g_pal for this frame (and the ImGui style when it changed).
 void update_palette(App::State& s);
+// Settings > Look > Translucent window is on and this window can show it.
+bool window_translucent(const App::State& s);
+// ...and below full opacity: the canvas is left unpainted and the chrome and terminals get one
+// translucent coat each.
+bool window_see_through(const App::State& s);
 // theme_editor.cpp: the editor's draft palette while it is open (`changed`: its colours moved
 // since the last call), whether it is open, opening it on a theme (the person's own in place when
 // `in_place`, else a copy; `from_settings` goes back to Settings when it closes), its commands

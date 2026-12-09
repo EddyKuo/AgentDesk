@@ -25,6 +25,13 @@ bool window_draws_own_buttons();
 float window_system_buttons_width();
 // How far down from the window's top those buttons reach (logical px; 0 where there are none).
 float window_system_buttons_height();
+// Whether this platform can make translucent windows (Settings > Look offers it only then), and
+// whether this window is one: that is settled when the window is made (saved_translucent), so a
+// window started opaque needs a restart. Turning it on or off in a translucent window lands with
+// the next frame: cleared to transparent, colours with alpha below 255 let the blur through.
+bool window_offers_translucency();
+bool window_supports_translucency();
+void window_set_translucent(NativeWindow w, bool on);
 // macOS's Cmd+H / Cmd+Alt+H (keys.macos.json): this app, or every other app; nothing on Windows.
 void app_hide(bool others);
 
