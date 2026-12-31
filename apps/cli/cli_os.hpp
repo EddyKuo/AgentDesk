@@ -4,7 +4,9 @@
 // and cli_posix.cpp (main, file descriptors, the Unix socket; ADR-30). CMake builds one.
 
 #include <cstddef>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace agentdesk::cli {
 
@@ -19,6 +21,10 @@ std::string read_stdin(std::size_t max);
 // Copies stdin to the host's endpoint and its answers to stdout, byte for byte, until either
 // side ends, then exits the process with 0. Returns false only when the endpoint cannot be opened.
 bool bridge_stdio(const std::string& pipe);
+// Runs a program in `cwd` in this terminal, as if it had been typed there, and returns its exit code;
+// nullopt when it did not start. macOS: it takes this process's place, so only failures return.
+// argv[0] is an absolute path or a name looked up on PATH, never in the current folder.
+std::optional<int> run_program(const std::vector<std::string>& argv, const std::string& cwd);
 
 }  // namespace os
 

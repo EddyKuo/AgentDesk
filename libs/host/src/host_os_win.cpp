@@ -1,6 +1,9 @@
-// host_os.hpp on Windows: system error text, the shells' folder hooks (PowerShell, cmd, WSL).
+// host_os.hpp on Windows: system error text, the shells' folder hooks (PowerShell, cmd, WSL), and
+// PowerShell running a program to bring back.
+// Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include <windows.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cwctype>
 #include <memory>
@@ -79,7 +82,78 @@ std::wstring to_lower(std::wstring s) {
     return s;
 }
 
+// Before each prompt: OSC 133 A, and the process's own folder follows PowerShell's location.
+constexpr const char* kPowerShellHook =
+    "$global:__agentdesk_prompt = $function:prompt; "
+    "function global:prompt { [Console]::Write([char]27 + ']133;A' + [char]7); "
+    "$r = & $global:__agentdesk_prompt; "
+    "try { $l = Get-Location; if ($l.Provider.Name -eq 'FileSystem') "
+    "{ [Environment]::CurrentDirectory = $l.ProviderPath } } catch {}; $r }";
+
+bool is_powershell(const std::filesystem::path& executable) {
+    const std::wstring name = to_lower(executable.stem().native());
+    return name == L"pwsh" || name == L"powershell";
+}
+
+std::string lower(std::string s) {
+    for (auto& c : s)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// A PowerShell string literal: nothing in it is expanded, and every character PowerShell takes for a
+// single quote (the four typographic ones too) is doubled.
+std::string powershell_literal(const std::filesystem::path& path) {
+    std::wstring out = L"'";
+    for (const wchar_t c : path.native()) {
+        if (c == L'\'' || (c >= L'\x2018' && c <= L'\x201B'))
+            out += c;
+        out += c;
+    }
+    return win::to_utf8(out + L"'");
+}
+
 }  // namespace
+
+bool is_plain_shell(const std::filesystem::path& executable, const std::vector<std::string>& args) {
+    const std::wstring name = to_lower(executable.stem().native());
+    if (name == L"cmd")
+        return args.empty();
+    if (is_powershell(executable))
+        return std::all_of(args.begin(), args.end(), [](const std::string& a) {
+            const std::string l = lower(a);
+            return l == "-nologo" || l == "-noprofile" || l == "-noexit";
+        });
+    if (name != L"wsl")  // Git Bash and others
+        return platform::is_shell_name(win::to_utf8(name)) &&
+               std::all_of(args.begin(), args.end(), [](const std::string& a) {
+                   return a == "-l" || a == "-i" || a == "-li" || a == "-il" || a == "--login";
+               });
+    // Which distribution and user, but nothing to run in it.
+    for (std::size_t i = 0; i < args.size(); i += 2)
+        if ((args[i] != "-d" && args[i] != "--distribution" && args[i] != "-u" && args[i] != "--user") ||
+            i + 1 == args.size())
+            return false;
+    return true;
+}
+
+// cmd and the others have no quoting that keeps every path a literal.
+bool can_run_helper(const std::filesystem::path& executable, const std::vector<std::string>& args) {
+    return is_powershell(executable) && is_plain_shell(executable, args);
+}
+
+void run_helper_in_shell(platform::PtySpawnSpec& spec, const std::filesystem::path& helper,
+                         const std::filesystem::path& file, bool whole_terminal) {
+    std::string command = std::string(kPowerShellHook) + "; & " + powershell_literal(helper) + " __resume " +
+                          powershell_literal(file);
+    if (whole_terminal)
+        command += " --first; exit $LASTEXITCODE";
+    std::erase_if(spec.args, [](const std::string& a) { return lower(a) == "-noexit"; });
+    if (!whole_terminal)
+        spec.args.push_back("-NoExit");
+    spec.args.push_back("-Command");
+    spec.args.push_back(std::move(command));
+}
 
 // PowerShell's cd (Set-Location) does not change the process's Windows current folder, which is
 // what the host reads to follow the shell. So the prompt is wrapped: after the person's own
@@ -104,21 +178,14 @@ void add_folder_hook(platform::PtySpawnSpec& spec) {
     if (exe != L"pwsh.exe" && exe != L"powershell.exe")
         return;
     for (const auto& a : spec.args) {
-        std::string l = a;
-        for (auto& c : l)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const std::string l = lower(a);
         if (l == "-command" || l == "-c" || l == "-file" || l == "-f" || l == "-encodedcommand" ||
             l == "-ec" || l == "-noninteractive")
             return;
     }
     spec.args.push_back("-NoExit");
     spec.args.push_back("-Command");
-    spec.args.push_back(
-        "$global:__agentdesk_prompt = $function:prompt; "
-        "function global:prompt { [Console]::Write([char]27 + ']133;A' + [char]7); "
-        "$r = & $global:__agentdesk_prompt; "
-        "try { $l = Get-Location; if ($l.Provider.Name -eq 'FileSystem') "
-        "{ [Environment]::CurrentDirectory = $l.ProviderPath } } catch {}; $r }");
+    spec.args.push_back(kPowerShellHook);
 }
 
 std::optional<std::filesystem::path> find_tool(const std::string& name) {

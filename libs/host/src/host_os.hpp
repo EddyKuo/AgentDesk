@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "agentdesk/platform/process.hpp"
 #include "agentdesk/platform/pty.hpp"
@@ -21,6 +22,19 @@ std::string os_error_text(const std::exception& e, std::string what);
 // The environment and arguments that make a shell report its prompt (OSC 133 A) and folder
 // (OSC 7), plus what every terminal needs on this system.
 void add_folder_hook(platform::PtySpawnSpec& spec);
+
+// Whether a program with these arguments is a shell waiting for the person to type: one that was given a
+// command or a script is not.
+bool is_plain_shell(const std::filesystem::path& executable, const std::vector<std::string>& args);
+
+// Whether run_helper_in_shell can be used with this shell: a plain one, and on Windows PowerShell only.
+bool can_run_helper(const std::filesystem::path& executable, const std::vector<std::string>& args);
+
+// Changes `spec`, such a shell without the folder hook, into that shell (with the hook) running
+// `helper __resume file` first (agentctl, design doc 7.12). Afterwards the shell is at its prompt; with
+// `whole_terminal` the terminal ends with the program instead. Both paths are passed as literals.
+void run_helper_in_shell(platform::PtySpawnSpec& spec, const std::filesystem::path& helper,
+                         const std::filesystem::path& file, bool whole_terminal);
 
 // The program run_tool starts for `name`, found the way this system's shells do; nullopt when it is
 // not installed.

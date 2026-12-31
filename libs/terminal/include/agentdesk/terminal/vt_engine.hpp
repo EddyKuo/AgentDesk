@@ -119,6 +119,7 @@ struct VtEngineOptions {
     int cols = 120;
     HistoryLimits history;
     std::size_t max_osc_bytes = 64 * 1024;  // per OSC sequence; larger ones are discarded whole
+    std::uint64_t first_generation = 1;     // ScreenSnapshot::generation starts here
 };
 
 enum class Key {
@@ -277,7 +278,7 @@ private:
     bool status_query_answered_ = false;
     int rows_ = 0;
     int cols_ = 0;
-    std::uint64_t generation_ = 1;
+    std::uint64_t generation_;
     std::uint64_t seq_ = 0;
 };
 

@@ -327,7 +327,8 @@ VtEngine::VtEngine(const VtEngineOptions& options, EngineEvents events)
       options_(options),
       events_(std::move(events)),
       rows_(options.rows),
-      cols_(options.cols) {
+      cols_(options.cols),
+      generation_(options.first_generation) {
     if (!vt_) {
         throw std::runtime_error("vterm_new failed");
     }

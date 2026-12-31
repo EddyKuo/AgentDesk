@@ -42,6 +42,9 @@ constexpr std::size_t kMaxGitErrorBytes = 64u * 1024u;
 // as long again at most for one that has a source but never says Idle.
 constexpr auto kTaskFallback = std::chrono::seconds(8);
 constexpr std::size_t kMaxTaskBytes = 64u * 1024u;
+// How long a starting host waits for its kept terminals before it serves clients anyway: well
+// under the 10 seconds they wait for it.
+constexpr auto kBringBackWait = std::chrono::seconds(4);
 constexpr std::size_t kMaxLabelKeyBytes = 64;
 
 // Sorts the session table's entries oldest first.
@@ -275,7 +278,12 @@ std::string line_text(const terminal::HistoryLine& line) {
 
 SessionManager::SessionManager(HostConfig config) : config_(std::move(config)) {
     load_profiles();
-    // Previous host's sessions: history only, never adopted by PID (design doc 2.2 step 6).
+    // A terminal of ours inside another AgentDesk terminal: its token is that terminal's, not for the
+    // programs of this one (each gets its own, design doc 7.12).
+    platform::unset_env_var(terminal::kResumeTokenVariable);
+    platform::watch_for_shutdown();
+    // Previous host's sessions: history only, never adopted by PID (design doc 2.2 step 6); kept ones
+    // get new processes (bring_back_all).
     if (const auto doc = read_json_with_backup(config_.data_dir / L"sessions.json")) {
         auto records = read_entries<SessionRecord>(doc->value("sessions", Json::array()), config_.data_dir,
                                                    "sessions.json", session_record_from_json);
@@ -288,15 +296,28 @@ SessionManager::SessionManager(HostConfig config) : config_(std::move(config)) {
         std::lock_guard lock(mutex_);
         persist_locked();
     }
-    start_maintenance();
+    const bool kept = load_kept();
+    start_maintenance(kept);
+    // So a client's first look finds them running; one slow to start (a folder on a network drive)
+    // does not hold up the others' clients.
+    if (kept)
+        brought_back_.get_future().wait_for(kBringBackWait);
 }
 
-void SessionManager::start_maintenance() {
-    maintenance_ = std::thread([this] {
+void SessionManager::start_maintenance(bool kept) {
+    maintenance_ = std::thread([this, kept] {
+        if (kept) {
+            try {
+                bring_back_all();
+            } catch (const std::exception&) {
+            }
+            brought_back_.set_value();
+        }
         while (!stopping_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
             try {
                 deliver_pending();
+                look_after_kept();
             } catch (const std::exception&) {
             }
         }
@@ -359,8 +380,11 @@ void SessionManager::persist_locked() {
         records.push_back(m->record);
     std::sort(records.begin(), records.end(),
               [](const auto& a, const auto& b) { return a.created_at < b.created_at; });
-    if (records.size() > kMaxRecords)
-        records.erase(records.begin(), records.end() - kMaxRecords);
+    // Oldest first, but never one still running: it could not be marked Lost or come back.
+    for (auto it = records.begin(); it != records.end() && records.size() > kMaxRecords;) {
+        const auto& state = it->process_state;
+        it = state == "Exited" || state == "Failed" || state == "Lost" ? records.erase(it) : std::next(it);
+    }
     Json list = Json::array();
     for (const auto& r : records)
         list.push_back(to_json(r));
@@ -482,6 +506,8 @@ Response SessionManager::dispatch(const ipc::ConnectionPtr& conn, const Request&
         return do_label(req);
     if (m == "session.report")
         return do_report(req);
+    if (m == "session.keep")
+        return do_keep(req);
     if (m == "session.timeline")
         return do_timeline(req);
     return bad(req, "unknown method: " + m);
@@ -676,7 +702,7 @@ void SessionManager::deliver_pending() {
         std::lock_guard lock(mutex_);
         const auto now = std::chrono::steady_clock::now();
         for (auto& [id, m] : sessions_) {
-            if (!m->session)
+            if (!m->session || m->waiting)
                 continue;
             const auto info = m->session->info();
             if (info.process_state != ProcessState::kRunning)
@@ -715,22 +741,28 @@ Response SessionManager::do_wait(const Request& req) {
         return bad(req, "until must be idle, blocked, exited or change");
     const auto timeout = std::chrono::milliseconds(
         std::clamp<long long>(req.params.value("timeout_ms", 600000LL), 0, 3600000LL));
-    std::shared_ptr<Session> session;  // kept alive for this request (prune_exited)
-    {
+    // Read anew each time: a kept terminal may be started again meanwhile (Starting until then), and
+    // an exited one's session released.
+    const auto look = [&]() -> SessionInfo {
         std::lock_guard lock(mutex_);
-        session = m->session;
-    }
-    if (!session)
+        if (m->session && !m->waiting)
+            return m->session->info();
+        SessionInfo none;
+        none.process_state = parse_process_state(m->record.process_state).value_or(ProcessState::kLost);
+        return none;
+    };
+    const auto first = look();
+    if (first.process_state == ProcessState::kLost)
         return protocol::ok(
             req.id, {{"reached", until == "exited"}, {"process_state", "Lost"}, {"agent_state", "Unknown"}});
-    const auto first = session->info();
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     bool seen_working = first.agent.state == AgentState::kWorking;
     for (;;) {
-        const auto info = session->info();
+        const auto info = look();
         seen_working = seen_working || info.agent.state == AgentState::kWorking;
         bool reached = false;
-        if (info.process_state == ProcessState::kExited || info.process_state == ProcessState::kFailed)
+        if (info.process_state == ProcessState::kExited || info.process_state == ProcessState::kFailed ||
+            info.process_state == ProcessState::kLost)
             reached = true;  // nothing more will happen
         else if (until == "idle")
             // Finished: idle/done after it has worked (or right away if it never reports working
@@ -872,7 +904,7 @@ void SessionManager::prune_exited() {
         std::lock_guard lock(mutex_);
         std::vector<ManagedPtr> exited;
         for (const auto& [id, m] : sessions_) {
-            if (m->session && m->session->info().process_state == ProcessState::kExited)
+            if (m->session && !m->waiting && m->session->info().process_state == ProcessState::kExited)
                 exited.push_back(m);
         }
         if (exited.size() > kMaxExitedLive) {
@@ -888,7 +920,7 @@ void SessionManager::prune_exited() {
         // Metadata-only records are bounded too (same limit as sessions.json).
         std::vector<ManagedPtr> history_only;
         for (const auto& [id, m] : sessions_) {
-            if (!m->session)
+            if (!m->session && !m->waiting)
                 history_only.push_back(m);
         }
         if (history_only.size() > kMaxRecords) {
@@ -945,36 +977,64 @@ std::optional<std::map<std::string, std::string>> labels_param(const Json& param
     return labels;
 }
 
-// How a new session starts: the profile's program and arguments plus the request's extra
-// arguments, the folder hook, the size, and the variables that let it reach agentctl.
-SessionConfig new_session_config(const HostConfig& host, const Profile& profile, const Json& p,
-                                 const std::string& session_id, const std::string& cwd) {
+}  // namespace
+
+SessionConfig SessionManager::session_config(const Profile& profile, const std::vector<std::string>& extra,
+                                             const std::string& session_id, const std::string& cwd, int cols,
+                                             int rows, const ProgramResume* resume) const {
     SessionConfig sc;
     sc.spec.executable = profile.executable;
     sc.spec.args = profile.args;
-    for (const auto& a : p.value("args", Json::array()))
-        sc.spec.args.push_back(a.get<std::string>());
-    detail::add_folder_hook(sc.spec);
+    sc.spec.args.insert(sc.spec.args.end(), extra.begin(), extra.end());
     sc.spec.cwd = platform::to_wide(cwd);  // never silently replaced (design doc 4.2)
-    const int cols = std::clamp(p.value("cols", 120), 2, 1000);
-    const int rows = std::clamp(p.value("rows", 40), 1, 500);
+    cols = std::clamp(cols > 0 ? cols : 120, 2, 1000);
+    rows = std::clamp(rows > 0 ? rows : 40, 1, 500);
     sc.spec.size = {static_cast<std::uint16_t>(cols), static_cast<std::uint16_t>(rows)};
     sc.engine.cols = cols;
     sc.engine.rows = rows;
     sc.spec.env_overrides["AGENTDESK_SESSION_ID"] = session_id;
-    sc.spec.env_overrides["AGENTDESK_CTL"] = platform::to_utf8(host.ctl_path.native());
-    sc.spec.env_overrides["AGENTDESK_PIPE"] = host.pipe_name;
+    sc.spec.env_overrides["AGENTDESK_CTL"] = platform::to_utf8(config_.ctl_path.native());
+    sc.spec.env_overrides["AGENTDESK_PIPE"] = config_.pipe_name;
+    // Secret between this terminal and its programs; none (removed) when they cannot be brought back.
+    sc.spec.env_overrides[terminal::kResumeTokenVariable] =
+        resume != nullptr ? resume->token() : std::string();
     return sc;
 }
 
-}  // namespace
-
-SessionListener SessionManager::listener_for(const std::string& id) {
-    SessionListener listener;
-    listener.on_snapshot = [this, id](std::shared_ptr<const terminal::ScreenSnapshot> s) {
-        fanout(id, std::move(s));
+SessionListener SessionManager::listener_for(const std::string& id, std::uint32_t run,
+                                             std::shared_ptr<ProgramResume> resume) {
+    // Not in the table: session.create has not returned yet, or the host is ending.
+    const auto current = [this, id, run]() -> Managed* {
+        const auto it = sessions_.find(id);
+        return it != sessions_.end() && it->second->run == run ? it->second.get() : nullptr;
     };
-    listener.on_info = [this, id](const SessionInfo& info) { on_session_info(id, info); };
+    SessionListener listener;
+    listener.on_snapshot = [this, id, current](const std::shared_ptr<const terminal::ScreenSnapshot>& s) {
+        std::lock_guard lock(mutex_);
+        if (Managed* m = current())
+            fanout_locked(id, *m, s);
+    };
+    listener.on_info = [this, id, current](const SessionInfo& info) {
+        std::lock_guard lock(mutex_);
+        if (Managed* m = current())
+            on_session_info_locked(id, *m, info);
+    };
+    if (resume) {
+        listener.on_output = [this, current, resume = std::move(resume)](std::uint32_t root_pid,
+                                                                         std::string_view bytes) {
+            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch());
+            try {
+                if (!resume->feed(root_pid, bytes, now.count()))
+                    return;
+                std::lock_guard lock(mutex_);
+                if (const Managed* m = current(); m != nullptr && m->record.keep)
+                    save_commands_locked();
+            } catch (const std::exception&) {
+                // The terminal goes on; at worst it comes back with a shell.
+            }
+        };
+    }
     return listener;
 }
 
@@ -1025,15 +1085,28 @@ Response SessionManager::do_create(const Request& req) {
     if (!labels)
         return bad(req, "labels must be printable strings");
     rec.labels = std::move(*labels);
+    rec.keep = p.value("keep", false);
+    rec.shell = p.value("shell", "");
     const std::string task = p.value("task", "");
     if (task.size() > kMaxTaskBytes)
         return bad(req, "task larger than 64 KiB");
 
     const std::string id = rec.id;
     std::unique_ptr<Session> session;
+    std::shared_ptr<ProgramResume> resume;
     try {
+        // Every terminal can report, kept or not: it may be kept later.
+        platform::create_private_folder(resume_dir());
+        resume = ProgramResume::create(resume_dir());
+    } catch (const std::exception&) {
+        // Nothing can be reported then; the terminal is the same otherwise.
+    }
+    try {
+        SessionConfig sc = session_config(*profile, p.value("args", std::vector<std::string>{}), id, cwd,
+                                          p.value("cols", 120), p.value("rows", 40), resume.get());
+        detail::add_folder_hook(sc.spec);
         // Outside mutex_: the listeners lock it.
-        session = Session::start(new_session_config(config_, *profile, p, id, cwd), listener_for(id));
+        session = Session::start(std::move(sc), listener_for(id, 0, resume));
     } catch (const std::exception& e) {
         auto r = protocol::fail(req.id, ErrorCode::kSpawnFailed, error_text(e));
         std::lock_guard lock(mutex_);
@@ -1043,8 +1116,12 @@ Response SessionManager::do_create(const Request& req) {
     auto m = std::make_shared<Managed>();
     m->record = rec;
     m->record.process_state = std::string(to_string(session->info().process_state));
+    m->record.cols = session->snapshot()->cols;
+    m->record.rows = session->snapshot()->rows;
     m->last_process_state = m->record.process_state;
     m->session = std::move(session);
+    m->resume = std::move(resume);
+    m->started_at = std::chrono::steady_clock::now();
     if (!task.empty()) {
         m->pending_task = task;
         m->task_after = std::chrono::steady_clock::now() + kTaskFallback;
@@ -1054,7 +1131,19 @@ Response SessionManager::do_create(const Request& req) {
     sessions_.emplace(id, m);
     dedupe_[req.id] = {now, r};
     persist_locked();
+    if (rec.keep) {
+        // What it reported before it was in the table: a command, or its end.
+        save_commands_locked();
+        if (const auto info = m->session->info(); info.process_state == ProcessState::kExited)
+            on_session_info_locked(id, *m, info);
+    }
     return r;
+}
+
+Response SessionManager::no_session(const Request& req, const Managed& m) {
+    if (m.waiting)
+        return protocol::fail(req.id, ErrorCode::kNotFound, "session is being started again", true);
+    return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost (from a previous host)");
 }
 
 SessionManager::ManagedPtr SessionManager::resolve(const Request& req, std::optional<Response>& error) {
@@ -1088,7 +1177,9 @@ Json SessionManager::describe(const Managed& m) const {
     Json j = to_json(m.record);
     j["controller"] = m.controller ? Json(*m.controller) : Json(nullptr);
     j["subscribers"] = m.subscribers.size();
-    if (m.session) {
+    if (m.waiting) {
+        j["agent_state"] = "Unknown";  // Starting: its new process is on the way
+    } else if (m.session) {
         const auto info = m.session->info();
         const auto snap = m.session->snapshot();
         j["process_state"] = to_string(info.process_state);
@@ -1167,8 +1258,8 @@ Response SessionManager::do_attach(const ipc::ConnectionPtr& conn, const Request
     if (!m)
         return *err;
     std::lock_guard lock(mutex_);
-    if (!m->session)
-        return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost (from a previous host)");
+    if (m->waiting || !m->session)
+        return no_session(req, *m);
     // Snapshot and subscription under the same lock as fan-out: deltas start exactly after seq S.
     auto snap = m->session->snapshot();
     const bool want = req.params.value("want_control", false);
@@ -1208,7 +1299,7 @@ Response SessionManager::do_input(const ipc::ConnectionPtr& conn, const Request&
     {
         std::lock_guard lock(mutex_);
         if (!m->session)
-            return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost");
+            return no_session(req, *m);
         // One input controller per session; others are read-only (design doc 3.7, QA-14).
         if (m->controller && *m->controller != conn->id()) {
             return protocol::fail(req.id, ErrorCode::kNotController, "another client controls this session");
@@ -1253,7 +1344,7 @@ Response SessionManager::do_resize(const ipc::ConnectionPtr& conn, const Request
         return *err;
     std::lock_guard lock(mutex_);
     if (!m->session)
-        return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost");
+        return no_session(req, *m);
     if (m->controller && *m->controller != conn->id()) {
         return protocol::fail(req.id, ErrorCode::kNotController, "only the controller sets the size");
     }
@@ -1268,14 +1359,23 @@ Response SessionManager::do_stop(const Request& req) {
         return *err;
     const std::string mode = req.params.value("mode", "interrupt");
     std::lock_guard lock(mutex_);
+    if (m->waiting && mode == "force") {
+        // Between two processes: it does not come back.
+        m->record.process_state = m->last_process_state = "Exited";
+        forget_program_locked(*m);
+        persist_locked();
+        return protocol::ok(req.id, {{"mode", mode}, {"session_id", m->record.id}});
+    }
     if (!m->session)
-        return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost");
-    if (mode == "interrupt")
+        return no_session(req, *m);
+    if (mode == "interrupt") {
         m->session->interrupt();
-    else if (mode == "force")
+    } else if (mode == "force") {
+        m->ended_by_person = true;
         m->session->force_stop();
-    else
+    } else {
         return bad(req, "mode must be interrupt or force");
+    }
     return protocol::ok(req.id, {{"mode", mode}, {"session_id", m->record.id}});
 }
 
@@ -1286,7 +1386,7 @@ Response SessionManager::do_snapshot(const ipc::ConnectionPtr& conn, const Reque
         return *err;
     std::lock_guard lock(mutex_);
     if (!m->session)
-        return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost");
+        return no_session(req, *m);
     auto snap = m->session->snapshot();
     std::string snapshot_id;
     if (!send_snapshot(*conn, m->record.id, *snap, false, snapshot_id)) {
@@ -1312,7 +1412,7 @@ Response SessionManager::do_history(const Request& req) {
         session = m->session;
     }
     if (!session)
-        return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost");
+        return no_session(req, *m);
     const auto from = req.params.value("from_line_id", static_cast<std::uint64_t>(0));
     const auto max = std::min<std::size_t>(req.params.value("max_lines", kMaxHistoryLines), kMaxHistoryLines);
     // Blocking call into the actor: must not hold mutex_ (see header).
@@ -1358,7 +1458,7 @@ Response SessionManager::do_state_report(const Request& req) {
         return bad(req, "kind must be permission|question|auth");
     std::lock_guard lock(mutex_);
     if (!m->session)
-        return protocol::fail(req.id, ErrorCode::kNotFound, "session is Lost");
+        return no_session(req, *m);
     m->session->report_state(source, p["seq"].get<std::uint64_t>(), *state, kind, message);
     return protocol::ok(req.id, {{"accepted", true}});
 }
@@ -1390,19 +1490,18 @@ std::size_t SessionManager::running_session_count() const {
 }
 
 void SessionManager::stop_all() {
+    stopping_sessions_ = true;
     std::lock_guard lock(mutex_);
     for (auto& [id, m] : sessions_) {
-        if (m->session && m->session->info().process_state != ProcessState::kExited)
+        if (m->session && m->session->info().process_state != ProcessState::kExited) {
+            m->parked = m->record.keep && !m->ended_by_person;
             m->session->force_stop();
+        }
     }
 }
 
-void SessionManager::fanout(const std::string& id, std::shared_ptr<const terminal::ScreenSnapshot> snap) {
-    std::lock_guard lock(mutex_);
-    const auto it = sessions_.find(id);
-    if (it == sessions_.end())
-        return;
-    auto& m = *it->second;
+void SessionManager::fanout_locked(const std::string& id, Managed& m,
+                                   const std::shared_ptr<const terminal::ScreenSnapshot>& snap) {
     for (auto sit = m.subscribers.begin(); sit != m.subscribers.end();) {
         auto conn = sit->second.conn.lock();
         if (!conn || conn->closed()) {
@@ -1444,24 +1543,28 @@ void SessionManager::fanout(const std::string& id, std::shared_ptr<const termina
     }
 }
 
-void SessionManager::on_session_info(const std::string& id, const SessionInfo& info) {
-    std::lock_guard lock(mutex_);
-    const auto it = sessions_.find(id);
-    if (it == sessions_.end())
-        return;
-    auto& m = *it->second;
-    const std::string state(to_string(info.process_state));
+void SessionManager::on_session_info_locked(const std::string& id, Managed& m, const SessionInfo& info) {
+    std::string state(to_string(info.process_state));
+    if (info.process_state == ProcessState::kExited) {
+        if (was_lost(m, info)) {
+            wait_to_start_locked(m, info);
+            state = to_string(ProcessState::kStarting);  // clients keep it: it comes back
+        } else {
+            forget_program_locked(m);
+        }
+    }
+    const auto exit_code = m.waiting ? std::nullopt : info.exit_code;
     if (state != m.last_process_state) {
         m.last_process_state = state;
         m.record.process_state = state;
-        m.record.exit_code = info.exit_code;
+        m.record.exit_code = exit_code;
         persist_locked();
     }
     protocol::Event e;
     e.event = "session.state";
     e.body = {{"session_id", id},
               {"process_state", state},
-              {"exit_code", info.exit_code ? Json(*info.exit_code) : Json(nullptr)},
+              {"exit_code", exit_code ? Json(*exit_code) : Json(nullptr)},
               {"agent_state", to_string(info.agent.state)},
               {"agent_source", info.agent.source},
               {"agent_kind", terminal::to_string(info.agent.kind)},

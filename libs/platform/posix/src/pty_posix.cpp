@@ -74,6 +74,7 @@ struct Pty::Impl {
     bool paused = false;
     bool stop_requested = false;
     std::optional<int> exit_code;
+    std::optional<int> exit_signal;  // set with exit_code, when a signal ended the root
 
     dev_t tty = 0;  // the slave's device: every process of the terminal has it as its controlling tty
 
@@ -147,12 +148,15 @@ struct Pty::Impl {
         EV_SET(&change, static_cast<uintptr_t>(pid), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, nullptr);
         ::kevent(kq.get(), &change, 1, nullptr, 0, nullptr);  // ESRCH: already gone, checked below
         int code = -1;
+        std::optional<int> signal;
         for (;;) {
             if (!adopted) {
                 int status = 0;
                 const pid_t r = ::waitpid(pid, &status, WNOHANG);
                 if (r == pid) {
                     code = posix::exit_code_from_status(status);
+                    if (WIFSIGNALED(status))
+                        signal = WTERMSIG(status);
                     break;
                 }
                 if (r < 0 && errno != EINTR)
@@ -174,6 +178,7 @@ struct Pty::Impl {
         {
             std::lock_guard lock(mutex);
             exit_code = code;
+            exit_signal = signal;
             cv.notify_all();
         }
         if (on_exit) {
@@ -489,6 +494,11 @@ void Pty::close() {
 bool Pty::exit_code_known() const {
     const auto code = exit_code();
     return !code || *code != -1;  // real codes are 0..255
+}
+
+std::optional<int> Pty::exit_signal() const {
+    const std::lock_guard lock(impl_->mutex);
+    return impl_->exit_signal;
 }
 
 std::string Pty::foreground_program() const {

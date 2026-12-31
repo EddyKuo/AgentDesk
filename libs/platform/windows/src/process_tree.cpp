@@ -159,11 +159,22 @@ Foreground foreground(HANDLE job, DWORD root_pid) {
     DWORD front = root_pid;
     if (is_shell_name(root->second.exe)) {
         // The job list is in creation order: the last direct child is the newest.
-        for (const DWORD pid : pids) {
-            const auto it = procs.find(pid);
-            if (pid != root_pid && it != procs.end() && it->second.parent == root_pid && !ignored(it->second.exe))
-                front = pid;
-        }
+        const auto newest_child = [&](DWORD parent) {
+            DWORD newest = parent;
+            for (const DWORD pid : pids) {
+                const auto it = procs.find(pid);
+                if (pid != parent && it != procs.end() && it->second.parent == parent &&
+                    !ignored(it->second.exe))
+                    newest = pid;
+            }
+            return newest;
+        };
+        front = newest_child(root_pid);
+        // agentctl waiting for the program it started again (design doc 7.12): that one is in front.
+        if (procs[front].exe == L"agentctl.exe")
+            if (const auto words = split_command_line(process_command_line(front));
+                words.size() > 1 && words[1] == "__resume")
+                front = newest_child(front);
     }
     Foreground out;
     out.program = to_utf8(strip_exe(procs[front].exe));

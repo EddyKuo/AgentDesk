@@ -1,6 +1,7 @@
 # Developer and test tools (not shipped). vt_probe, the fake agent, runs on both systems.
 agentdesk_executable(vt_probe vt_probe/vt_probe.cpp
     $<IF:$<BOOL:${WIN32}>,vt_probe/vt_probe_win.cpp,vt_probe/vt_probe_posix.cpp>)
+target_link_libraries(vt_probe PRIVATE agentdesk::platform agentdesk::terminal)
 # The app icon's .ico and .icns from assets/icon/*.svg.
 find_package(lunasvg CONFIG REQUIRED)
 agentdesk_executable(make_icons make_icons/make_icons.cpp)

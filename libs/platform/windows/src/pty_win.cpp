@@ -134,6 +134,10 @@ bool Pty::exit_code_known() const {
     return true;
 }
 
+std::optional<int> Pty::exit_signal() const {
+    return std::nullopt;
+}
+
 std::optional<int> Pty::wait_exit(std::chrono::milliseconds timeout) const {
     const auto code = impl_->process->wait_exit(timeout);
     if (!code)

@@ -40,7 +40,7 @@ using terminal::ByteWriter;
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4F484441u;  // "ADHO"
-constexpr std::uint32_t kFormat = 1;
+constexpr std::uint32_t kFormat = 2;           // 1, before kept terminals, is still read
 constexpr auto kFreezeTimeout = std::chrono::seconds(3);
 constexpr auto kReadyTimeout = std::chrono::seconds(30);
 constexpr std::size_t kMaxSucceeds = 16;
@@ -115,7 +115,11 @@ Response SessionManager::do_update(const Request& req) {
     }
 
     // From here on nothing changes under the handover.
-    updating_ = true;
+    {
+        // Waits for a terminal that is being started again; none is after this (look_after_kept).
+        const std::lock_guard starting(starting_mutex_);
+        updating_ = true;
+    }
     std::vector<ManagedPtr> frozen;
     std::vector<std::optional<Session::Frozen>> states;
     const auto give_up = [&](std::string why) {
@@ -166,6 +170,13 @@ Response SessionManager::do_update(const Request& req) {
             w.u64(m->pending_reports.size());
             for (const auto& r : m->pending_reports)
                 w.str(r);
+            Json program = Json::object();
+            if (m->resume)
+                program["running"] = m->resume->handover();
+            if (m->bring_back)
+                program["bring_back"] = to_json(*m->bring_back);
+            w.boolean(m->waiting);
+            w.str(program.dump());
             const std::optional<Session::Frozen>* f = m->session ? &states[next_state++] : nullptr;
             const bool has_state = f != nullptr && !(*f)->state.empty();
             w.boolean(has_state);
@@ -240,6 +251,7 @@ void SessionManager::finish_handover() {
 // ---------------------------------------------------------------- new host
 
 SessionManager::SessionManager(HostConfig config, Adopting) : config_(std::move(config)) {
+    platform::watch_for_shutdown();
     load_profiles();
 }
 
@@ -268,7 +280,9 @@ std::shared_ptr<SessionManager> HandoverAccess::receive(HostConfig config, OldHo
         throw std::runtime_error("the old agent-host stopped sending");
 
     ByteReader r(blob);
-    if (r.u32() != kMagic || r.u32() != kFormat)
+    const bool ours = r.u32() == kMagic;
+    const std::uint32_t format = r.u32();
+    if (!ours || format < 1 || format > kFormat)
         refuse("this agent-host does not read that agent-host's handover");
     (void)r.str();  // the old instance id (also the last of `succeeds`)
     const auto n_succeeds = r.count(8);
@@ -292,6 +306,14 @@ std::shared_ptr<SessionManager> HandoverAccess::receive(HostConfig config, OldHo
             const auto reports = r.count(8);
             for (std::uint64_t k = 0; k < reports && r.ok(); ++k)
                 m->pending_reports.push_back(r.str());
+            if (format >= 2) {
+                m->waiting = r.boolean();
+                const Json program = Json::parse(r.str());
+                if (const auto it = program.find("running"); it != program.end())
+                    m->resume = ProgramResume::adopt(*it, self.resume_dir());
+                if (const auto it = program.find("bring_back"); it != program.end())
+                    m->bring_back = resume_state_from_json(*it);
+            }
             if (r.boolean()) {
                 const std::string state = r.str();
                 std::optional<platform::PtyHandles> handles;
@@ -305,13 +327,15 @@ std::shared_ptr<SessionManager> HandoverAccess::receive(HostConfig config, OldHo
                 const std::string id = m->record.id;
                 SessionConfig sc;
                 try {
-                    m->session = Session::adopt(std::move(sc), self.listener_for(id), state, handles);
+                    m->session =
+                        Session::adopt(std::move(sc), self.listener_for(id, 0, m->resume), state, handles);
                 } catch (const std::exception& e) {
                     refuse("terminal " + id.substr(0, 8) + ": " + e.what());
                 }
             }
-            m->last_process_state = m->session ? std::string(to_string(m->session->info().process_state))
-                                               : m->record.process_state;
+            m->last_process_state = m->session && !m->waiting
+                                        ? std::string(to_string(m->session->info().process_state))
+                                        : m->record.process_state;
             m->record.process_state = m->last_process_state;
             self.sessions_.emplace(m->record.id, m);
         }
@@ -358,10 +382,11 @@ void SessionManager::start_adopted() {
             if (m->session)
                 adopted.push_back(m->session.get());
         persist_locked();
+        save_commands_locked();
     }
     for (Session* s : adopted)
         s->start_adopted();
-    start_maintenance();
+    start_maintenance(false);
 }
 
 void SessionManager::abandon_adopted() {

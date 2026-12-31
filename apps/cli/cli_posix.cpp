@@ -1,4 +1,5 @@
 // cli_os.hpp on macOS (ADR-30), with the main entry point.
+// Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -43,6 +44,20 @@ std::string read_stdin(std::size_t max) {
     while (input.size() < max && (n = ::read(0, buf, sizeof buf)) > 0)
         input.append(buf, static_cast<std::size_t>(n));
     return input;
+}
+
+std::optional<int> run_program(const std::vector<std::string>& argv, const std::string& cwd) {
+    if (::chdir(cwd.c_str()) != 0)
+        return std::nullopt;
+    ::setenv("PWD", cwd.c_str(), 1);
+    std::vector<std::string> words = argv;
+    std::vector<char*> ptrs;
+    for (auto& w : words)
+        ptrs.push_back(w.data());
+    ptrs.push_back(nullptr);
+    std::signal(SIGPIPE, SIG_DFL);  // ignored signals stay ignored in the program
+    ::execvp(ptrs[0], ptrs.data());
+    return std::nullopt;
 }
 
 bool bridge_stdio(const std::string& pipe) {

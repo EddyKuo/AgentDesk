@@ -214,6 +214,47 @@ void place_new_sessions(App::State& s) {
     }
 }
 
+// A terminal with a pane comes back after agent-host or the computer restarted; taking its pane away
+// ends that. Only the taking away is told, not the absence: another computer's window may show the
+// terminal while this one does not.
+void sync_keep(App::State& s) {
+    const auto panes = s.ws.all_sessions();
+    std::set<std::string> now(panes.begin(), panes.end());
+    // Whether its host says it is kept; nullopt when that cannot be changed: an older agent-host, or a
+    // terminal that is not running.
+    const auto kept = [&](const std::string& id) {
+        const auto v = s.views_by_id.find(id);
+        return v != s.views_by_id.end() && v->second.process_state == "Running" && !v->second.lost
+                   ? v->second.keep
+                   : std::nullopt;
+    };
+    const auto tell = [&](const std::string& id, bool keep) {
+        ui::HostClient* h = s.host_for(s.machine_of.count(id) ? s.machine_of[id] : std::string());
+        h->post("session.keep", {{"session", id},
+                                 {"keep", keep},
+                                 {"shell", pick_shell(s.settings.shell_profile, h->profiles())}});
+    };
+    for (const auto& id : now) {
+        if (kept(id).value_or(true))
+            continue;
+        // The next list shows it; told again only if it still does not after a while.
+        auto& told = s.keep_told[id];
+        if (Clock::now() - told < std::chrono::seconds(10))
+            continue;
+        told = Clock::now();
+        tell(id, true);
+    }
+    for (const auto& id : s.with_pane) {
+        if (now.contains(id))
+            continue;
+        s.keep_told.erase(id);
+        if (kept(id))  // whatever the list says: it may be older than what we told
+            tell(id, false);
+    }
+    std::erase_if(s.keep_told, [&](const auto& kv) { return !s.views_by_id.contains(kv.first); });
+    s.with_pane = std::move(now);
+}
+
 }  // namespace
 
 // Places new sessions (this window's creates first, then ones that appeared from elsewhere:
@@ -227,6 +268,7 @@ void sync_sessions(App::State& s) {
         it = present.contains(*it) ? std::next(it) : s.hidden.erase(it);
     for (auto it = s.views.begin(); it != s.views.end();)
         it = present.contains(it->first) ? std::next(it) : s.views.erase(it);
+    sync_keep(s);
 }
 
 // Sends the UI document to the host 400 ms after its last change (while connected).
