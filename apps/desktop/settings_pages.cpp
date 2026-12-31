@@ -549,7 +549,7 @@ std::string local_date_time(std::uint64_t secs) {
     return os::local_date_time(secs);
 }
 
-enum class UpdateControl { kNone, kCheck, kRestart, kRetry, kUpdateCore };
+enum class UpdateControl { kNone, kDownload, kRetryDownload, kRetryCore, kUpdateCore };
 
 // One row of the Updates page: what it says and the control at its right.
 struct UpdateRow {
@@ -557,141 +557,170 @@ struct UpdateRow {
     UpdateControl control = UpdateControl::kNone;
 };
 
-// The outcome of the last check, in words.
-std::string check_result(const ui::updates::Status& u) {
+// The outcome of the last check, in words. `just_asked`: "Check now" was pressed moments ago.
+std::string check_result(const ui::updates::Status& u, bool just_asked) {
     if (u.checking)
-        return tr("settings.updates.checking");
-    if (u.checked)
-        return trf("settings.updates.up_to_date_at", {clock_at(*u.checked)});
-    return tr("settings.updates.no_check");
+        return {};
+    if (u.checked) {
+        const std::string at = clock_at(*u.checked);
+        if (u.app_ready || u.app_available || u.core.ready)
+            return trf("settings.updates.checked_at", {at});
+        return (just_asked ? "\xE2\x9C\x93 " : "") + trf("settings.updates.up_to_date_at", {at});
+    }
+    if (u.check_failed)
+        return tr("settings.updates.no_check");
+    return tr(u.mode == ui::updates::Mode::kOff ? "settings.updates.checks_off"
+                                                : "settings.updates.checks_hourly");
 }
 
-UpdateRow app_update_row(const ui::updates::Status& u, const std::string& result) {
+UpdateRow app_update_row(const ui::updates::Status& u) {
+    if (u.off_by_env)
+        return {trf("settings.updates.off_by_env", {"AGENTDESK_NO_UPDATE"}), UpdateControl::kNone};
     if (!u.app_updates)
         return {tr("settings.updates.app_source"), UpdateControl::kNone};
-    if (u.app_ready)
-        return {trf("settings.updates.app_ready", {*u.app_ready}), UpdateControl::kRestart};
-    return {result, u.checks ? UpdateControl::kCheck : UpdateControl::kNone};
+    const std::string staged =
+        !u.app_ready ? std::string()
+        : u.mode == ui::updates::Mode::kAuto
+            ? trf("settings.updates.app_ready", {*u.app_ready})
+            : trf("settings.updates.app_ready_manual", {*u.app_ready});
+    const auto with_staged = [&](std::string text) {
+        return staged.empty() ? text : text.empty() ? staged : text + " " + staged;
+    };
+    if (u.downloading)
+        return {with_staged(trf("settings.updates.downloading", {u.app_available.value_or("")}))};
+    if (u.app_error)  // curl's or tar's own words stay as they are
+        return {with_staged(trf("settings.updates.download_failed", {*u.app_error})),
+                u.app_available ? UpdateControl::kRetryDownload : UpdateControl::kNone};
+    if (u.app_available)
+        return {with_staged(trf("settings.updates.available", {*u.app_available})), UpdateControl::kDownload};
+    return {staged};
 }
 
-UpdateRow core_update_row(const ui::updates::Status& u, const std::string& result) {
+UpdateRow core_update_row(const ui::updates::Status& u) {
     const auto& c = u.core;
+    if (u.off_by_env)
+        return {tr("settings.updates.core_off"), UpdateControl::kNone};
     if (c.managed)
         return {c.ready ? trf("settings.updates.core_managed_ready", {*c.managed, *c.ready})
                         : trf("settings.updates.core_managed", {*c.managed}),
-                u.checks ? UpdateControl::kCheck : UpdateControl::kNone};
+                UpdateControl::kNone};
     if (c.updating)
         return {tr("settings.updates.core_updating"), UpdateControl::kNone};
     if (c.error)  // the error itself comes from agent-host and stays as it is
-        return {trf("settings.updates.core_failed", {*c.error}), UpdateControl::kRetry};
+        return {trf("settings.updates.core_failed", {*c.error}), UpdateControl::kRetryCore};
     if (c.ready)
         return {trf("settings.updates.core_ready", {*c.ready}), UpdateControl::kUpdateCore};
-    if (u.checks)
-        return {result, UpdateControl::kCheck};
-    return {tr("settings.updates.core_source"), UpdateControl::kNone};
+    return {u.checks ? "" : tr("settings.updates.core_source"), UpdateControl::kNone};
 }
 
-// Measures and draws the controls at the right of the Updates rows.
-struct UpdateControls {
-    App::State& s;
-    const ui::updates::Status& u;
-    bool just_asked;  // "Check now" was pressed within the last 3 s (App::tick ends it)
-
-    // A check the person asked for shows "Checking…" while it runs, then "✓ Up to date" for a
-    // moment; otherwise the "Check now" button.
-    const char* check_chip() const {
-        if (u.checking && s.updates_asked)
-            return tr("settings.updates.checking");
-        if (just_asked && u.checked && !u.checking)
-            return tr("settings.updates.up_to_date_chip");
-        return nullptr;
+const char* update_control_label(UpdateControl k) {
+    switch (k) {
+        case UpdateControl::kDownload:
+            return tr("settings.updates.download");
+        case UpdateControl::kRetryDownload:
+        case UpdateControl::kRetryCore:
+            return tr("settings.updates.retry");
+        case UpdateControl::kUpdateCore:
+            return tr("settings.updates.update_core");
+        case UpdateControl::kNone:
+            break;
     }
+    return "";
+}
 
-    float width(UpdateControl k) const {
-        switch (k) {
-            case UpdateControl::kCheck: {
-                const char* chip = check_chip();
-                return settings_button_size(s, chip != nullptr ? chip : tr("settings.updates.check_now")).x;
-            }
-            case UpdateControl::kRestart:
-                return settings_button_size(s, tr("settings.updates.restart"), s.fonts.ui_bold).x;
-            case UpdateControl::kRetry:
-                return settings_button_size(s, tr("settings.updates.retry"), s.fonts.ui_bold).x;
-            case UpdateControl::kUpdateCore:
-                return settings_button_size(s, tr("settings.updates.update_core"), s.fonts.ui_bold).x;
-            case UpdateControl::kNone:
-                break;
-        }
-        return 0.0f;
-    }
+float update_control_width(App::State& s, UpdateControl k) {
+    return k == UpdateControl::kNone ? 0.0f
+                                     : settings_button_size(s, update_control_label(k), s.fonts.ui_bold).x;
+}
 
-    void draw(UpdateControl k, const char* check_id) const {
-        switch (k) {
-            case UpdateControl::kCheck:
-                if (const char* chip = check_chip()) {
-                    // tr() gives the same pointer for the same key, so this tells the two chips apart.
-                    settings_chip(
-                        s, chip, chip == tr("settings.updates.up_to_date_chip") ? g_pal->done : g_pal->faint);
-                } else if (settings_button(s, check_id, tr("settings.updates.check_now"))) {
-                    s.updates_asked = Clock::now();
-                    run_command(s, "app.check_updates");
-                }
-                break;
-            case UpdateControl::kRestart:
-                if (settings_primary(s, "##st-app-update", tr("settings.updates.restart")))
-                    run_command(s, "app.update");
-                break;
-            case UpdateControl::kRetry:
-                if (settings_primary(s, "##st-core-retry", tr("settings.updates.retry")))
-                    run_command(s, "app.update_core");
-                break;
-            case UpdateControl::kUpdateCore:
-                if (settings_primary(s, "##st-core-update", tr("settings.updates.update_core")))
-                    run_command(s, "app.update_core");
-                break;
-            case UpdateControl::kNone:
-                break;
-        }
+void draw_update_control(App::State& s, UpdateControl k) {
+    if (k == UpdateControl::kNone)
+        return;
+    const bool app = k == UpdateControl::kDownload || k == UpdateControl::kRetryDownload;
+    if (settings_primary(s, app ? "##st-app-download" : "##st-core-update", update_control_label(k)))
+        run_command(s, app ? "app.download_update" : "app.update_core");
+}
+
+// How updates arrive, and the check that works in every mode.
+void update_mode_section(App::State& s, const ui::updates::Status& u) {
+    settings_section(s, tr("settings.updates.mode_section"));
+    const char* note = tr("settings.updates.mode_auto_note");
+    if (u.mode == ui::updates::Mode::kNotify)
+        note = tr("settings.updates.mode_notify_note");
+    else if (u.mode == ui::updates::Mode::kOff)
+        note = tr("settings.updates.mode_off_note");
+    settings_row(s, tr("settings.updates.mode"), note, px(240), px(32));
+    if (segmented(s, "##st-updates", s.settings.updates,
+                  {{"auto", tr("settings.updates.mode_auto")},
+                   {"notify", tr("settings.updates.mode_notify")},
+                   {"off", tr("common.off")}})) {
+        ui::updates::set_mode(
+            ui::updates::mode_from(s.settings.updates).value_or(ui::updates::Mode::kAuto));
+        save_settings(s.settings);
     }
-};
+    settings_row_done(s);
+
+    // "Check now" pressed within the last 3 s (App::tick ends it).
+    const bool just_asked =
+        s.updates_asked && Clock::now() - *s.updates_asked < std::chrono::milliseconds(3000);
+    const std::string result = check_result(u, just_asked);
+    const char* button = tr(u.checking ? "settings.updates.checking" : "settings.updates.check_now");
+    settings_row(s, tr("common.check_updates"), result.c_str(), settings_button_size(s, button).x);
+    if (u.checking) {
+        settings_chip(s, button, g_pal->faint);
+    } else if (settings_button(s, "##st-check-updates", button)) {
+        s.updates_asked = Clock::now();
+        run_command(s, "app.check_updates");
+    }
+    settings_row_done(s);
+    ImGui::Dummy(ImVec2(0, px(18)));
+}
 
 }  // namespace
 
-// Two sections, AgentDesk itself and agent-host, each one row with its version, its state and a
-// control. Returns true when the settings dialog should close (What's new opens over it).
+// How updates arrive (only in a build that looks for them), then AgentDesk itself and agent-host,
+// each one row with its version, its state and what can be done. Returns true when the settings
+// dialog should close (What's new opens over it).
 bool settings_updates(App::State& s) {
     bool close = false;
     const auto u = ui::updates::status();
-    const UpdateControls controls{
-        s, u, s.updates_asked && Clock::now() - *s.updates_asked < std::chrono::milliseconds(3000)};
-    const std::string result = check_result(u);
-    const UpdateRow app = app_update_row(u, result);
-    const UpdateRow core = core_update_row(u, result);
+    if (u.checks && !u.off_by_env)
+        update_mode_section(s, u);
     settings_section(s, "AgentDesk");
     {
-        const float whats_new_w = settings_button_size(s, tr("cmd.app.whats_new")).x;
-        const float extra = controls.width(app.control);
+        const UpdateRow app = app_update_row(u);
+        const bool restart = u.app_updates && u.app_ready;
+        const float action_w = update_control_width(s, app.control);
+        const float restart_w =
+            restart ? settings_button_size(s, tr("settings.updates.restart"), s.fonts.ui_bold).x : 0.0f;
         const std::string title = "AgentDesk " + u.app_version;
-        settings_row(s, title.c_str(), app.text.c_str(), whats_new_w + (extra > 0 ? px(8) + extra : 0.0f));
+        settings_row(s, title.c_str(), app.text.c_str(),
+                     settings_button_size(s, tr("cmd.app.whats_new")).x +
+                         (action_w > 0 ? px(8) + action_w : 0.0f) + (restart ? px(8) + restart_w : 0.0f));
         if (settings_button(s, "##st-whats-new", tr("cmd.app.whats_new"))) {
             close = true;
             run_command(s, "app.whats_new");
         }
-        if (extra > 0) {
+        if (action_w > 0) {
             ImGui::SameLine(0, px(8));
-            controls.draw(app.control, "##st-check-app");
+            draw_update_control(s, app.control);
+        }
+        if (restart) {
+            ImGui::SameLine(0, px(8));
+            if (settings_primary(s, "##st-app-update", tr("settings.updates.restart")))
+                run_command(s, "app.update");
         }
         settings_row_done(s);
     }
     ImGui::Dummy(ImVec2(0, px(18)));
     settings_section(s, "agent-host");
     {
+        const UpdateRow core = core_update_row(u);
         const std::string title = "agent-host " + u.core.version.value_or("");
-        settings_row(s, title.c_str(), core.text.c_str(), controls.width(core.control));
-        controls.draw(core.control, "##st-check-core");
+        settings_row(s, title.c_str(), core.text.c_str(), update_control_width(s, core.control));
+        draw_update_control(s, core.control);
         settings_row_done(s);
     }
-    settings_footnote(s, tr("settings.updates.footnote"));
     return close;
 }
 

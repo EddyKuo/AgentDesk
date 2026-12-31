@@ -61,6 +61,7 @@
 #include "agentdesk/ui/mods.hpp"
 #include "agentdesk/ui/path_text.hpp"
 #include "agentdesk/ui/stage.hpp"
+#include "agentdesk/ui/tab_strip.hpp"
 #include "agentdesk/ui/telemetry.hpp"
 #include "agentdesk/ui/terminal_view.hpp"
 #include "agentdesk/ui/timeline.hpp"
@@ -218,6 +219,8 @@ struct Settings {
     Json agents_changed = Json::object();  // session id -> {s: state, at: ms since 1970}
     // On unless the file says "telemetry": false; turning it on again removes the key.
     bool telemetry = true;
+    // How AgentDesk's own updates arrive: "auto" (not written to the file), "notify" or "off".
+    std::string updates = "auto";
     // Focus mode (focus_mode.cpp): on across restarts, and how an agent that needs you is told
     // while it is on ("edge", "edge_sound" or "normal").
     bool focus_on = false;
@@ -910,6 +913,9 @@ struct App::State {
     ImVec2 drag_pane_from{};
     std::map<std::string, ui::Rect> pane_rects;  // panes of the shown tab, this frame
     float tab_scroll = 0;
+    std::vector<std::string> hidden_tabs;  // tab ids the menu of tabs out of view lists
+    ImVec2 hidden_tabs_at{};               // its top corner on the side of its pill
+    bool hidden_tabs_left = false;
     bool show_confirm = false;
     bool show_picker = false;
     char picker_buf[256] = {};

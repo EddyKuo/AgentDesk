@@ -947,20 +947,34 @@ Outcome exec_app_command(App::State& s, const Command& c) {
         s.settings.layout_themes[s.settings.layout] = pair;
         s.settings.theme = p->id;
         save_settings(s.settings);
-    } else if (name == "app.check_updates") {
-        ui::updates::check_now();
+    } else if (name == "app.check_updates" || name == "app.download_update") {
+        // Both work in every update mode.
+        switch (name == "app.check_updates" ? ui::updates::check_now() : ui::updates::download()) {
+            case ui::updates::Answer::kStarted:
+                break;
+            case ui::updates::Answer::kDisabled:
+                return tr("command.error.updates_disabled");
+            case ui::updates::Answer::kNoChecks:
+                return tr("command.error.no_update_checks");
+            case ui::updates::Answer::kNothing:
+                return tr("command.error.no_download");
+        }
     } else if (name == "app.update_core") {
         // `agentctl update` in the background when a new agent-host is waiting or the last try
         // failed. agent-host hands its terminals to the new one; they keep running (design doc
         // 7.4 OQ-09).
+        if (ui::updates::disabled_by_env())
+            return tr("command.error.updates_disabled");
         const auto core = ui::updates::core();
         if (!core.ready && !core.error)
             return tr("command.error.host_up_to_date");
         ui::updates::update_core();
     } else if (name == "app.update") {
         // Puts the downloaded AgentDesk in place and starts it.
+        if (ui::updates::disabled_by_env())
+            return tr("command.error.updates_disabled");
         std::string error;
-        if (!ui::updates::apply(&error)) {
+        if (!ui::updates::apply(ui::updates::Apply::kExplicit, &error)) {
             if (error.empty())
                 return tr("command.error.no_update");
             return trf("command.error.update_replace", {error});

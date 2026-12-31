@@ -633,6 +633,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // Leave the install folder, put a waiting update in place (that starts the new copy and this
     // one ends), then start the clock for telemetry.
     ui::updates::leave_install_folder();
+    agentdesk::desktop::apply_saved_update_mode();
     if (ui::updates::apply_on_startup())
         return 0;
     ui::telemetry::clock();

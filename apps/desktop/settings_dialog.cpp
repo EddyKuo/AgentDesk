@@ -84,8 +84,7 @@ bool draw_settings_nav(App::State& s, float h) {
     dl->AddText(s.fonts.ui_bold, fpx(16), ImVec2(wp.x + px(10) + px(10), wp.y + px(10) + px(6)), g_pal->text,
                 tr("cmd.app.settings"));
     // An update waiting to be installed puts a dot on Updates.
-    const auto upd = ui::updates::status();
-    const bool waiting = upd.app_ready.has_value() || (upd.core.ready.has_value() && !upd.core.managed);
+    const bool waiting = ui::updates::status().waiting();
     if (s.settings_section.empty())
         s.settings_section = "Look";
     // Rows: 7 px above and below, 2 px apart, rounded 7; a 15 px icon (accent when chosen), then

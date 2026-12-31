@@ -10,6 +10,7 @@ set(_ui_sources
     src/sprites.cpp
     src/workspace.cpp
     src/pane_size.cpp
+    src/tab_strip.cpp
     src/chrome_logic.cpp
     src/keymap.cpp
     src/keyboard.cpp
@@ -21,6 +22,7 @@ set(_ui_sources
     src/host_client.cpp
     src/links.cpp
     src/telemetry.cpp
+    src/update_checker.cpp
     src/updates.cpp
     src/image_cache.cpp
     src/programs.cpp

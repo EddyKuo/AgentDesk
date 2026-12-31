@@ -612,6 +612,7 @@ int main(int argc, char** argv) {
     ui::updates::configure({AGENTDESK_VERSION_STRING, agentdesk::platform::executable_path(),
                             agentdesk::desktop::data_folder(), [] { schedule_pump(2); }});
     ui::updates::leave_install_folder();
+    agentdesk::desktop::apply_saved_update_mode();
     if (ui::updates::apply_on_startup())
         return 0;
     ui::telemetry::clock();

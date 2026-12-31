@@ -315,16 +315,20 @@ float saved_zoom() {
     return load_settings().zoom;
 }
 
+void apply_saved_update_mode() {
+    ui::updates::set_mode(ui::updates::mode_from(load_settings().updates).value_or(ui::updates::Mode::kAuto));
+}
+
 bool saved_translucent() {
     return load_settings().translucent;
 }
 
-// The loop ended: telemetry's clean quit, then a downloaded update goes in place (AgentDesk is
-// not restarted for it).
+// The loop ended: telemetry's clean quit, then, with automatic updates, a downloaded one goes in
+// place (AgentDesk is not restarted for it).
 void App::on_quit() {
     ui::telemetry::quit();
     std::string error;
-    ui::updates::apply(&error);
+    ui::updates::apply(ui::updates::Apply::kAutomatic, &error);
     ui::telemetry::stop();
 }
 

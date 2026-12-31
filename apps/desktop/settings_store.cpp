@@ -120,8 +120,21 @@ void read_lists(const Json& j, Settings& s) {
     }
 }
 
-// Throws Json::exception when a key has the wrong type (load_settings catches it).
-Settings load_settings_unchecked() {
+// The two choices about what AgentDesk does on its own (usage reports, updates) are honoured even
+// when the rest of the file can't be used.
+void read_choices(const Json& j, Settings& s) {
+    if (!j.is_object())
+        return;
+    if (const auto it = j.find("telemetry"); it != j.end() && it->is_boolean())
+        s.telemetry = it->get<bool>();
+    if (const auto it = j.find("updates"); it != j.end() && it->is_string())
+        if (const auto mode = ui::updates::mode_from(it->get<std::string>()))
+            s.updates = ui::updates::mode_name(*mode);
+}
+
+// Throws Json::exception when a key has the wrong type (load_settings catches it);
+// `choices` then holds what read_choices found.
+Settings load_settings_unchecked(Settings& choices) {
     Settings s;
     std::ifstream in(data_dir() / L"ui.json", std::ios::binary);
     if (!in) {
@@ -131,9 +144,8 @@ Settings load_settings_unchecked() {
     std::stringstream ss;
     ss << in.rdbuf();
     const auto j = Json::parse(ss.str(), nullptr, false);
-    // The telemetry choice is honoured even when the rest of the file can't be used.
-    if (j.is_object() && j.contains("telemetry") && j["telemetry"].is_boolean())
-        s.telemetry = j["telemetry"].get<bool>();
+    read_choices(j, s);
+    choices = s;
     if (!j.is_object() || j.value("schema_version", 0) != 1)
         return s;
     s.close_notice_shown = j.value("close_notice_shown", false);
@@ -215,11 +227,12 @@ Settings load_settings_unchecked() {
 }  // namespace
 
 Settings load_settings() {
+    Settings choices;
     try {
-        return load_settings_unchecked();
+        return load_settings_unchecked(choices);
     } catch (const Json::exception&) {
         g_settings_unreadable = true;
-        return Settings{};
+        return choices;
     }
 }
 
@@ -364,6 +377,10 @@ void save_settings(const Settings& s) {
             doc.erase("telemetry");
         else
             doc["telemetry"] = false;
+        if (s.updates == "auto")
+            doc.erase("updates");
+        else
+            doc["updates"] = s.updates;
         {
             std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
             out << doc.dump(2, ' ', false, Json::error_handler_t::replace) << "\n";

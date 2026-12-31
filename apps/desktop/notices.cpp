@@ -7,18 +7,32 @@ namespace agentdesk::desktop {
 namespace detail {
 
 namespace {
-// What is waiting to be installed, in words; nothing when nothing is (or agent-host's update
-// is managed elsewhere or already running).
-std::optional<std::string> update_label() {
-    const auto core = ui::updates::core();
-    const auto c = core.ready && !core.updating && !core.managed ? core.ready : std::nullopt;
-    const auto a = ui::updates::ready();
+// What the update pill says, and the same thing in every language (what × dismisses).
+struct UpdateNote {
+    std::string label;
+    std::string key;
+    bool restart = false;  // AgentDesk's own update is staged
+};
+
+// What is waiting to be installed or downloaded; nothing when nothing is (or agent-host's update
+// is managed elsewhere or already running, or AgentDesk's is downloading by itself).
+std::optional<UpdateNote> update_note() {
+    const auto u = ui::updates::status();
+    const auto c = u.core.ready && !u.core.updating && !u.core.managed ? u.core.ready : std::nullopt;
+    if (u.app_ready) {
+        const std::string label = c ? trf("notice.update.app_ready_host_available", {*u.app_ready, *c})
+                                    : trf("notice.update.app_ready", {*u.app_ready});
+        return UpdateNote{label, "app:" + *u.app_ready, true};
+    }
+    const bool on_its_way = u.mode == ui::updates::Mode::kAuto && u.downloading;
+    const auto a = on_its_way ? std::nullopt : u.app_available;
+    const std::string key = "available:" + a.value_or("") + ":" + c.value_or("");
     if (a && c)
-        return trf("notice.update.both_ready", {*a, *c});
+        return UpdateNote{trf("notice.update.both_available", {*a, *c}), key};
     if (a)
-        return trf("notice.update.app_ready", {*a});
+        return UpdateNote{trf("notice.update.app_available", {*a}), key};
     if (c)
-        return trf("notice.update.host_ready", {*c});
+        return UpdateNote{trf("notice.update.host_available", {*c}), key};
     return std::nullopt;
 }
 
@@ -45,27 +59,21 @@ bool dismiss_button(App::State& s, ImDrawList* dl, const char* id, float x, floa
     return clicked;
 }
 
-// The update pill, a 34 px capsule 16 px in from the bottom right: what is ready, "Restart" when
-// AgentDesk itself is, a link to the Updates page, and × to dismiss this one. Returns the height
+// The update pill, a 34 px capsule 16 px in from the bottom right: what is waiting, "Restart" when
+// AgentDesk itself is staged, a link to the Updates page, and × to dismiss this one. Returns the height
 // it takes (34 + 8 px), or 0 when hidden; the toasts go above it.
 float draw_update_pill(App::State& s) {
     // No "Updated to <version>" note here: What's new always opens after an update (draw_notes).
-    const auto app_version = ui::updates::ready();
-    const bool app_ready = app_version.has_value();
-    const auto label = update_label();
-    if (!label)
+    const auto note = update_note();
+    if (!note || s.update_dismissed == note->key)
         return 0.0f;
-    // What was dismissed, in the same words in every language (the label is translated).
-    const auto core = ui::updates::core();
-    const std::string dismissal =
-        app_version ? "app:" + *app_version : "core:" + core.ready.value_or(std::string());
-    if (s.update_dismissed == dismissal)
-        return 0.0f;
+    const bool app_ready = note->restart;
+    const char* label = note->label.c_str();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float h = px(34);
     const char* notes = app_ready ? tr("notice.update.what_changed") : tr("notice.update.open");
     const char* restart = tr("notice.update.restart");
-    const float label_w = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, label->c_str()).x;
+    const float label_w = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, label).x;
     const float restart_w =
         app_ready ? s.fonts.ui_bold->CalcTextSizeA(fpx(13), FLT_MAX, 0, restart).x + px(20) : 0.0f;
     const float notes_w = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, notes).x + px(12);
@@ -85,7 +93,7 @@ float draw_update_pill(App::State& s) {
     const float cy = wp.y + h * 0.5f;
     float x = wp.x + px(14);
     const float th = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, "Ag").y;
-    dl->AddText(s.fonts.ui, fpx(13), ImVec2(x, cy - th * 0.5f), g_pal->text, label->c_str());
+    dl->AddText(s.fonts.ui, fpx(13), ImVec2(x, cy - th * 0.5f), g_pal->text, label);
     x += label_w + gap;
     if (app_ready) {  // "Restart": 24 px, 10 px in, round, accent, semibold
         ImGui::SetCursorScreenPos(ImVec2(x, cy - px(12)));
@@ -104,7 +112,7 @@ float draw_update_pill(App::State& s) {
     dl->AddText(s.fonts.ui, fpx(13), ImVec2(x + px(6), cy - th * 0.5f), g_pal->focus, notes);
     x += notes_w + gap;
     if (dismiss_button(s, dl, "##update-dismiss", x, cy))
-        s.update_dismissed = dismissal;
+        s.update_dismissed = note->key;
     ImGui::End();
     return h + px(8);
 }

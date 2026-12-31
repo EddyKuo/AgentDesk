@@ -72,7 +72,7 @@ std::vector<MenuItem> menu_items(Menu m, const MenuContext& c) {
             out = {item(tr("mac.menu.whats_new_app"), "app.whats_new"),
                    separator(),
                    item(dots(tr("cmd.app.settings")), "app.settings"),
-                   item(dots(tr("mac.menu.check_updates")), "app.settings:updates"),
+                   item(dots(tr("common.check_updates")), "app.settings:updates"),
                    separator(),
                    item(tr("common.hide_agentdesk"), "window.minimize"),
                    item(tr("common.close_window"), "window.close"),
