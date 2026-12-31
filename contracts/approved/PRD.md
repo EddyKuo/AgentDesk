@@ -1,21 +1,24 @@
 ---
 contract_type: PRD
-version: 5.2.0
+version: 5.3.0
 status: approved
 author_agent: PM
 sprint: 11
 created_at: 2026-11-16T00:00:00+08:00
-approved_at: 2026-11-26T00:00:00+08:00
+approved_at: 2026-12-31T00:00:00+08:00
 skills_used:
   - shared/domain-coding-agents@1.0.0
 upstream_deps:
   - raw_requirement@2026-11-16
-  - docs/design/AgentDesk_Design.md@3.7
-  - sprint/current/status.md@2026-11-26
+  - docs/design/AgentDesk_Design.md@3.12
+  - sprint/current/status.md@2026-12-31
 downstream_consumers:
   - RD
   - QA
 change_summary: |
+  5.3.0（Minor）：使用者 2026-12-31 要求把 herdr 剩下的四項更新全部做完，並改從 GitHub release 更新。
+  FR-21 加上系統通知；FR-35 改為安裝的版本預設從 GitHub release 更新（ADR-51），網路與範圍的描述跟著改；
+  新增 FR-61（可移動的視窗）。本契約改鎖定設計文件 v3.12。上一版保存在 `contracts/deprecated/PRD_v5.2.0.md`。
   5.2.0（Minor）：使用者 2026-12-01 要求介面多語系：英文、繁體中文、簡體中文、日文，內建在 agent-ui，
   在介面上選了就立即切換。新增 FR-60（2.8），設計見設計文件 7.26、ADR-46，本契約改鎖定設計文件 v3.7。
   既有需求不變；英文介面維持原樣。下游 RD、QA 需確認 FR-60。上一版保存在 `contracts/deprecated/PRD_v5.1.0.md`。
@@ -224,14 +227,16 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 
 #### FR-21 注意力與通知
 **優先級**：P1
-**描述**：Agent 在沒被看時完成標為 Done，看過才變 Idle（這個已讀狀態屬於 UI，不回寫 host）；分頁與 space 顯示其中最緊急的狀態，排序是 Needs you > Done > Working > Idle。需要使用者（含 Error）時一定播放提示音；只有沒在看它時才在右下角跳通知，點通知跳到該面板。提示音與通知可在設定 › Alerts 分別關閉，提示音可換成自己的 MP3。
+**描述**：Agent 在沒被看時完成標為 Done，看過才變 Idle（這個已讀狀態屬於 UI，不回寫 host）；分頁與 space 顯示其中最緊急的狀態，排序是 Needs you > Done > Working > Idle。需要使用者（含 Error）時一定播放提示音；只有沒在看它時才跳通知，點通知跳到該面板。通知預設在視窗角落，可以改由 Windows 或 macOS 顯示（ADR-52）；系統不讓顯示時改回角落。提示音與通知可在設定 › Alerts 分別關閉，提示音可換成自己的 MP3。
 **驗收**：
 - Given 使用者沒在看某個 Agent，When 它完成，Then 標為 Done、播放提示音並跳出通知，點通知跳到該面板，看過後變成 Idle。
 - Given 任一 Agent，When 它需要使用者，Then 一定播放提示音；只有沒在看它時才跳出通知。
 - Given UI 剛啟動、第一次取得清單，When 顯示，Then 不發出任何提醒。
 - Given 使用者在設定 › Alerts 關閉「Show notes」，When 沒在看的 Agent 完成，Then 照樣播放提示音，但不跳出通知。
+- Given 使用者選了系統通知，When 沒在看的 Agent 需要使用者，Then 由作業系統顯示，點它會把視窗叫到最前面並跳到那個 Agent。
+- Given 使用者選了系統通知，但系統設定關閉了 AgentDesk 的通知，When 有提醒，Then 提醒改顯示在視窗角落，並說明一次原因。
 
-**驗證**：`Attention.*`（含 `Attention.AlertRules`）。
+**驗證**：`Attention.*`（含 `Attention.AlertRules`）、`PostedNotices.*`；系統通知的點擊待人工驗收（設計文件 12.2）。
 
 #### FR-31 Agent 狀態的生命週期
 **優先級**：P1
@@ -363,18 +368,32 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 
 **驗證**：`I18nTable.*`、`I18n.*`、ctest `I18nKeys`；四種語言的截圖（`agent-ui --lang <代碼> --screenshot`）。
 
+#### FR-61 可移動的視窗
+**優先級**：P2
+**描述**：設定、What's new、意見回饋與歡迎頁是可以拖動的視窗，不壓暗也不擋住後面的終端機。設定與意見回饋記住上次的位置。
+**驗收**：
+- Given 設定開著，When 使用者按住空白處拖到旁邊並點終端機，Then 終端機照常能輸入，設定仍開著。
+- Given 設定使用中，When 使用者按 Esc 或關閉分頁的快捷鍵，Then 關掉的是設定，後面的終端機不受影響。
+- Given 設定使用中，When 新的終端機開好或使用者切換版面，Then 鍵盤仍屬於設定，輸入不會送進終端機。
+- Given 從設定開了意見回饋，When 關掉意見回饋，Then 鍵盤回到設定。
+- Given 使用者把設定拖到某個位置後關掉，When 再打開，Then 在同一個位置，且至少有一部分留在畫面內。
+
+**驗證**：`FloatWindow.*`；截圖重播（status 2026-12-31）。
+
 ### 2.9 更新與使用統計
 
 #### FR-35 AgentDesk 線上更新
 **優先級**：P2
-**描述**：沒有預設伺服器，設了 `AGENTDESK_RELEASES_URL` 才檢查（ADR-18）。只有從發布包安裝的版本才會更新（Windows：資料夾裡有 `THIRD_PARTY_NOTICES.md`；macOS：`AgentDesk.app`）。啟動 10 秒後檢查，之後每小時一次，失敗 30 分鐘後重試；讀 `app/latest.json` 的 `windows-x86_64` 或 `darwin-aarch64`，下載後比對 sha256 並確認 `--version`。按「Restart」、下次結束程式，或上次沒正常結束時的下次啟動前換版，失敗就還原。更新後第一次啟動顯示 What's new。
+**描述**：預設讀 GitHub 上最新 release 附的 `latest.json`（ADR-51）；設了 `AGENTDESK_RELEASES_URL` 時改用那個伺服器的 `app/latest.json`。只有從發布包安裝的版本才會更新（Windows：資料夾裡有 `THIRD_PARTY_NOTICES.md`；macOS：`AgentDesk.app`）。啟動 10 秒後檢查，之後每小時一次，失敗 30 分鐘後重試；讀其中的 `windows-x86_64` 或 `darwin-aarch64`，下載後比對 sha256 並確認 `--version`。按「Restart」、下次結束程式，或上次沒正常結束時的下次啟動前換版，失敗就還原。更新後第一次啟動顯示 What's new。
 **驗收**：
-- Given 沒有設定 `AGENTDESK_RELEASES_URL`，When AgentDesk 執行，Then 不連線檢查更新。
+- Given 從原始碼建置的 AgentDesk，沒有設定 `AGENTDESK_RELEASES_URL`，When 執行，Then 不連線檢查更新。
+- Given 使用者在設定 › Updates 選「Off」或設了 `AGENTDESK_NO_UPDATE`，When AgentDesk 執行，Then 不自動連線檢查。
+- Given manifest 走 https，When 裡面的下載網址不是 https，Then 不下載。
 - Given 伺服器上有較新版本，When 檢查完成，Then 下載、驗證後在右下角提示，按 Restart 換成新版並重開。
 - Given 下載檔的 sha256 與 `latest.json` 不符，When 驗證，Then 不暫存任何檔案。
 - Given 換版途中失敗，When 處理錯誤，Then 還原成原本的版本。
 
-**驗證**：`Updates.*`；本機假伺服器實測（2026-11-19）。
+**驗證**：`Updates.*`；本機假伺服器實測（2026-11-19）；從 GitHub 更新要等第一個附 `latest.json` 的 release 發布後實測。
 
 #### FR-36 agent-host 單獨更新時接手終端機
 **優先級**：P2
@@ -651,7 +670,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 | 輸出安全 | 程式輸出不能觸發命令或寫剪貼簿；連結需使用者按住修飾鍵點擊，程式與指令檔只標出不執行 |
 | mod 安全 | 只載入已啟用的 mod；Windows 只搜尋 mod 自己的資料夾與 System32，macOS 以絕對路徑載入；mod 沒有沙盒，以使用者權限執行，啟用前說明 |
 | 隱私 | 診斷紀錄只記 ID、事件類型、錯誤碼，不記輸入文字或完整環境變數；不複製 Agent 的 token |
-| 網路 | 沒有預設伺服器：設 `AGENTDESK_RELEASES_URL` 才檢查更新，設 `AGENTDESK_TELEMETRY_URL` 才送統計；意見回饋只能複製或存檔 |
+| 網路 | 安裝的版本每小時向 GitHub 查一次新版，可以關掉；設 `AGENTDESK_TELEMETRY_URL` 才送統計；意見回饋只能複製或存檔 |
 | 資料可靠性 | JSON 設定以暫存檔加原子替換寫入，保留一份 `.bak`；兩份都壞時把壞檔改名保留、以預設值啟動；不覆寫解析失敗的使用者檔案 |
 | 平台（Windows） | Windows 11 x64、一般使用者權限；100%／150%／200% DPI；繁中 IME；一律使用隨附 ConPTY（ADR-08） |
 | 平台（macOS） | Apple Silicon、macOS 13 以上、一般使用者權限；Retina 與非 Retina；注音輸入法 |
@@ -667,7 +686,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 - 保證支援 Windows 10、Intel Mac、Linux。
 - WSL 作為遠端機器（需要 Linux 版 agent-host，ADR-16）。
 - 手機 app（ADR-13）。
-- 內建的更新與使用統計伺服器（ADR-18）。
+- 自己架設的更新伺服器（更新走 GitHub release，ADR-51）與內建的使用統計伺服器（ADR-18）。
 - Windows 使用系統內建 ConPTY 時的 agent-host 交接（ADR-19）。
 - 螢幕閱讀器支援。
 
@@ -745,4 +764,5 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 | FR-35、FR-36、FR-37 | 5 更新、交接與使用統計 |
 | FR-41～FR-59 | 7.16～7.25 版面與主題 |
 | FR-60 | 7.26 介面語言 |
+| FR-61 | 7.8 設定、7.15 對話框與其他畫面 |
 | FR-39 | 2.3 平台分離、9 平台差異 |
