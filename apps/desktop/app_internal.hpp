@@ -1497,7 +1497,8 @@ void draw_code_preview(App::State& s, SidePanels& p, ImVec2 size);
 
 // ------------------------------------------------------------ files_changes.cpp
 void draw_side_panel(App::State& s, ImVec2 pos, ImVec2 size, bool bare = false);
-void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected);
+// `card`: painted as one; without, the caller has painted what it lies on.
+void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected, bool card);
 
 // ------------------------------------------------------------ overlays.cpp
 void push_overlay_style();

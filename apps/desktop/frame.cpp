@@ -80,14 +80,19 @@ void draw_layout_block(App::State& s, const LayoutSpec& l, const lay::Node& n, c
         case lay::Content::Type::kTab: {
             if (l.style == "mac" && s.ws.active_tab() == nullptr)
                 return;  // the desktop says how to start instead (draw_mac_backdrop)
-            // The details pane sits beside the panes when it is on (not in styled layouts).
-            const bool details = l.style.empty() && l.details.value_or(s.settings.details);
-            const float gap = px(8);
+            // The details pane sits beside the panes when it is on (in the layouts with a sidebar like
+            // the workspace one's, not in the other styled ones).
+            const bool sheet = l.style == "sheet";
+            const bool details = (l.style.empty() || sheet) && l.details.value_or(s.settings.details);
+            const float gap = sheet ? sheet_details_gap(s) : px(8);
             const float details_w = details ? std::min(px(320), (r.w + 2 * gap) * 0.3f) : 0.0f;
             const ImVec2 panes(size.x - (details_w > 0 ? details_w + gap : 0.0f), size.y);
             draw_panes(s, pos, panes, connected, n.content.pane ? &*n.content.pane : nullptr);
+            if (details_w > 0 && sheet)
+                sheet_details_backdrop(s, pos.x + panes.x, pos, size);
             if (details_w > 0)
-                draw_details(s, ImVec2(pos.x + panes.x + gap, pos.y), ImVec2(details_w, size.y), connected);
+                draw_details(s, ImVec2(pos.x + panes.x + gap, pos.y), ImVec2(details_w, size.y), connected,
+                             !sheet);
             return;
         }
         case lay::Content::Type::kMod:

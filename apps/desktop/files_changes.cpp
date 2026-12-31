@@ -555,10 +555,12 @@ void draw_detail_actions(App::State& s, const std::string& id, const ui::Session
 
 }  // namespace
 
-void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->card, px(12));
-    dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->border, px(12));
+void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected, bool card) {
+    if (card) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->card, px(12));
+        dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->border, px(12));
+    }
     ImGui::SetCursorScreenPos(ImVec2(pos.x + px(16), pos.y + px(14)));
     ImGui::BeginChild("##details", ImVec2(size.x - px(32), size.y - px(28)), ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar);

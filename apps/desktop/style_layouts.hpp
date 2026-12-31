@@ -207,6 +207,10 @@ ui::Rect sheet_terminal_grid(App::State& s, const std::string& id, ImVec2 min, I
 ImVec2 sheet_pane_chrome(const ui::styles::PaneLook& look);
 void sheet_panes_backdrop(App::State& s, const ui::Rect& area, const std::vector<ui::Rect>& rects);
 bool draw_sheet_backgrounds(App::State& s, const ui::layout::Node& tree);
+// The details column in the block at `pos`: what separates it from the panes, which end at `x`, and
+// the part of the sheet it lies on.
+float sheet_details_gap(const App::State& s);
+void sheet_details_backdrop(App::State& s, float x, ImVec2 pos, ImVec2 size);
 void sheet_layout_preview(ImDrawList* d, ImVec2 a, ImVec2 size);
 bool look_sheet_options(App::State& s);
 // The first start with a ui.json from before Sheet was the default layout: whoever showed the former

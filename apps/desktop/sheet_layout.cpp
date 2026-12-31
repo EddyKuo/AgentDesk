@@ -705,6 +705,27 @@ void sheet_panes_backdrop(App::State& s, const ui::Rect& area, const std::vector
         dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), col);
 }
 
+float sheet_details_gap(const App::State& s) {
+    return has_gaps(s) ? px(static_cast<float>(sheet::pane_gaps_of(s.settings.styles.sheet_pane_gaps)))
+                       : line_px(1.0f);
+}
+
+void sheet_details_backdrop(App::State& s, float x, ImVec2 pos, ImVec2 size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 end(pos.x + size.x, pos.y + size.y);
+    const ImVec2 a(x + sheet_details_gap(s), pos.y);
+    dl->AddRectFilled(a, end, g_pal->term_bg);
+    if (window_see_through(s))  // elsewhere the block's own background shows between the two
+        dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(a.x, end.y), has_gaps(s) ? g_pal->sidebar : g_pal->border);
+    if (!has_gaps(s))
+        return;
+    dl->AddRect(a, end, g_pal->border, 0.0f, 0, line_px(1.0f));
+    s.styles.pane_edges.push_back({{a.x, a.y, end.x - a.x, end.y - a.y},
+                                   lay::Corners{{11.0f, 11.0f, 11.0f, 11.0f}, "chrome"},
+                                   g_pal->border,
+                                   line_px(1.0f)});
+}
+
 // A see-through window lays one coat of colour everywhere: each background is painted around what
 // lies on it instead of under it. The tab row and the panes paint theirs.
 bool draw_sheet_backgrounds(App::State& s, const lay::Node& tree) {
