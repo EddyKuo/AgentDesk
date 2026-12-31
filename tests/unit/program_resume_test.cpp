@@ -340,8 +340,9 @@ TEST_F(PrivateFolder, ALaunchFileIsTakenOnce) {
 }
 
 TEST_F(PrivateFolder, OnlyLaunchFilesAreTakenOrRemoved) {
+    // As the host writes them: on macOS a file others could read is refused whatever its name.
     const auto write = [&](const std::filesystem::path& p, const std::string& text) {
-        std::ofstream(p, std::ios::binary) << text;
+        platform::write_private_file(p, text);
         return p;
     };
     const std::string good = R"({"argv":["a"],"cwd":"b","shell":[]})";
