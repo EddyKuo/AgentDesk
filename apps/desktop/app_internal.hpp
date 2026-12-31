@@ -68,11 +68,13 @@
 #include "agentdesk/ui/theme_file.hpp"
 #include "agentdesk/ui/updates.hpp"
 #include "agentdesk/ui/pane_size.hpp"
+#include "agentdesk/ui/posted_notices.hpp"
 #include "agentdesk/ui/workspace.hpp"
 #include "agentdesk/ui/window_buttons.hpp"
 #include "agentdesk/ui/layout_tips.hpp"
 #include "pair_layout.hpp"
 #include "style_layouts.hpp"
+#include "system_notices.hpp"
 #include "ui_tokens.hpp"
 
 namespace agentdesk::desktop {
@@ -172,9 +174,10 @@ struct Settings {
     float zoom = 1.0f;
     float font_size = 14.0f;
     bool sounds = true;
-    // Read from ui.json and written back, but ignored: the corner note always shows, so Settings
-    // no longer offers it.
-    bool toasts = true;
+    bool toasts = true;  // a note when an agent the person isn't looking at needs them or finishes
+    // Where notes go, those and AgentDesk's own: "in_app" (the window's corner) or "system"
+    // (Windows' or macOS's notifications).
+    std::string notifications = "in_app";
     bool copy_on_select = true;
     float scroll_speed = 1.0f;
     bool sidebar = true;
@@ -750,6 +753,10 @@ struct Remote {
     std::shared_ptr<ui::HostClient> host;  // shared: the panel worker may hold it during a request
 };
 
+namespace detail {
+void post_system_notice(App::State& s, std::string title, std::string body, std::string session);
+}
+
 struct App::State {
     AppConfig config;
     std::unique_ptr<ui::HostClient> host;           // this PC
@@ -804,6 +811,10 @@ struct App::State {
     // before the next list refresh): kept in the layout for a while.
     std::map<std::string, Clock::time_point> awaiting_list;
     std::deque<Toast> toasts;
+    // System notifications posted by this run, and the errors already told (each once).
+    ui::PostedNotices posted_notices{
+        "agentdesk-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count())};
+    std::set<std::string> notice_errors_told;
     std::vector<std::string> agent_order;
     std::string peek;  // sub-agent shown in the floating peek window
     std::unique_ptr<ui::ModHost> mods;
@@ -1171,8 +1182,17 @@ struct App::State {
             return it->second.cwd;
         return settings.last_cwd;
     }
-    // A toast shows 5 s, errors and warnings (needs_you, working colours) 8 s.
+    // Tells the person something, where Settings > Alerts says: a toast in the corner or a system
+    // notification. A click goes to `session`, if any.
     void toast(std::string title, std::string body, std::string session, ImU32 color, int seconds = 0) {
+        if (settings.notifications == "system")
+            detail::post_system_notice(*this, std::move(title), std::move(body), std::move(session));
+        else
+            corner_toast(std::move(title), std::move(body), std::move(session), color, seconds);
+    }
+    // A toast shows 5 s, errors and warnings (needs_you, working colours) 8 s.
+    void corner_toast(std::string title, std::string body, std::string session, ImU32 color,
+                      int seconds = 0) {
         if (seconds <= 0)
             seconds = color == g_pal->needs_you || color == g_pal->working ? 8 : 5;
         // No cap: every toast stacks until it times out.
@@ -1449,6 +1469,7 @@ void draw_picker(App::State& s);
 
 // ------------------------------------------------------------ notices.cpp
 void draw_toasts(App::State& s);
+void follow_system_notices(App::State& s);
 bool dialog_outside_click();
 void draw_peek(App::State& s);
 

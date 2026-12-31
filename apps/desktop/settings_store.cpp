@@ -163,6 +163,7 @@ Settings load_settings_unchecked(Settings& choices) {
     s.font_size = std::clamp(j.value("font_size", 14.0f), 8.0f, 32.0f);  // the stepper's 8-32
     s.sounds = j.value("sounds", true);
     s.toasts = j.value("toasts", true);
+    s.notifications = safe::string_or(j, "notifications", "in_app") == "system" ? "system" : "in_app";
     s.copy_on_select = j.value("copy_on_select", true);
     s.scroll_speed = std::clamp(j.value("scroll_speed", 1.0f), 0.1f, 5.0f);
     s.sidebar = j.value("sidebar", true);
@@ -261,7 +262,8 @@ std::string read_text_file(const std::filesystem::path& p, bool* ok) {
 void save_settings(const Settings& s) {
     const auto path = data_dir() / L"ui.json";
     const auto tmp = std::filesystem::path(path).concat(L".tmp");
-    Json ours = Json{
+    Json ours =
+        Json{
             {"schema_version", 1},
             {"close_notice_shown", s.close_notice_shown},
             {"last_cwd", s.last_cwd},
@@ -299,6 +301,7 @@ void save_settings(const Settings& s) {
             {"font_size", s.font_size},
             {"sounds", s.sounds},
             {"toasts", s.toasts},
+            {"notifications", s.notifications},
             {"copy_on_select", s.copy_on_select},
             {"scroll_speed", s.scroll_speed},
             {"sidebar", s.sidebar},

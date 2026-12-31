@@ -302,6 +302,7 @@ std::vector<PaletteEntry> palette_entries(App::State& s) {
         {"window.maximize", "palette.cmd.window.maximize", "Window", "restore"},
         {"window.close", "common.close_window", "Window", "quit"},
         {"app.settings", "cmd.app.settings", "App", "preferences options config look font theme sound"},
+        {"app.test_notification", "settings.alerts.test.label", "App", "alert notify system"},
         {"app.help", "common.keys", "App", "keybindings shortcuts help"},
         {"app.welcome", "cmd.app.welcome", "App", "intro start onboarding"},
         {"app.whats_new", "cmd.app.whats_new", "App", "release changes news update"},

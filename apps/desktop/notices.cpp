@@ -235,6 +235,29 @@ void draw_toasts(App::State& s) {
     draw_core_update_error(s, top ? px(16) + pill : vp->WorkPos.y + vp->WorkSize.y - y);
 }
 
+void post_system_notice(App::State& s, std::string title, std::string body, std::string session) {
+    const auto posted = s.posted_notices.post(std::move(session));
+    if (posted.expired)
+        system_notices::withdraw(*posted.expired);
+    system_notices::post({posted.tag, std::move(title), std::move(body)});
+}
+
+// Clicks on system notifications: AgentDesk comes forward and shows the terminal the clicked one
+// was about. One that could not be shown says why in the corner, each reason once.
+void follow_system_notices(App::State& s) {
+    for (const auto& tag : system_notices::take_clicks()) {
+        window_bring_to_front(s.config.window);
+        if (const auto session = s.posted_notices.take(tag)) {
+            system_notices::withdraw(tag);
+            if (s.by_id.contains(*session))
+                s.focus(*session);
+        }
+    }
+    for (const auto& error : system_notices::take_errors())
+        if (s.notice_errors_told.insert(error).second)
+            s.corner_toast(tr("notice.system.failed"), error, "", g_pal->needs_you);
+}
+
 // A press outside a dialog closes it (ImGui modals dim the window but leave the press to us).
 // Call inside the dialog's popup.
 bool dialog_outside_click() {

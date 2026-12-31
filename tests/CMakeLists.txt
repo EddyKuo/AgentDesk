@@ -19,6 +19,7 @@ set(_unit_sources
     unit/remote_screen_test.cpp
     unit/workspace_test.cpp
     unit/pane_size_test.cpp
+    unit/posted_notices_test.cpp
     unit/tab_strip_test.cpp
     unit/chrome_logic_test.cpp
     unit/mods_test.cpp

@@ -213,6 +213,7 @@ App::App(AppConfig config, std::unique_ptr<ui::HostClient> host) : s_(std::make_
     g_program_images = &s_->program_images;
     s_->config = std::move(config);
     s_->host = std::move(host);
+    system_notices::start(s_->config.wake);
     s_->settings = load_settings();
     ui::keyboard::set_option_as_alt(s_->settings.option_as_alt);
     g_pal = palette_by_id(s_->settings.theme);

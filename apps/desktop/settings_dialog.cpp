@@ -739,12 +739,6 @@ bool settings_alerts(App::State& s) {
         changed = true;
     }
     settings_row_done(s);
-    settings_row(s, tr("settings.alerts.notes.label"), tr("settings.alerts.notes.note"), px(36), px(20));
-    if (settings_toggle("##st-toasts", s.settings.toasts)) {
-        s.settings.toasts = !s.settings.toasts;
-        changed = true;
-    }
-    settings_row_done(s);
     // Each sound by its file's name (not its path), with a Play button.
     auto sound_row = [&](const char* label, const std::string& file, bool blocked) {
         const auto slash = file.find_last_of("\\/");
@@ -757,6 +751,28 @@ bool settings_alerts(App::State& s) {
     };
     sound_row(tr("settings.alerts.sound_blocked"), s.settings.sound_blocked, true);
     sound_row(tr("settings.alerts.sound_done"), s.settings.sound_done, false);
+    settings_footnote(s, tr("settings.alerts.footnote"));
+
+    settings_section(s, tr("settings.alerts.notes.section"));
+    settings_row(s, tr("settings.alerts.notes.label"), tr("settings.alerts.notes.note"), px(36), px(20));
+    if (settings_toggle("##st-toasts", s.settings.toasts)) {
+        s.settings.toasts = !s.settings.toasts;
+        changed = true;
+    }
+    settings_row_done(s);
+    settings_row(s, tr("settings.alerts.where.label"), tr("settings.alerts.where.note"), px(160), px(32));
+    if (segmented(
+            s, "##st-notifications", s.settings.notifications,
+            {{"in_app", tr("settings.alerts.where.in_app")}, {"system", tr("settings.alerts.where.system")}}))
+        changed = true;
+    settings_row_done(s);
+    settings_row(s, tr("settings.alerts.test.label"),
+                 tr(system_notices::asks_permission() ? "settings.alerts.test.note_permission"
+                                                      : "settings.alerts.test.note"),
+                 settings_button_size(s, tr("settings.alerts.test.send")).x);
+    if (settings_button(s, "##st-test-notification", tr("settings.alerts.test.send")))
+        run_command(s, "app.test_notification");
+    settings_row_done(s);
     // Focus mode, with the window in front: the window's edge glows instead of the note.
     settings_row(s, tr("settings.alerts.focus.label"), tr("settings.alerts.focus.note"), px(240), px(32));
     if (segmented(s, "##st-focus-alerts", s.settings.focus_alerts,
@@ -765,7 +781,6 @@ bool settings_alerts(App::State& s) {
                    {"normal", tr("settings.alerts.focus.normal")}}))
         changed = true;
     settings_row_done(s);
-    settings_footnote(s, tr("settings.alerts.footnote"));
     return changed;
 }
 

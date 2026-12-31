@@ -959,6 +959,9 @@ Outcome exec_app_command(App::State& s, const Command& c) {
             case ui::updates::Answer::kNothing:
                 return tr("command.error.no_download");
         }
+    } else if (name == "app.test_notification") {
+        // Whatever Settings says: the person is here to answer when the system asks for permission.
+        system_notices::post({"test", tr("notice.system.test.title"), tr("notice.system.test.body")});
     } else if (name == "app.update_core") {
         // `agentctl update` in the background when a new agent-host is waiting or the last try
         // failed. agent-host hands its terminals to the new one; they keep running (design doc

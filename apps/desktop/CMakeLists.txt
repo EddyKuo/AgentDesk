@@ -57,13 +57,15 @@ if(WIN32)
         win/desktop_os_win.cpp
         win/git_cache_win.cpp
         win/side_panels_win.cpp
+        win/system_notices_win.cpp
         win/window_ops_win.cpp
         agent-ui.rc
         agent-ui.manifest)
     set_source_files_properties(agent-ui.rc PROPERTIES OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/icon/agentdesk.ico")
     target_include_directories(agent-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(agent-ui PRIVATE agentdesk::ui agentdesk::ipc imgui::imgui nlohmann_json::nlohmann_json
-        d3d11 dxgi dcomp dwmapi shcore dbghelp winmm imm32 shell32)
+        d3d11 dxgi dcomp dwmapi shcore dbghelp winmm imm32 shell32 advapi32
+        runtimeobject)  # runtimeobject: WinRT, for the system notifications
 else()
     agentdesk_executable(agent-ui
         macos/main_macos.mm
@@ -71,6 +73,7 @@ else()
         macos/desktop_os_macos.mm
         macos/git_cache_macos.cpp
         macos/side_panels_macos.cpp
+        macos/system_notices_macos.mm
         ${PROJECT_SOURCE_DIR}/third_party/imgui_osx/imgui_impl_osx.mm)
     target_include_directories(agent-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/third_party/imgui_osx)
     # Vendored backend: upstream code, its own warning level.
@@ -78,7 +81,8 @@ else()
     target_compile_options(agent-ui PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     target_link_libraries(agent-ui PRIVATE agentdesk::ui agentdesk::ipc imgui::imgui nlohmann_json::nlohmann_json
         "-framework AppKit" "-framework Metal" "-framework MetalKit" "-framework QuartzCore"
-        "-framework UniformTypeIdentifiers" "-framework GameController" "-framework Carbon")
+        "-framework UniformTypeIdentifiers" "-framework GameController" "-framework Carbon"
+        "-framework UserNotifications")
 endif()
 target_compile_definitions(agent-ui PRIVATE AGENTDESK_VERSION_STRING="${PROJECT_VERSION}")
 # The UI starts agent-host from its own directory (design doc 2.2).

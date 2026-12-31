@@ -140,7 +140,7 @@ command.error.clone_no_layout,"cannot clone layout: no layout ""{0}""",無法複
 command.error.git_not_run,git did not run,git 沒有執行,git 未运行,git が実行されませんでした,Command error (worktree remove),
 command.error.host_up_to_date,agent-host is up to date,agent-host 已是最新版本,agent-host 已是最新版本,agent-host は最新です,Command error (update core),
 command.error.mod_args,mod needs <mod>:<command>,mod 需要 <mod>:<command>,mod 需要 <mod>:<command>,mod には <mod>:<command> が必要です,Command error; <mod>:<command> is syntax,
-command.error.no_download,no update is available to download,沒有可下載的更新,没有可下载的更新,ダウンロードできる更新はありません,Command error (download update)
+command.error.no_download,no update is available to download,沒有可下載的更新,没有可下载的更新,ダウンロードできる更新はありません,Command error (download update),
 command.error.no_node,"no node ""{0}""",沒有節點「{0}」,没有节点“{0}”,ノード「{0}」がありません,Command error; {0} = layout node id,
 command.error.no_node_shown,"no node ""{0}"" in the shown layout",目前的版面沒有節點「{0}」,当前布局中没有节点“{0}”,表示中のレイアウトにノード「{0}」がありません,Command error; {0} = layout node id,
 command.error.no_pane_close,no pane to close,沒有可關閉的面板,没有可关闭的窗格,閉じるペインがありません,Command error,
@@ -153,14 +153,14 @@ command.error.no_tab,"no tab ""{0}""",沒有分頁「{0}」,没有标签页“{0
 command.error.no_tab_close,no tab to close,沒有可關閉的分頁,没有可关闭的标签页,閉じるタブがありません,Command error,
 command.error.no_tab_rename,no tab to rename,沒有可重新命名的分頁,没有可重命名的标签页,名前を変更するタブがありません,Command error,
 command.error.no_update,no update is ready yet,還沒有可安裝的更新,尚无可安装的更新,インストールできる更新はまだありません,Command error (update),
-command.error.no_update_checks,this build does not check for updates,這個版本不會檢查更新,此版本不检查更新,このビルドは更新を確認しません,"Command error (check for updates, download update)"
+command.error.no_update_checks,this build does not check for updates,這個版本不會檢查更新,此版本不检查更新,このビルドは更新を確認しません,"Command error (check for updates, download update)",
 command.error.not_git,not a git checkout,不是 git checkout,不是 git checkout,git のチェックアウトではありません,Command error,
 command.error.not_worktree,not a worktree: this is the repository's main checkout,不是 worktree：這是儲存庫的主要 checkout,不是 worktree：这是仓库的主 checkout,ワークツリーではありません：リポジトリのメインのチェックアウトです,Command error,
 command.error.reset_not_shipped,"""{0}"" isn't a layout AgentDesk ships",「{0}」不是 AgentDesk 隨附的版面,“{0}”不是 AgentDesk 自带的布局,「{0}」は AgentDesk 付属のレイアウトではありません,Command error; {0} = layout name,
 command.error.set_aside,cannot set {0} aside: {1},無法把 {0} 移到一旁：{1},无法将 {0} 移到一旁：{1},{0} を退避できません：{1},"Command error; {0} = file, {1} = system error",
 command.error.unknown,"unknown command ""{0}""",不明的命令「{0}」,未知命令“{0}”,不明なコマンド「{0}」,Command error toast body; {0} = command id,
 command.error.update_replace,Close AgentDesk's terminals (or restart the computer) and try again. Couldn't replace AgentDesk's files: {0}.,請關閉 AgentDesk 的終端機（或重新開機）後再試一次。無法取代 AgentDesk 的檔案：{0}。,请关闭 AgentDesk 的终端（或重启电脑）后重试。无法替换 AgentDesk 的文件：{0}。,AgentDesk のターミナルを閉じて（またはコンピューターを再起動して）もう一度お試しください。AgentDesk のファイルを置き換えられませんでした：{0}。,Command error (update); {0} = system error,
-command.error.updates_disabled,updates are disabled by AGENTDESK_NO_UPDATE,環境變數 AGENTDESK_NO_UPDATE 關閉了更新,环境变量 AGENTDESK_NO_UPDATE 关闭了更新,AGENTDESK_NO_UPDATE により更新は無効です,Command error (update commands)
+command.error.updates_disabled,updates are disabled by AGENTDESK_NO_UPDATE,環境變數 AGENTDESK_NO_UPDATE 關閉了更新,环境变量 AGENTDESK_NO_UPDATE 关闭了更新,AGENTDESK_NO_UPDATE により更新は無効です,Command error (update commands),
 command.failed,{0} failed,{0} 失敗,{0} 失败,{0} に失敗しました,Error toast title; {0} = command id,
 command.keys.body,Saved changes apply right away.,存檔後立即生效。,保存后立即生效。,保存した変更はすぐに反映されます。,Toast body,
 command.keys.title,keys.json opened,已開啟 keys.json,已打开 keys.json,keys.json を開きました,Toast title,
@@ -189,7 +189,7 @@ common.back,Back,上一步,上一步,戻る,Common: Back button,
 common.back_to_your_layout,Back to your layout,回到你的版面,返回你的布局,元のレイアウトに戻る,shared: Garden bar button tooltip (a shortcut may follow); layout tip card,
 common.cancel,Cancel,取消,取消,キャンセル,common button,
 common.changes,Changes,變更,更改,変更,shared: Changes panel: header title; Tab bar toggle button for the Changes panel; Welcome page 3: panel card title (Changes panel),
-common.check_updates,Check for updates,檢查更新,检查更新,アップデートを確認,shared: AgentDesk Mac layout: menu bar: app menu; Updates page: row label
+common.check_updates,Check for updates,檢查更新,检查更新,アップデートを確認,shared: AgentDesk Mac layout: menu bar: app menu; Updates page: row label,
 common.close,Close,關閉,关闭,閉じる,common button,
 common.close_pane,Close pane,關閉面板,关闭窗格,ペインを閉じる,shared: AgentDesk Mac layout: menu bar: File menu; Command palette title; Garden creature right-click menu; Pane context menu row; Stage thumbnail right-click menu; terminal right-click menu,
 common.close_tab,Close tab,關閉分頁,关闭标签页,タブを閉じる,shared: AgentDesk Mac layout: menu bar: File menu; Command palette title,
@@ -463,11 +463,14 @@ notes.whats_new.title,What's new in {0},{0} 新功能,{0} 新功能,{0} の新�
 notice.keys_applied,keys.json applied,已套用 keys.json,已应用 keys.json,keys.json を適用しました,Toast after keys.json changed on disk,
 notice.keys_not_applied,keys.json not applied,未套用 keys.json,未应用 keys.json,keys.json を適用できませんでした,Toast title; body is the first error,
 notice.programs_not_applied,programs.json not applied,未套用 programs.json,未应用 programs.json,programs.json を適用できませんでした,Toast title; body is the problem,
-notice.update.app_available,AgentDesk {0} is available,AgentDesk {0} 已推出,AgentDesk {0} 已发布,AgentDesk {0} が利用できます,Update pill; {0} = version
+notice.system.failed,The system notification could not be shown,無法顯示系統通知,无法显示系统通知,システム通知を表示できませんでした,Corner note's title; the system's own error is its body,
+notice.system.test.body,System notifications from AgentDesk look like this.,AgentDesk 的系統通知就是這個樣子。,AgentDesk 的系统通知就是这个样子。,AgentDesk のシステム通知はこのように表示されます。,Test system notification: body,
+notice.system.test.title,AgentDesk can reach you here,AgentDesk 可以在這裡通知你,AgentDesk 可以在这里通知你,AgentDesk からここに通知できます,Test system notification: title,
+notice.update.app_available,AgentDesk {0} is available,AgentDesk {0} 已推出,AgentDesk {0} 已发布,AgentDesk {0} が利用できます,Update pill; {0} = version,
 notice.update.app_ready,AgentDesk {0} is ready,AgentDesk {0} 已準備好,AgentDesk {0} 已就绪,AgentDesk {0} の準備ができました,Update pill; {0} = version,
-notice.update.app_ready_host_available,AgentDesk {0} is ready · agent-host {1} is available,AgentDesk {0} 已準備好 · agent-host {1} 已推出,AgentDesk {0} 已就绪 · agent-host {1} 已发布,AgentDesk {0} の準備ができました · agent-host {1} が利用できます,"Update pill; {0} = AgentDesk version, {1} = agent-host version"
-notice.update.both_available,AgentDesk {0} and agent-host {1} are available,AgentDesk {0} 與 agent-host {1} 已推出,AgentDesk {0} 和 agent-host {1} 已发布,AgentDesk {0} と agent-host {1} が利用できます,"Update pill; {0} = AgentDesk version, {1} = agent-host version"
-notice.update.host_available,agent-host {0} is available,agent-host {0} 已推出,agent-host {0} 已发布,agent-host {0} が利用できます,Update pill; {0} = version
+notice.update.app_ready_host_available,AgentDesk {0} is ready · agent-host {1} is available,AgentDesk {0} 已準備好 · agent-host {1} 已推出,AgentDesk {0} 已就绪 · agent-host {1} 已发布,AgentDesk {0} の準備ができました · agent-host {1} が利用できます,"Update pill; {0} = AgentDesk version, {1} = agent-host version",
+notice.update.both_available,AgentDesk {0} and agent-host {1} are available,AgentDesk {0} 與 agent-host {1} 已推出,AgentDesk {0} 和 agent-host {1} 已发布,AgentDesk {0} と agent-host {1} が利用できます,"Update pill; {0} = AgentDesk version, {1} = agent-host version",
+notice.update.host_available,agent-host {0} is available,agent-host {0} 已推出,agent-host {0} 已发布,agent-host {0} が利用できます,Update pill; {0} = version,
 notice.update.host_failed,agent-host update failed: {0} · Open Updates,agent-host 更新失敗：{0} · 開啟更新,agent-host 更新失败：{0} · 打开更新,agent-host の更新に失敗しました：{0} · アップデートを開く,Corner notice; {0} = error text,
 notice.update.open,Open Updates,開啟更新,打开更新,アップデートを開く,Update pill link,
 notice.update.restart,Restart,重新啟動,重新启动,再起動,Update pill button,
@@ -595,13 +598,22 @@ settings.alerts.focus.normal,Usual,照常,照常,通常,"Focus alerts choice (se
 settings.alerts.focus.note,"With the window in front, the window's edge glows instead of a note.",視窗在最前面時，改成視窗邊緣發光，不顯示通知。,窗口在最前面时，改为窗口边缘发光，不显示通知。,ウインドウが前面にあるときは、通知の代わりにウインドウの縁が光ります。,Alerts page: row note,
 settings.alerts.footnote,Want your own sounds? Ask your agent to set sound_done and sound_blocked in ui.json to an MP3.,想用自己的音效？請你的 Agent 把 ui.json 裡的 sound_done 和 sound_blocked 設成 MP3 檔。,想用自己的声音？让你的 Agent 把 ui.json 里的 sound_done 和 sound_blocked 设为 MP3 文件。,自分のサウンドを使いたいときは、エージェントに ui.json の sound_done と sound_blocked を MP3 に設定してもらってください。,Alerts page: footnote,
 settings.alerts.notes.label,Show notes,顯示通知,显示通知,通知を表示,Alerts page: row label,
-settings.alerts.notes.note,A note in the corner when an agent you're not looking at needs you or finishes; click it to go there.,你沒在看的 Agent 需要你或完成時，在角落顯示通知；點一下就會跳過去。,你没在看的 Agent 需要你或完成时，在角落显示通知；点击即可跳转过去。,見ていないエージェントが応答を待っているときや完了したときに、隅に通知を表示します。クリックするとそこへ移動します。,Alerts page: row note,
+settings.alerts.notes.note,When an agent you're not looking at needs you or finishes; click the note to go there.,你沒在看的 Agent 需要你或完成時通知；點一下通知就會跳過去。,你没在看的 Agent 需要你或完成时通知；点击通知即可跳转过去。,見ていないエージェントが応答を待っているときや完了したときに通知します。クリックするとそこへ移動します。,Alerts page: row note,
+settings.alerts.notes.section,Notifications,通知,通知,通知,Alerts page: section heading,
 settings.alerts.play,Play,播放,播放,再生,Alerts page: button,
-settings.alerts.section,Sounds and notes,音效與通知,声音与通知,サウンドと通知,Alerts page: section heading,
+settings.alerts.section,Sounds,音效,声音,サウンド,Alerts page: section heading,
 settings.alerts.sound_blocked,An agent needs you,Agent 需要你,Agent 需要你,エージェントが応答待ち,Alerts page: row label of a sound,
 settings.alerts.sound_done,An agent finished,Agent 完成了,Agent 完成了,エージェントが完了,Alerts page: row label of a sound,
 settings.alerts.sounds.label,Play sounds,播放音效,播放声音,サウンドを鳴らす,Alerts page: row label,
 settings.alerts.sounds.note,"When an agent needs you (always), and when one finishes while you're not looking.",Agent 需要你時（一律），以及你沒在看的 Agent 完成時。,Agent 需要你时（始终），以及你没在看的 Agent 完成时。,エージェントが応答を待っているとき（常に）と、見ていないエージェントが完了したとき。,Alerts page: row note,
+settings.alerts.test.label,Send a test notification,傳送測試通知,发送测试通知,テスト通知を送る,Alerts page: row label and command name,
+settings.alerts.test.note,See how a notification shows outside AgentDesk.,看看通知在 AgentDesk 外面會怎麼顯示。,看看通知在 AgentDesk 外面会怎么显示。,AgentDesk の外で通知がどう表示されるか確認できます。,Alerts page: row note,
+settings.alerts.test.note_permission,macOS may ask for permission the first time.,第一次傳送時，macOS 可能會詢問是否允許。,首次发送时，macOS 可能会询问是否允许。,初回は macOS が許可を求めることがあります。,Alerts page: row note on macOS,
+settings.alerts.test.send,Send,傳送,发送,送る,Alerts page: button,
+settings.alerts.where.in_app,In-app,程式內,应用内,アプリ内,"Alerts page: choice; at most 78 px wide",78px
+settings.alerts.where.label,Show notifications in,通知顯示在,通知显示在,通知の表示先,Alerts page: row label,
+settings.alerts.where.note,"The corner of this window, or your system's notifications.",這個視窗的角落，或作業系統的通知。,此窗口的角落，或操作系统的通知。,このウインドウの隅、またはシステムの通知。,Alerts page: row note,
+settings.alerts.where.system,Desktop,系統,系统,システム,"Alerts page: choice; at most 78 px wide; the operating system's own notifications",78px
 settings.ambient.done.label,Also when done,完成時也染色,完成时也着色,完了時も,Settings > Look: row label,
 settings.ambient.done.note,"A cooler tint, half as strong, while a finished agent is unseen.",有完成的 Agent 還沒看過時，套用強度一半的冷色調。,有已完成的 Agent 尚未查看时，使用强度减半的冷色调。,完了したエージェントをまだ見ていない間、半分の強さで寒色寄りにします。,Settings > Look: row note,
 settings.ambient.label,Tint by agent state,依 Agent 狀態染色,按 Agent 状态着色,エージェントの状態で色づけ,Settings > Look: row label,
@@ -717,34 +729,34 @@ settings.ui_font.default,Default (Geist),預設（Geist）,默认（Geist）,既
 settings.ui_font.label,Interface font,介面字型,界面字体,インターフェースのフォント,Settings > Look: row label,
 settings.ui_text.label,Interface text,介面文字,界面文字,インターフェースの文字,Settings > Look: row label,
 settings.ui_text.note,"Sidebar, tabs, menus and panels, at 100% zoom.",側欄、分頁、選單與面板，以 100% 縮放計。,侧边栏、标签页、菜单和面板，按 100% 缩放计。,サイドバー、タブ、メニュー、パネル（ズーム 100% 時）。,Settings > Look: row note,
-settings.updates.app_ready,{0} is ready. It installs when you quit or restart.,{0} 已準備好，結束程式或重新啟動時會安裝。,{0} 已就绪，退出或重启时会安装。,{0} の準備ができました。終了または再起動するとインストールされます。,"Updates page: AgentDesk row note, automatic mode; {0} = version"
-settings.updates.app_ready_manual,{0} is ready. Restart to install it.,{0} 已準備好，重新啟動就會安裝。,{0} 已就绪，重启即可安装。,{0} の準備ができました。再起動するとインストールされます。,"Updates page: AgentDesk row note, notify and off modes; {0} = version"
-settings.updates.app_source,This build updates with git.,這是從原始碼建置的版本，請用 git 更新。,这是从源代码构建的版本，请用 git 更新。,ソースからのビルドです。git で更新してください。,Updates page: AgentDesk row note
-settings.updates.available,{0} is available.,{0} 已推出。,{0} 已发布。,{0} が利用できます。,Updates page: AgentDesk row note; {0} = version
+settings.updates.app_ready,{0} is ready. It installs when you quit or restart.,{0} 已準備好，結束程式或重新啟動時會安裝。,{0} 已就绪，退出或重启时会安装。,{0} の準備ができました。終了または再起動するとインストールされます。,"Updates page: AgentDesk row note, automatic mode; {0} = version",
+settings.updates.app_ready_manual,{0} is ready. Restart to install it.,{0} 已準備好，重新啟動就會安裝。,{0} 已就绪，重启即可安装。,{0} の準備ができました。再起動するとインストールされます。,"Updates page: AgentDesk row note, notify and off modes; {0} = version",
+settings.updates.app_source,This build updates with git.,這是從原始碼建置的版本，請用 git 更新。,这是从源代码构建的版本，请用 git 更新。,ソースからのビルドです。git で更新してください。,Updates page: AgentDesk row note,
+settings.updates.available,{0} is available.,{0} 已推出。,{0} 已发布。,{0} が利用できます。,Updates page: AgentDesk row note; {0} = version,
 settings.updates.check_now,Check now,立即檢查,立即检查,今すぐ確認,Updates page: button,
-settings.updates.checked_at,Checked at {0}.,{0} 檢查過。,于 {0} 检查。,{0} に確認しました。,Updates page: row note while an update waits; {0} = time of day (HH:MM)
-settings.updates.checking,Checking…,檢查中…,正在检查…,確認中…,Updates page: in the button's place while checking
-settings.updates.checks_hourly,Checks for updates every hour.,每小時檢查一次更新。,每小时检查一次更新。,1 時間ごとに更新を確認します。,Updates page: row note before the first check
-settings.updates.checks_off,Automatic checks are off.,自動檢查已關閉。,自动检查已关闭。,自動確認はオフです。,"Updates page: row note before the first check, off mode"
+settings.updates.checked_at,Checked at {0}.,{0} 檢查過。,于 {0} 检查。,{0} に確認しました。,Updates page: row note while an update waits; {0} = time of day (HH:MM),
+settings.updates.checking,Checking…,檢查中…,正在检查…,確認中…,Updates page: in the button's place while checking,
+settings.updates.checks_hourly,Checks for updates every hour.,每小時檢查一次更新。,每小时检查一次更新。,1 時間ごとに更新を確認します。,Updates page: row note before the first check,
+settings.updates.checks_off,Automatic checks are off.,自動檢查已關閉。,自动检查已关闭。,自動確認はオフです。,"Updates page: row note before the first check, off mode",
 settings.updates.core_failed,The update failed: {0},更新失敗：{0},更新失败：{0},更新に失敗しました：{0},Updates page: agent-host row note; {0} = error from agent-host (English),
-settings.updates.core_managed,Managed by {0}.,由 {0} 管理。,由 {0} 管理。,{0} で管理されています。,Updates page: agent-host row note; {0} = package manager
-settings.updates.core_managed_ready,Managed by {0}. {1} is available.,由 {0} 管理，{1} 已推出。,由 {0} 管理，{1} 已发布。,{0} で管理されています。{1} が利用できます。,"Updates page: agent-host row note; {0} = package manager, {1} = version"
-settings.updates.core_off,In-app agent-host updates are off.,程式內的 agent-host 更新已關閉。,应用内的 agent-host 更新已关闭。,アプリ内の agent-host の更新はオフです。,Updates page: agent-host row note when an environment variable turns updates off
-settings.updates.core_ready,{0} is available. Your terminals keep running through the update.,{0} 已推出。更新時你的終端機會繼續執行。,{0} 已发布。更新期间你的终端会继续运行。,{0} が利用できます。更新中もターミナルは動き続けます。,Updates page: agent-host row note; {0} = version
-settings.updates.core_source,This build does not check for new agent-host releases.,這個版本不會檢查 agent-host 的新版本。,此版本不检查 agent-host 的新版本。,このビルドは agent-host の新しい版を確認しません。,Updates page: agent-host row note
+settings.updates.core_managed,Managed by {0}.,由 {0} 管理。,由 {0} 管理。,{0} で管理されています。,Updates page: agent-host row note; {0} = package manager,
+settings.updates.core_managed_ready,Managed by {0}. {1} is available.,由 {0} 管理，{1} 已推出。,由 {0} 管理，{1} 已发布。,{0} で管理されています。{1} が利用できます。,"Updates page: agent-host row note; {0} = package manager, {1} = version",
+settings.updates.core_off,In-app agent-host updates are off.,程式內的 agent-host 更新已關閉。,应用内的 agent-host 更新已关闭。,アプリ内の agent-host の更新はオフです。,Updates page: agent-host row note when an environment variable turns updates off,
+settings.updates.core_ready,{0} is available. Your terminals keep running through the update.,{0} 已推出。更新時你的終端機會繼續執行。,{0} 已发布。更新期间你的终端会继续运行。,{0} が利用できます。更新中もターミナルは動き続けます。,Updates page: agent-host row note; {0} = version,
+settings.updates.core_source,This build does not check for new agent-host releases.,這個版本不會檢查 agent-host 的新版本。,此版本不检查 agent-host 的新版本。,このビルドは agent-host の新しい版を確認しません。,Updates page: agent-host row note,
 settings.updates.core_updating,Updating… your terminals keep running.,更新中…你的終端機會繼續執行。,正在更新…你的终端会继续运行。,更新中…ターミナルは動き続けます。,Updates page: agent-host row note,
-settings.updates.download,Download,下載,下载,ダウンロード,Updates page: primary button
-settings.updates.download_failed,Download failed. {0},下載失敗：{0},下载失败：{0},ダウンロードに失敗しました：{0},Updates page: AgentDesk row note; {0} = error text (English)
-settings.updates.downloading,Downloading {0}…,正在下載 {0}…,正在下载 {0}…,{0} をダウンロード中…,Updates page: AgentDesk row note; {0} = version
-settings.updates.mode,AgentDesk updates,AgentDesk 更新,AgentDesk 更新,AgentDesk の更新,Updates page: row label
-settings.updates.mode_auto,Automatic,自動,自动,自動,Updates page: choice; at most 78 px wide
-settings.updates.mode_auto_note,Checks hourly and installs downloaded updates when you quit or restart.,每小時檢查並下載，結束程式或重新啟動時安裝。,每小时检查并下载，退出或重启时安装。,1 時間ごとに確認してダウンロードし、終了または再起動時にインストールします。,Updates page: note for Automatic
-settings.updates.mode_notify,Notify only,只通知,仅通知,通知のみ,Updates page: choice; at most 78 px wide
-settings.updates.mode_notify_note,Checks hourly. You choose when to download and restart.,每小時檢查。何時下載、何時重新啟動由你決定。,每小时检查。何时下载、何时重启由你决定。,1 時間ごとに確認します。ダウンロードと再起動のタイミングは自分で選べます。,Updates page: note for Notify only
-settings.updates.mode_off_note,Checks only when you choose Check now.,按「立即檢查」時才檢查。,按“立即检查”时才检查。,「今すぐ確認」を選んだときだけ確認します。,Updates page: note for Off
-settings.updates.mode_section,Update mode,更新方式,更新方式,更新の方法,Updates page: section heading
+settings.updates.download,Download,下載,下载,ダウンロード,Updates page: primary button,
+settings.updates.download_failed,Download failed. {0},下載失敗：{0},下载失败：{0},ダウンロードに失敗しました：{0},Updates page: AgentDesk row note; {0} = error text (English),
+settings.updates.downloading,Downloading {0}…,正在下載 {0}…,正在下载 {0}…,{0} をダウンロード中…,Updates page: AgentDesk row note; {0} = version,
+settings.updates.mode,AgentDesk updates,AgentDesk 更新,AgentDesk 更新,AgentDesk の更新,Updates page: row label,
+settings.updates.mode_auto,Automatic,自動,自动,自動,Updates page: choice; at most 78 px wide,
+settings.updates.mode_auto_note,Checks hourly and installs downloaded updates when you quit or restart.,每小時檢查並下載，結束程式或重新啟動時安裝。,每小时检查并下载，退出或重启时安装。,1 時間ごとに確認してダウンロードし、終了または再起動時にインストールします。,Updates page: note for Automatic,
+settings.updates.mode_notify,Notify only,只通知,仅通知,通知のみ,Updates page: choice; at most 78 px wide,
+settings.updates.mode_notify_note,Checks hourly. You choose when to download and restart.,每小時檢查。何時下載、何時重新啟動由你決定。,每小时检查。何时下载、何时重启由你决定。,1 時間ごとに確認します。ダウンロードと再起動のタイミングは自分で選べます。,Updates page: note for Notify only,
+settings.updates.mode_off_note,Checks only when you choose Check now.,按「立即檢查」時才檢查。,按“立即检查”时才检查。,「今すぐ確認」を選んだときだけ確認します。,Updates page: note for Off,
+settings.updates.mode_section,Update mode,更新方式,更新方式,更新の方法,Updates page: section heading,
 settings.updates.no_check,No successful check. Check your connection and try again.,還沒有成功檢查過。請確認網路連線後再試一次。,尚未成功检查。请检查网络连接后重试。,確認に成功していません。接続を確認して、もう一度お試しください。,Updates page: row note,
-settings.updates.off_by_env,Updates are turned off by {0}.,環境變數 {0} 關閉了更新。,环境变量 {0} 关闭了更新。,{0} により更新はオフになっています。,Updates page: AgentDesk row note; {0} = the environment variable AGENTDESK_NO_UPDATE
+settings.updates.off_by_env,Updates are turned off by {0}.,環境變數 {0} 關閉了更新。,环境变量 {0} 关闭了更新。,{0} により更新はオフになっています。,Updates page: AgentDesk row note; {0} = the environment variable AGENTDESK_NO_UPDATE,
 settings.updates.restart,Restart to update,重新啟動以更新,重启以更新,再起動して更新,Updates page: primary button,
 settings.updates.retry,Try again,再試一次,重试,再試行,Updates page: primary button,
 settings.updates.up_to_date_at,Up to date. Checked at {0}.,已是最新版。{0} 檢查過。,已是最新版本。于 {0} 检查。,最新です。{0} に確認しました。,Updates page: row note; {0} = time of day (HH:MM),
@@ -804,7 +816,7 @@ state.attention.done,done,完成,完成,完了,attention label (lowercase),
 status_bar.host_dies_with_launcher,host ends when the launching terminal closes,關閉啟動它的終端機時，host 也會結束,关闭启动它的终端时，host 也会退出,起動元のターミナルを閉じるとホストも終了します,Status bar warning,
 status_bar.host_disconnected,agent-host disconnected: {0},agent-host 已中斷連線：{0},agent-host 已断开连接：{0},agent-host の接続が切れました：{0},Status bar; {0} = error text from the connection,
 status_bar.start_host,Start host,啟動 host,启动 host,ホストを起動,Status bar small button,
-tabbar.hidden_tabs,{0} more,還有 {0} 個,还有 {0} 个,ほか {0} 個,Tab bar: tooltip of the pill that counts the tabs out of view; {0} = how many
+tabbar.hidden_tabs,{0} more,還有 {0} 個,还有 {0} 个,ほか {0} 個,Tab bar: tooltip of the pill that counts the tabs out of view; {0} = how many,
 tabbar.new_menu.check_failed,Could not check installed agents,無法檢查已安裝的 Agent,无法检查已安装的 Agent,インストール済みのエージェントを確認できませんでした,"""+"" menu: host not connected",
 tabbar.new_menu.checking_agents,Checking installed agents…,正在檢查已安裝的 Agent…,正在检查已安装的 Agent…,インストール済みのエージェントを確認中…,"""+"" menu: while the host lists profiles",
 tabbar.new_menu.new_worktree,New worktree…,新增 worktree…,新建 worktree…,新しいワークツリー…,"""+"" menu row",

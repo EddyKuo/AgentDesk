@@ -344,6 +344,13 @@ bool window_supports_translucency() { return false; }
 
 void window_set_translucent(NativeWindow /*w*/, bool /*on*/) {}
 
+void window_bring_to_front(NativeWindow /*w*/) {
+    [NSApp activateIgnoringOtherApps:YES];
+    if (g_shell.window.miniaturized)
+        [g_shell.window deminiaturize:nil];
+    [g_shell.window makeKeyAndOrderFront:nil];
+}
+
 void app_hide(bool others) {
     if (others)
         [NSApp hideOtherApplications:nil];

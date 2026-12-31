@@ -578,6 +578,7 @@ void App::tick() {
         create_session(s, s.config.start_profile, s.launch_cwd, "", p);
     }
     update_attention(s);
+    follow_system_notices(s);
     style_tick(s);
     // What is open, for usage data: every 10 s.
     if (Clock::now() - s.observed_at >= std::chrono::seconds(10)) {

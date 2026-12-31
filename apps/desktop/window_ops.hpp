@@ -19,6 +19,8 @@ void window_close(NativeWindow w);
 // A press on the drag area starts the system's move loop (Aero Snap on Windows).
 void window_begin_drag(NativeWindow w);
 void window_set_title(NativeWindow w, const std::string& utf8);
+// Un-minimized and in front of the other apps' windows: a notification of ours was clicked.
+void window_bring_to_front(NativeWindow w);
 // Whether the chrome draws minimize / maximize / close itself (Windows) or the system does.
 bool window_draws_own_buttons();
 // Room the system keeps at the left of the top bar for its own window buttons (logical px).

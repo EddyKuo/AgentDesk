@@ -66,6 +66,22 @@ void window_set_title(NativeWindow w, const std::string& utf8) {
     ::SetWindowTextW(hwnd(w), platform::win::to_wide(utf8).c_str());
 }
 
+void window_bring_to_front(NativeWindow w) {
+    if (::IsIconic(hwnd(w)))
+        ::ShowWindow(hwnd(w), SW_RESTORE);
+    ::SetForegroundWindow(hwnd(w));
+    if (::GetForegroundWindow() == hwnd(w))
+        return;
+    // Windows lets only the process that got the last input come forward, and a click on a
+    // notification went to the shell. A tap of Alt makes that input ours.
+    INPUT tap[2] = {};
+    tap[0].type = tap[1].type = INPUT_KEYBOARD;
+    tap[0].ki.wVk = tap[1].ki.wVk = VK_MENU;
+    tap[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    ::SendInput(2, tap, sizeof(INPUT));
+    ::SetForegroundWindow(hwnd(w));
+}
+
 bool window_draws_own_buttons() {
     return true;
 }
