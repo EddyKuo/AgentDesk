@@ -67,7 +67,7 @@ UI 和 CLI 都只是 host 的 client，連線先用 `hello` 協商協定版本 1
 
 代價是 IPC 與同步要自己設計（ADR-01、ADR-02 的代價欄），畫面要經由管線傳給 UI。改功能前，先判斷它屬於 host 還是 UI；兩者之間的接縫是 `ui::TerminalSource`。
 
-host 不是 Windows Service，也不以系統帳號執行。它只保證同一次登入工作階段內，UI 關掉後工作繼續跑；登出、重新開機或 host 異常結束後無法續接（2.2、ADR-07）。新 host 啟動時把上次遺留的 Running 紀錄標成 Lost，絕不憑舊 PID 接管程序，因為 PID 會被重用（2.2 第 6 點）。
+host 不是 Windows Service，也不以系統帳號執行。它只保證同一次登入工作階段內，UI 關掉後工作繼續跑；登出、重新開機或 host 異常結束後，原本的程序救不回來。新 host 啟動時把面板裡的終端機重新開啟（新 shell，或程式自己用 OSC 7577 回報的命令，ADR-49），其他遺留的 Running 紀錄標成 Lost；絕不憑舊 PID 接管程序，因為 PID 會被重用（2.2 第 6 點）。
 
 ## 3. 執行緒模型與背壓
 
@@ -240,7 +240,7 @@ AgentDesk 跑的是會自己執行指令的 Agent，終端機輸出的內容不�
 
 ## 11. 取捨與不做的事
 
-- 不跨重開機續跑。原程序無法恢復，metadata 只供顯示（ADR-07）。
+- 不跨重開機保留原程序。面板裡的終端機會重新開啟，但那是新的程序（ADR-49，取代 ADR-07）。
 - 不從畫面推斷 Agent 狀態。寧可顯示 Unknown（ADR-09）。
 - 不做 Linux 版 agent-host。要重寫 ConPTY、Job、Named Pipe、背景啟動、程序樹等平台層，還要 Linux 工具鏈，換到的只有「Windows 端 host 結束後 WSL 裡的工作仍在」（ADR-16）。遠端機器目前也只支援 Windows。
 - 不另外安裝工具。只用已安裝的 VS 2022 C++ 工具鏈，所以沒採用需要 Zig 的 libghostty-vt（ADR-11）。

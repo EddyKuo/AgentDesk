@@ -32,7 +32,7 @@ ctest --test-dir build\msvc-x64-debug -L unit          :: 依 label：unit、win
 開發工具（在 `build\<preset>\tools\`）：
 - `pty_run.exe [--send-after MS TEXT]... -- <程式>`：無 UI 在隨附 ConPTY 下跑程式，輸出畫面與 OSC 7501 時間線的 JSON
 - `session_bench.exe --probe <vt_probe.exe>`：吞吐、延遲、生命週期洩漏量測（Release 才有意義）
-- `vt_probe.exe query|report|echo|flood|counter|size|crash`：測試用的假 Agent
+- `vt_probe.exe query|report|echo|flood|counter|size|crash|resume`：測試用的假 Agent（`resume` 送 OSC 7577）
 - `soak.exe --probe <vt_probe.exe> --host <agent-host.exe> [--minutes N]`：host 長時間穩定性（handle、執行緒、記憶體趨勢）
 - `apps\desktop\agent-ui.exe [--pipe NAME] [--start "<profile>"] [--exit-after-ms N] [--report file.json]`：UI；參數供自動化驗證
 - `qa\*.exe`：QA-05、QA-07、QA-10（`qa05_ui_detach.exe`、`qa07_silence.exe`、`qa10_ui_host_crash.exe`）、`screenshot_ui.exe`（隔離的 host 加 PrintWindow 截圖與 report，用來檢查渲染）、`smoke_zip.exe`；發布用 `agentdesk_package.exe`（先建 Release）
@@ -52,8 +52,8 @@ macOS（ADR-30，設計文件第 9 章）：
 
 | 檔案 | 內容 |
 |---|---|
-| `docs/design/AgentDesk_Design.md` | 唯一權威的詳細設計（目前 v3.11）：架構、協定、host、UI、平台差異、驗收矩陣、ADR（第 11 章）、待決事項（12.3）。改設計就改這份，並在檔頭版本紀錄加一列；舊版與完整的版本紀錄在 `docs/archive/`（合併前的兩份是 v2.27 與 v3.0） |
-| `contracts/approved/PRD.md` | PRD 契約 v5.2.0（鎖定設計文件 v3.7）：需求、驗收、已知落差（第 7 節）。需求變更要依憲法 6.3 升版 |
+| `docs/design/AgentDesk_Design.md` | 唯一權威的詳細設計（目前 v3.12）：架構、協定、host、UI、平台差異、驗收矩陣、ADR（第 11 章）、待決事項（12.3）。改設計就改這份，並在檔頭版本紀錄加一列；舊版與完整的版本紀錄在 `docs/archive/`（合併前的兩份是 v2.27 與 v3.0） |
+| `contracts/approved/PRD.md` | PRD 契約 v5.3.0（鎖定設計文件 v3.12）：需求、驗收、已知落差（第 7 節）。需求變更要依憲法 6.3 升版 |
 | `docs/design/ideas.md`、`docs/design/ideas/` | 版面與主題的構想清單、各項設計規格與實作紀錄（`IMPL-*.md`）。第一輪 A1～A4、B1～B3、T2～T5 已實作（設計文件 7.17～7.20、ADR-32～ADR-35）；第二輪的共用設計規則、版面收斂、Stage、Inbox、Pair、Garden 已實作（7.17、7.19、7.21～7.24、ADR-37～ADR-41，紀錄在 `IMPL-round2-*.md`）；T1 尚未 |
 | `docs/design/use-cases.md`、`docs/design/design-concept.md` | Use case（UC-01～UC-21）與設計概念（給新加入的開發者） |
 | `contracts/inbox/TestReport_sprint*.md` | 每個 Sprint 的測試報告（QA，依 ADR_001 判定） |
@@ -70,12 +70,12 @@ macOS（ADR-30，設計文件第 9 章）：
 
 | 路徑 | 內容 |
 |---|---|
-| `libs/platform/include` | 兩個平台共用的介面：`pty.hpp`、`process.hpp`、`ipc_transport.hpp`、`system.hpp`、`dynamic_library.hpp`、`text.hpp` |
+| `libs/platform/include` | 兩個平台共用的介面：`pty.hpp`、`process.hpp`、`ipc_transport.hpp`、`system.hpp`、`dynamic_library.hpp`、`text.hpp`、`resume.hpp` |
 | `libs/platform/windows` | Windows 實作：`PtyProcess`（ConPTY＋Job＋reader 執行緒）、`Process`、Named Pipe 串流、argv quoting、ConPTY 載入、RAII handle |
 | `libs/platform/posix` | macOS 實作：pty（`posix_openpt`＋`fork`，根程序結束以 kqueue 監看）、`posix_spawn`、Unix socket |
-| `libs/terminal` | `VtEngine`（libvterm 封裝、快照、歷史、按鍵編碼）、OSC 7501 解析與紀錄 |
+| `libs/terminal` | `VtEngine`（libvterm 封裝、快照、歷史、按鍵編碼）、OSC 7501 解析與紀錄、OSC 7577 恢復回報（`resume_report`） |
 | `libs/protocol` | IPC 分幀（4-byte LE＋UTF-8 JSON）、訊息封包、錯誤碼、畫面編碼 |
-| `libs/host` | `Session` actor（程序＋引擎＋狀態），M1 的 host 由它組成；`state_timeline` 是 Timeline 用的狀態歷史（只記時間與狀態，`session.timeline`） |
+| `libs/host` | `Session` actor（程序＋引擎＋狀態），M1 的 host 由它組成；`state_timeline` 是 Timeline 用的狀態歷史（只記時間與狀態，`session.timeline`）；`program_resume`、`resume_launch`、`kept_sessions.cpp` 在重新啟動後把終端機帶回來（ADR-49） |
 | `libs/ui` | `TerminalView`（字元格、輸入、IME、選取、搜尋、捲動）、`Workspace`（space／分頁／分割樹、注意力）、`Keymap`、`ModHost`（載入 C++ DLL mod，ImGui 無關）、`git_info`、`HostClient`、唯一碰 `imgui_internal.h` 的 `imgui_adapter.cpp`；版面與主題的純邏輯：`layout_styles`（mod → style 對照表、好玩的版面、被拿掉版面的替代）、`design_tokens`（共用的間距、圓角、字級、陰影、動畫數值）、`terminals_options`、`stage`、`inbox`、`pair`、`garden`、`mission`（Stage 與 Garden 共用的畫面末行與訊息清理）、`focus_mode`、`review`、`timeline`、`classic_layout`、`layout_tips`、`color_math`、`theme_file`、`schedule`、`ambient`。版面檔在 `libs/ui/layouts/`，AgentDesk 隨附的主題檔在 `libs/ui/themes/`（建置時複製到 `themes\`） |
 | `apps/desktop` | `agent-ui`：`win/main_win.cpp` 是 Win32／DX11 外殼（macOS 是 `macos/main_macos.mm`）（自繪標題列：`WM_NCCALCSIZE`／`WM_NCHITTEST`）與崩潰記錄，`app.cpp` 是 `App` 的建構與對外介面；介面依功能分檔（`sidebar.cpp`、`tab_bar.cpp`、`panes.cpp`、`files_changes.cpp`、`commands.cpp`、`settings_dialog.cpp`、`welcome.cpp`、`frame.cpp` 等，清單見設計文件 2.1），AgentDesk Mac 版面在 `mac_layout.cpp`（規則在 `libs/ui` 的 `mac_layout.cpp`，版面檔 `libs/ui/layouts/mac.json`）。其他版面與功能：`stage_layout.cpp`、`inbox_layout.cpp`、`pair_layout.cpp`、`garden_layout.cpp`、`focus_mode.cpp`、`review_layout.cpp`、`timeline.cpp`、`state_card.cpp`（狀態卡、空白狀態、版面頂端列共用的按鈕），風格版面由 `style_layouts.cpp` 分派給 `terminals_options.cpp`、`stage_layout.cpp`、`pair_layout.cpp`、`classic_layout.cpp`、`garden_layout.cpp`；共用設計規則的螢幕端（`tok::`：間距、字級、陰影、動畫與減少動畫、空白狀態插圖）在 `ui_tokens.hpp`／`ui_tokens.cpp`，新畫面一律用它，不自己寫像素數字；主題相關是 `appearance.cpp`、`ambient.cpp`、`theme_suggest.cpp`、`theme_commands.cpp`、`theme_editor.cpp`（設計文件 7.17～7.24）。共用宣告在 `app_internal.hpp`（`detail` 命名空間） |
 | `third_party/fonts`、`third_party/herdr` | 隨附字型（Geist、JetBrains Mono、Symbols Nerd Font）與 herdr 的授權、提示音；建置時複製到執行檔旁的 `fonts\`、`sounds\` |
@@ -97,7 +97,8 @@ macOS（ADR-30，設計文件第 9 章）：
 - process_state 和 agent_state 是兩個獨立欄位。程序 Running 不代表 Agent Working，輸出沉默不代表 Done。沒有可信來源就是 Unknown。
 - agent_state 只接受結構化回報：主要是 OSC 7501（公開規格 Revision 0.4，Claude Code ≥ 2.1.295 原生支援），其次是 `agentctl report-state`，依 (session, source) 內遞增的 seq 去重。紀錄被丟棄或清除後顯示 Unknown，原值存 `last_agent_state`。不從畫面文字推斷狀態（ADR-09）。
 - host 必須回覆 `OSC 7501 ; ?`，而且回覆要排在 DA1 回覆之前。**內建 ConPTY 會丟掉這個回覆**（M0 實測），所以一律用隨附的 ConPTY（ADR-08）；沒有 `conpty\conpty.dll` 時 Claude Code 不會送任何狀態。
-- 新 host 啟動時把舊的 Running 紀錄標成 Lost，絕不憑舊 PID 接管程序。
+- OSC 7577 的 token 與命令不可出現在 log、協定訊息、`agentctl` 輸出或 `sessions.json`；`mac` 不對的內容不可改變任何狀態。
+- OSC 7577 的 token 與命令不可出現在 log、協定訊息、`agentctl` 輸出或 `sessions.json`；`mac` 不對的內容不可改變任何狀態。
 - attach 時先在 session actor 內取 seq=S 的快照並註冊訂閱，再送快照，之後只送 seq>S 的增量。
 - 一個 session 同時只有一個輸入控制者，只有控制者能決定 ConPTY 尺寸。
 - executable 與 argv 分開存，不把 prompt 拼進 shell 字串；`PtyProcess::spawn` 拒絕 `.cmd`／`.bat`。

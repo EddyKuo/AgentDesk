@@ -157,7 +157,7 @@ herdr-app 隨附的 core 版本（`distribution/core-version`）在這段期間�
 | 尺寸串流通知（`SIZE_CONTROL`） | core 在串流中依序送尺寸與控制者（2.2） | 快照帶 rows／cols（`libs/protocol/src/messages.cpp` 第 249 行），尺寸只由控制者決定 | 不跟進。AgentDesk 的協定已經用快照與 generation 處理尺寸，沒有 herdr 多 viewer 協商的問題 |
 | OSC 7501 | 主產品開始採用；只收根紀錄，`done`／`error` 當 idle，回覆列出 states 和 kinds（3） | 完整實作 Revision 0.4，含 `id` 子紀錄、`kind`、`progress`（`libs/terminal/src/program_status.cpp`）；回覆 `ESC ] 7501 ; ? ST` 不列清單，依規格表示預設集合 | 不跟進。AgentDesk 已經更完整。之後若發現有程式要求明列 states，再補 |
 | 回報的程式決定面板身分 | 以 OSC 7501 的 `app` 為準（`275f864a`） | host 存 `agent.app`，UI 以 `agent_app` 辨識程式（`apps/desktop/programs.cpp` 第 56 行） | 已有 |
-| 程式恢復：OSC 7577 | core 給 token，程式回報恢復命令，重開機或 core 當掉後自動重啟（2.1） | 新 host 把舊紀錄標成 Lost、UI 移除面板，「不會重跑任何東西」（設計文件 1.3 第 4、5 點、7.12）；`libs`、`apps` 未查到 7577 | 待決。要改設計文件的不變式，需要使用者決定與 ADR。若要做，應該放在 host，照 herdr 的 token 驗證與 60 秒時間窗；herdr 的說明只舉 pi 為例，Claude Code 與 Codex 是否支援沒有查證 |
+| 程式恢復：OSC 7577 | core 給 token，程式回報恢復命令，重開機或 core 當掉後自動重啟（2.1） | 已實作（設計文件 7.12、ADR-49） | **已做**（2026-12-31）|
 | 更新模式 | `updates`: auto／notify／off，`HERDR_APP_NO_UPDATE` 蓋過設定，設定檔壞了仍讀得到這個鍵（1.7） | 發布包一律每小時檢查並自動下載，關不掉，只能不設 `AGENTDESK_RELEASES_URL`（設計文件 5.1）；`apps/desktop` 未查到更新模式設定 | 跟進。加 `ui.json` 的 `updates` 三種模式和對應的環境變數，設定 › Updates 加切換；檢查時程沿用 5.1 |
 | Windows 解除安裝與「已安裝的應用程式」 | `install.ps1` 寫入 HKCU 的 Uninstall 機碼，附 `uninstall.ps1`（1.9） | 發布 zip，解壓即用，「不寫登錄檔」（`docs/user-guide.md` 第 11 行） | 不跟進。改成安裝程式時再看 |
 | WSL 當本機環境 | 整個 core 跑在 WSL 裡（1.8） | 有 `wsl-<distro>` shell profile（`apps/desktop/programs.cpp` 第 113 行），agent-host 在 Windows 上 | 不跟進。需要 Linux 版 agent-host，不在目前的平台範圍內 |

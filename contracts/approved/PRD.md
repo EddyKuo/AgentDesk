@@ -18,7 +18,7 @@ downstream_consumers:
 change_summary: |
   5.3.0（Minor）：使用者 2026-12-31 要求把 herdr 剩下的四項更新全部做完，並改從 GitHub release 更新。
   FR-21 加上系統通知；FR-35 改為安裝的版本預設從 GitHub release 更新（ADR-51），網路與範圍的描述跟著改；
-  新增 FR-61（可移動的視窗）。本契約改鎖定設計文件 v3.12。上一版保存在 `contracts/deprecated/PRD_v5.2.0.md`。
+  新增 FR-61（可移動的視窗）；US-03 改為重新啟動後面板裡的終端機會回來（ADR-49，取代 ADR-07）。本契約改鎖定設計文件 v3.12。上一版保存在 `contracts/deprecated/PRD_v5.2.0.md`。
   5.2.0（Minor）：使用者 2026-12-01 要求介面多語系：英文、繁體中文、簡體中文、日文，內建在 agent-ui，
   在介面上選了就立即切換。新增 FR-60（2.8），設計見設計文件 7.26、ADR-46，本契約改鎖定設計文件 v3.7。
   既有需求不變；英文介面維持原樣。下游 RD、QA 需確認 FR-60。上一版保存在 `contracts/deprecated/PRD_v5.1.0.md`。
@@ -120,9 +120,11 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 - Given 工作每秒輸出一行計數，When 使用者關閉視窗 30 秒後重開，Then PID 與 session 不變，計數連續，2 秒內可以操作。（QA-05）
 - Given attach 與輸出同時發生，When 接回，Then 畫面沒有缺漏；增量缺號時重新取得快照。（QA-06）
 - Given 從終端機啟動 UI，When 使用者關閉那個終端機，Then host 與工作仍在；Windows 上無法脫離啟動者的 Job 時，狀態列事先提示。（QA-20）
-- Given host 異常結束，When 使用者重開，Then 原本的工作標成 Lost，不憑舊 PID 接管程序，也不重送 prompt。（QA-10）
+- Given host 異常結束，When 使用者重開，Then 不憑舊 PID 接管程序，也不重送 prompt；沒有設 `keep` 的工作標成 Lost，在面板裡的以同一個 id 開新 shell。（QA-10）
+- Given 面板裡的程式用這個終端機的 token 回報過 OSC 7577，When host 或電腦重新啟動後再開 AgentDesk，Then 用它回報的命令重新啟動。
+- Given 一段沒有正確 `mac` 的 OSC 7577 輸出，When 終端機收到，Then 不記下、不取代也不清除任何命令。
 
-**邊界**：登出、重開機、host 異常結束後不保證續跑（ADR-07）。
+**邊界**：登出、重開機、host 異常結束後，原程序無法續跑；面板裡的終端機會重新開啟，支援 OSC 7577 的程式以自己回報的命令接回（ADR-49）。
 
 **驗證**：QA-05、QA-06、QA-10、QA-20。
 
@@ -680,7 +682,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 ## 4. 不在範圍內
 
 - HTTP backend、Docker、資料庫、多人協作、自動多 Agent 排程。
-- 跨重開機或登出續跑（ADR-07）。
+- 跨重開機或登出保留原程序（ADR-49 只重新開啟終端機）。
 - 從畫面文字推斷 Agent 狀態（ADR-09）。
 - 程式透過 OSC 52 寫入剪貼簿。
 - 保證支援 Windows 10、Intel Mac、Linux。

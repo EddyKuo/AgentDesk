@@ -188,7 +188,14 @@ macOS 用另一套以 Cmd 為主的按鍵，照 macOS 的習慣：
 | 命令面板「停止目前的工作階段（Stop the focused session）」 | 送出 Ctrl+C。5 秒後仍未結束會出現「強制停止（Force stop）」 |
 | 命令面板「結束並停止所有工作階段（Exit and stop all sessions）」 | 列出仍在執行的工作，確認後全部停止並結束 host |
 
-登出、重新開機或 host 異常結束後，原本的工作無法續接，會顯示為「遺失（Lost）」；AgentDesk 不會自動重跑任何 prompt。終端機結束或變成遺失時，它的面板會自動關掉；分頁空了就關分頁，空間空了就關空間。
+登出、重新開機或 agent-host 異常結束後，原本的程式已經不在了。下次打開 AgentDesk 時，面板裡的終端機會在原來的資料夾重新開啟：
+
+- 程式支援 OSC 7577（會告訴終端機怎麼接回自己）時，AgentDesk 用它給的命令重新啟動它。
+- 其他程式不會重跑，你會看到一個新的 shell。AgentDesk 不會自動重送任何 prompt。
+
+先前的畫面內容不會回來。用「結束並停止所有工作階段」離開的，下次也會這樣回來；不想要的話，先關掉那個面板。沒有面板的工作（例如 `agentctl run` 開的）會顯示為「遺失（Lost）」，除非開的時候加了 `--keep`，或之後執行 `agentctl keep <工作階段>`。
+
+終端機結束或變成遺失時，它的面板會自動關掉；分頁空了就關分頁，空間空了就關空間。
 
 ## 子 Agent
 
@@ -548,7 +555,7 @@ Windows 是 `%LOCALAPPDATA%\AgentDesk`，macOS 是 `~/Library/Application Suppor
 ## 限制
 
 - 只支援 Windows 11 x64 與 Apple Silicon 的 macOS 13 以上；Windows 10、Intel Mac 與 Linux 未支援。不支援多人協作；沒有手機 app。WSL 的支援範圍見上面「WSL」一節。
-- 重新開機、登出或 host 異常結束後無法續接原工作（顯示「遺失」）。
+- 重新開機、登出或 agent-host 異常結束後，原本的程式無法續接；面板裡的終端機會重新開啟，只有支援 OSC 7577 的程式會自己接回工作。Windows 上要有 PowerShell，而且 AgentDesk 不能以系統管理員身分執行；以 `.cmd` 啟動的程式接不回來。
 - 歷史捲動為純文字，最多 5000 行；每個工作的歷史上限 10,000 行或 16 MiB，超過時捨棄最舊的部分。
 - 字寬依 libvterm 0.3.3：東亞「模糊寬度」字元一律 1 欄；由零寬連接字組成的 emoji（例如家庭 emoji）不合併，會占多欄；emoji 以單色顯示；不支援 kitty keyboard protocol 與終端機圖片。
 - 狀態協定 OSC 7501 的「RIS 清除全部紀錄」規則尚未實作（libvterm 不通知 RIS）。

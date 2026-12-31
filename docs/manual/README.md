@@ -192,7 +192,7 @@ Ctrl+Shift+K／⌘P 是「前往」：搜尋空間、分頁或 Agent，直接跳
 | 中斷目前的 Agent | 命令面板「停止目前的工作階段」 | 送出 Ctrl+C；5 秒後還沒停，可以強制停止 |
 | 全部停止並離開 | 命令面板「結束並停止所有工作階段」 | 列出還在跑的工作，確認後全部停止，背景的 agent-host 也結束 |
 
-背景的 agent-host 也可以從命令列關掉：`agentctl shutdown --stop-sessions`。登出或重新開機後，原本的工作無法接回，會顯示為「遺失」；AgentDesk 不會自動重跑任何指令。
+背景的 agent-host 也可以從命令列關掉：`agentctl shutdown --stop-sessions`。登出或重新開機後，面板裡的終端機會在原來的資料夾重新開啟。支援 OSC 7577 的程式會接回原來的工作，其他的會是一個新 shell；AgentDesk 不會自動重跑你下過的指令。
 
 ## 11. 常用快速鍵
 

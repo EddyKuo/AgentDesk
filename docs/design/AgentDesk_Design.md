@@ -11,7 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
-| 3.12 | 2026-12-31 | 提醒可以改走作業系統的通知（7.5、ADR-52）。設定、What's new、意見回饋與歡迎頁改成可以拖著走的視窗，不再擋住後面的終端機；設定頁重畫成卡片（7.8、7.15）。安裝的版本預設從 GitHub release 更新（5.1、ADR-51） |
+| 3.12 | 2026-12-31 | 提醒可以改走作業系統的通知（7.5、ADR-52）。設定、What's new、意見回饋與歡迎頁改成可以拖著走的視窗，不再擋住後面的終端機；設定頁重畫成卡片（7.8、7.15）。安裝的版本預設從 GitHub release 更新（5.1、ADR-51）。面板裡的終端機在 agent-host 或電腦重新啟動後會回來：回到原資料夾開新 shell，用 OSC 7577 回報過命令的程式會重新啟動（7.12、ADR-49，取代 ADR-07） |
 | 3.11 | 2026-12-31 | 依 herdr 的更新再補六項：agent-host 從登入環境啟動，不沿用啟動者的環境變數（3.1、ADR-48）；新終端機一開始就是面板的實際大小（4.3、7.4）；更新方式可選自動、只通知、關閉，`AGENTDESK_NO_UPDATE` 可整個關掉（5.1）；分頁列放不下時顯示兩側各隱藏幾個（7.3）；還沒有根紀錄時，等待回答的子紀錄代表整個終端機（3.5）；版面的 `veil` 與 `focus_lone`、唯讀面板的斜線（7.2、7.3）。`ui.json` 有欄位型別不對時，`telemetry` 與 `updates` 仍照檔案的值（7.8） |
 | 3.10 | 2026-12-31 | 修正打一個字就自己送出 Enter（7.9「按鍵重複」）：Windows 上只有系統送來的重複按鍵才算重複。依 herdr 的更新補上：程式查詢 win32-input-mode 時回報開關狀態（7.9）、Shift＋點擊延伸選取（7.9）、picker 的多詞搜尋與名稱（7.6）、`agent.select:<n>`（7.6）、剩一個面板時解除放大（7.4）。host 的快照等游標回來再發布，最多 100 ms（3.3） |
 | 3.9 | 2026-12-09 | 新增半透明視窗（7.27、ADR-47）：設定 › Look 的「Translucent window」與不透明度，側欄、分頁列和終端機透出模糊的桌面。只有 Windows；視窗在建立時決定能不能半透明，從不透明打開要重開 AgentDesk 才生效 |
@@ -96,8 +96,8 @@ flowchart TD
 1. UI 或 agentctl 先試著連 host（300 ms）；連不上而且允許啟動時，以背景程序啟動 host，再以 10 秒逾時連線（3.1）。
 2. 每位使用者同時只有一個 host（Windows：named mutex；macOS：`flock`）。
 3. UI 關閉只中斷連線；host 持續執行，直到收到 `host.shutdown` 或換版交接完成。
-4. host 啟動時把上次留下的 Running、Starting、Stopping 紀錄標成 Lost，絕不憑舊 PID 接管程序。唯一例外是換版交接：新 host 只接受舊 host 交給它的 handle 或 fd，核對後接手。
-5. UI 每次取得 session 清單時，移除已結束或 Lost 的終端機面板；分頁空了關分頁，space 空了關 space。沒連上的遠端機器保留面板。
+4. host 啟動時處理上次留下的 Running、Starting、Stopping 紀錄：有設 `keep` 的改成 Starting，用同一個 id 開新的終端機（7.12）；其他標成 Lost。兩種情況都不憑舊 PID 接管程序，也不重跑建立時的命令。唯一會接手舊程序的是換版交接：新 host 只接受舊 host 交給它的 handle 或 fd，核對後接手。
+5. UI 每次取得 session 清單時，移除已結束或 Lost 的終端機面板；分頁空了關分頁，space 空了關 space。Starting 的面板留著，等它回來。沒連上的遠端機器保留面板。
 
 ## 2. 原始碼、依賴與建置
 
@@ -189,7 +189,7 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 - **host 不沿用啟動者的環境**（`platform::login_environment`，ADR-48）：host 的環境會傳給之後開的每個終端機，所以啟動它的 shell、編輯器或 Agent 的變數（虛擬環境、`CLAUDE_CODE_*` 等）不帶進來。只保留 `AGENTDESK_DATA_DIR`、`AGENTDESK_RELEASES_URL`、`HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`（大小寫皆可）與 `SSL_CERT_FILE`。讀不到登入環境時只帶基本的系統變數，原因以 `--note` 傳給 host 寫進 host.log。交接時新 host 沿用舊 host 的環境，所以 0.4.1 以前啟動的 host 要完全結束再開才會換成登入環境。
 - 第二個 host 發現已有實例時直接以 0 結束，啟動它的一方再去連既有的 host。端點已被別人占用時以 3 結束，其他致命錯誤以 1 結束。
 - `--pipe NAME` 換成另一個端點與實例鎖（測試、第二個本機 host）；macOS 上不含 `/` 的名稱對應到 runtime 資料夾的 `<名稱>.sock`。
-- **結束**：`host.shutdown` 設定結束事件；host 等 200 ms 讓回覆送達，停止服務，強制停止所有 session。macOS 的 host 忽略 SIGPIPE 與 SIGHUP。
+- **結束**：`host.shutdown` 設定結束事件；host 等 200 ms 讓回覆送達，停止服務，強制停止所有 session。macOS 的 host 忽略 SIGPIPE 與 SIGHUP。停止 host 不算使用者結束那些終端機：有設 `keep` 的，下次 host 啟動時照樣回來。
 - **host.log**：資料資料夾裡的 `host.log`，每行有時間與 pid，記錄啟動、接手、交接、停止、致命錯誤與被略過的損毀紀錄（只記檔名與位置）。
 
 ### 3.2 資料資料夾、檔案與 profile
@@ -199,7 +199,7 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 | 檔案 | 持有者 | 內容 |
 |---|---|---|
 | `profiles.json` | host | `{schema_version:1, wsl_detected, detected:[id], profiles:[{id,name,executable,args}]}` |
-| `sessions.json` | host | `{schema_version:1, sessions:[{id,name,cwd,profile_id,created_at,process_state,exit_code,parent,labels}]}`，最多 200 筆 |
+| `sessions.json` | host | `{schema_version:1, sessions:[{id,name,cwd,profile_id,created_at,process_state,exit_code,parent,labels,keep,shell?,last_cwd?,cols?,rows?}]}`，最多 200 筆；超過時從最舊的開始丟，但不丟還在執行的 |
 | `ui-state.json` | host | `{schema_version:1, rev, doc}`：UI 文件（space、分頁、分割樹、隱藏的面板），所有視窗共用 |
 | `host.log` | host | 診斷紀錄 |
 | `ui.json` | UI | 設定（7.8） |
@@ -210,6 +210,9 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 | `programs.json`、`programs.error` | UI | 程式表的覆蓋（7.11） |
 | `window.json` | UI | 視窗位置與大小（7.1） |
 | `windows.json` | UI | 設定與意見回饋視窗上次放的位置（7.15） |
+| `resume/programs.json` | host | 回報過的恢復命令：`{schema_version:1, sessions:{<id>:{account, resumed_ms?, words:[{pid, time, offset, command:{owner:{pid,started}, ancestors:[{pid,started}], argv:[…], cwd?, owner_cwd?, gone_since_ms?}}]}}}`。只有目前帳號讀得到；沒有命令時刪掉檔案，不留 `.bak` |
+| `resume/resume-<session id>-<32 個十六進位字元>.json` | host | 一次性的命令檔 `{argv, cwd, shell}`，最多 128 KiB；`agentctl __resume` 先改名為 `.taken` 再讀，讀完就刪。host 啟動時清掉殘留的 |
+
 | `feedback/` | UI | 存檔的意見回饋 |
 | `telemetry/` | UI | 使用統計的報告（5.3） |
 | `ui-crash.txt` | UI | 崩潰紀錄（訊號或例外與呼叫堆疊） |
@@ -241,7 +244,7 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 - **libvterm 的處理**：UTF-8 序列被切在兩次讀取之間時，VtEngine 暫存尾端不完整的序列（只延後、不丟），程式結束時 flush。預設色的格子 RGB 一律存成 0，這樣比較快照或經協定傳送時，兩個預設色的格子才會相等。模糊寬度字元一律 1 欄、ZWJ emoji 不合併；libvterm 不通知 RIS，OSC 7501「RIS 清除全部紀錄」沒有實作。
 - **前景程式與資料夾**：`session.list` 的 `program`、`program_argv`、`live_cwd` 來自平台層（Windows：Job 裡最新最深的子程序與 PEB；macOS：`tcgetpgrp` 加 `libproc`）。shell 送來的 OSC 7 優先於程序的工作目錄；OSC 7 的主機名稱必須是這台電腦才採用。
 - **已結束的 session**：只有最新 8 個保留完整的 Session 物件（畫面與歷史），更舊的只留紀錄。
-- **環境變數**：每個 session 都有 `AGENTDESK_SESSION_ID`、`AGENTDESK_CTL`（agentctl 的完整路徑）、`AGENTDESK_PIPE`（host 端點）；其餘來自 host 的環境，也就是登入環境（3.1）。
+- **環境變數**：每個 session 都有 `AGENTDESK_SESSION_ID`、`AGENTDESK_CTL`（agentctl 的完整路徑）、`AGENTDESK_PIPE`（host 端點）；其餘來自 host 的環境，也就是登入環境（3.1）。另有 `OSC7577_TOKEN`：這個終端機專用的亂數（128 位元，32 個十六進位字元），程式用它證明恢復命令是自己送的（7.12）。不能恢復時（例如 host 以提升的權限執行）不設，也會移除從外層繼承來的值。
 
 ### 3.4 停止
 
@@ -255,12 +258,12 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 
 | process_state | 意義 |
 |---|---|
-| Starting | 正在建立資源 |
+| Starting | 正在建立資源；或是有設 `keep` 的終端機正要重新開啟 |
 | Running | 根程序還沒結束 |
 | Stopping | 已提出停止 |
 | Exited | 根程序已結束，記錄 exit code 與剩餘子程序數 |
 | Failed | 建立失敗 |
-| Lost | 上一個 host 留下的紀錄，無法續接 |
+| Lost | 上一個 host 留下、沒有設 `keep` 的紀錄，無法續接 |
 
 agent_state 為 Unknown、Idle、Working、Blocked、Done、Error，和 process_state 各自獨立：程序 Running 不代表 Agent Working，輸出沉默不代表 Done。每次變更記錄來源與時間；狀態改變時舊值存進 `last_agent_state`。
 
@@ -324,12 +327,12 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 
 ### 4.3 session 方法
 
-`session` 參數接受 UUID 或名稱；名稱對到多個時回 `AMBIGUOUS`，找不到回 `NOT_FOUND`。Lost 的 session 對 attach、input、resize、stop、snapshot、history 回 `NOT_FOUND`。
+`session` 參數接受 UUID 或名稱；名稱對到多個時回 `AMBIGUOUS`，找不到回 `NOT_FOUND`。Lost 的 session 對 attach、input、resize、stop、snapshot、history 回 `NOT_FOUND`。等著重新開啟的 session（Starting）對這些方法也回 `NOT_FOUND`，但標成可重試（「session is being started again」）；例外是 `session.stop` 的 force，它讓這個終端機不再回來。
 
 | 方法 | 參數 | 回覆與規則 |
 |---|---|---|
 | `profile.list` | — | `{profiles:[{id,name,executable,args}]}` |
-| `session.create` | `profile_id`、`cwd`（必填）、`name`、`args`（接在 profile 參數後）、`cols`（預設 120，2～1000）、`rows`（預設 40，1～500）、`parent`、`labels`、`task` | `{session_id, process_state}`；依 request id 去重 10 分鐘（失敗也記住）。agent-ui 會送出新面板的實際欄列數（7.4） |
+| `session.create` | `profile_id`、`cwd`（必填）、`name`、`args`（接在 profile 參數後）、`cols`（預設 120，2～1000）、`rows`（預設 40，1～500）、`parent`、`labels`、`task`、`keep`（預設 false）、`shell` | `{session_id, process_state}`；依 request id 去重 10 分鐘（失敗也記住）。agent-ui 會送出新面板的實際欄列數（7.4） |
 | `session.list` | — | `{sessions:[...], host_instance_id}`，由舊到新 |
 | `session.get` | `session` | 描述：紀錄欄位、`controller`、`subscribers`；執行中的另有 `process_state`、`pid`、`exit_code`、`agent_state`、`agent_source`、`agent_kind`、`agent_message`、`last_agent_state`、`still_running_after_interrupt`、`remaining_processes`、`cols`、`rows`、`history_truncated`、`backpressure_waits`、`program`、`program_argv`、`agent_app`、`live_cwd`；只剩紀錄的為 `agent_state:"Unknown"`、`history_only:true` |
 | `session.attach` | `session`、`want_control`、`take_control` | 描述加 `is_controller`、`snapshot_id`、`snapshot_meta`；之後送分段的 `screen.snapshot` 事件 |
@@ -339,6 +342,7 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 | `session.stop` | `session`、`mode`：interrupt（預設）或 force | 3.4 |
 | `session.wait` | `session`、`until`、`timeout_ms` | `{reached, process_state, agent_state, agent_message}`（3.7） |
 | `session.label` | `session`、`labels{k:v}` | 值為空字串時刪除；鍵最多 64 bytes 可列印字元 |
+| `session.keep` | `session`、`keep`（true／false）、`shell`（選填，shell profile 的 id） | `{keep}`。host 或電腦重新啟動後要不要把這個終端機帶回來。已結束的 session 回 `NOT_FOUND`。正在等待重新開啟時設成 false，就變成 Lost |
 | `session.report` | `session`（送出者）、`text`（1～64 KiB，不含 NUL）、`to` | `{queued:true, to}`（3.7） |
 | `screen.snapshot` | `session` | meta 加 `snapshot_id`，內容以事件送出；送出佇列滿時回 `OVERLOADED`（可重試） |
 | `history.read` | `session`、`from_line_id`、`max_lines`（≤200）、`tail` | `{lines:[{line_id,text,wrapped}], first_available_line_id, truncated}` |
@@ -390,6 +394,12 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 | 每個 client 的送出佇列 | 4 MiB 之後拒收可丟棄的訊息（快照、增量）並設 `needs_snapshot`；16 MiB 之後斷開這個 client |
 | I/O 緩衝 | 64 KiB |
 | 交接期間 | 只服務 hello、profile.list、session.list、session.get、history.read、ui.state.get、fs.list、fs.read；其他回 `OVERLOADED`（可重試，「agent-host is updating」） |
+| OSC 7577 序列 | 8192 bytes（含開頭與結尾），超過的整筆忽略；命令最多 64 個參數；時間戳只接受前後 60 秒 |
+| 每個終端機記住的程式 | 256 個；往上找到根程序最多 128 層 |
+| 程式結束後保留命令 | 2 秒，之後忘掉 |
+| 帶回來之後很快又失去 | 10 秒內就忘掉命令，下次只開 shell |
+| 重新開啟的間隔 | 1.5、3、6、12、30、60 秒；跑滿 10 秒後從頭算 |
+| host 啟動時等終端機回來 | 最多 4 秒後開始服務；等舊程式結束最多 2 秒 |
 
 ### 4.8 本機通道的安全
 
@@ -453,11 +463,12 @@ sequenceDiagram
 ```
 
 - **凍結**：暫停 reader；解析器不在 ground 時逐位元組多讀；寫完所有待送的輸入；不再監看程序是否結束。沒讀的位元組留在 pty 給新 host。
-- **狀態資料**（格式兩平台相同）：magic `ADHO`、格式 1、實例 id、`succeeds`（最多 16 筆）；每個 session 的紀錄、待送任務與時間、待送回報、引擎狀態（兩個畫面緩衝區、筆、模式、捲動區、tab、字元集、DECSC 游標、歷史與 line id、OSC 7501 紀錄與 seq）；最後是 ui.state、rev 與去重表。
+- **狀態資料**（格式兩平台相同）：magic `ADHO`、格式 2（仍讀得懂格式 1）、實例 id、`succeeds`（最多 16 筆）；每個 session 的紀錄、待送任務與時間、待送回報、引擎狀態（兩個畫面緩衝區、筆、模式、捲動區、tab、字元集、DECSC 游標、歷史與 line id、OSC 7501 紀錄與 seq）、是否正在等待重新開啟，以及一段 JSON：`running`（OSC 7577 的 token、串流位置與回報過的命令）、`bring_back`（等待中的命令）。token 只走這條私有通道，不寫進檔案；最後是 ui.state、rev 與去重表。
 - **Windows**：以兩條私有管線溝通；把 ConPTY 的 signal、reference、conhost、輸入、輸出、子程序與 Job 共 7 個 handle `DuplicateHandle` 給新程序。新 host 核對 PID、程序在 Job 裡、Job 仍是 KILL_ON_JOB_CLOSE 且不允許 breakaway、console 程序是 OpenConsole，再用隨附 ConPTY 的 `ConptyPackPseudoConsole` 重建。系統內建 ConPTY 沒有這個函式，所以不能交接，回報錯誤。
 - **macOS**：`socketpair` 當通道（新 host 的 fd 3），以 `agent-host --takeover <舊 pid>` 啟動；狀態資料之後以 `SCM_RIGHTS` 依序送出每個 pty master。新 host 核對：fd 是 pty master、根程序還在、是同一使用者、自成 session 且擁有這個終端機。新 host 不是根程序的父程序，之後程式結束時 exit code 記為未知。
 - **失敗**：ready 之前任何錯誤或逾時，舊 host 結束新程序（Windows `TerminateProcess`，macOS SIGKILL）、恢復所有 session、清除 updating，回 `INTERNAL`。新 host 驗證失敗只關自己的副本，絕不結束程式。
 - **收尾**：舊 host 回覆後等 200 ms、停止服務（macOS 關閉監聽 socket 但不刪除檔案，新 host 會用同一個路徑）、放開所有 session、送出 go 後結束。新 host 等不到 go 時：舊 host 10 秒內結束就照樣接手，否則放棄（舊 host 還擁有 session）。新 host 接管端點時名稱還被占用就每 100 ms 重試，最多 100 次；之後刪除 `agent-host.old`。
+- 換到只懂格式 1 的舊版 host 時，新程序拒絕接手，舊 host 照「失敗」那一點恢復所有終端機。
 
 ### 5.3 使用統計
 
@@ -472,11 +483,12 @@ sequenceDiagram
 
 | 指令 | 說明 |
 |---|---|
-| `run --profile ID [--name N] [--cwd DIR] [--task T] [--parent ID \| --no-parent] [--label k=v]... [-- args]` | `session.create`；cwd 預設目前資料夾；印出 session id |
+| `run --profile ID [--name N] [--cwd DIR] [--task T] [--parent ID \| --no-parent] [--label k=v]... [--keep] [-- args]` | `session.create`；cwd 預設目前資料夾；印出 session id |
 | `list` | 表格：ID、NAME、PROCESS、AGENT、CWD |
 | `read <s> [--lines N]` | 歷史尾端加目前畫面的最後 N 行（預設 100，1～200） |
 | `send <s> (--text T \| --file F \| --key K) [--enter]` | `--file` 以貼上送出；只有 `--enter` 才送 Enter |
 | `stop <s> (--interrupt \| --force)` | |
+| `keep <s> [--off]` | `session.keep`：host 或電腦重新啟動後把這個終端機帶回來；`--off` 取消 |
 | `wait <s> [--until idle\|blocked\|exited\|change] [--timeout-ms N]` | 預設 10 分鐘；沒達成退出碼 7 |
 | `report-state <s> --source S --state ST --seq N [--kind K] [--message M]` | `state.report` |
 | `report <文字> \| --text T \| --file F [--to S] [--from S]` | `session.report`；from 預設 `AGENTDESK_SESSION_ID` |
@@ -562,7 +574,7 @@ sequenceDiagram
 - **焦點**：`focus_history` 最多 32 筆，關閉面板時退回上一個。方向鍵切換與交換找邊緣最近、重疊最多的鄰居；`pane.resize` 每次 40 px；放大時不能交換或調整大小；分頁回到只剩一個面板時，放大自動解除。
 - **收起**（`tab.settle`）：收起的分頁不出現在 tab.next／prev 與清單裡，程式繼續跑；最後一個顯示的分頁不能收起；有提醒或被選取時自動回來。
 - **隱藏的面板**：子 Agent 的面板被收起（`pane.park`）後，程式繼續跑，記在文件的 `hidden`。
-- **清理**：取得 session 清單時，移除已結束或 Lost 的面板（沒連上的遠端機器除外）。
+- **清理**：取得 session 清單時，移除已結束或 Lost 的面板（沒連上的遠端機器除外）。Starting 的面板留著。
 
 ### 7.5 注意力與提醒
 
@@ -725,7 +737,7 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 ### 7.12 HostClient、重新連線與遠端機器
 
 - **本機**：UI 第一次連線時可以啟動 host；之後每秒重連一次但不自己啟動（狀態列的「Start host」才啟動）。每 2 秒更新一次 session 清單。
-- **重新連線**：新 host 的實例 id 不同，而且原本的 id 不在它的 `succeeds` 裡（不是換版交接），原本的 session 一律標成 Lost，不會重跑任何東西。是交接時重新 attach 取得新快照，控制者重新取得控制權。
+- **重新連線**：新 host 的實例 id 不同，而且原本的 id 不在它的 `succeeds` 裡（不是換版交接）時，UI 等新 host 的 session 清單：清單裡執行中或 Starting 的重新 attach，換成新畫面；Lost 或不在清單裡的標成 Lost。UI 自己不會重跑任何東西。是交接時重新 attach 取得新快照，控制者重新取得控制權。
 - **遠端機器**：`ui.json` 的 `machines` 每台 `{name, target, ctl}`。「Add a machine」列出 `~/.ssh/config` 的主機（跟隨 Include，最多 16 層，略過萬用字元的主機），也可直接輸入 `user@host`。每台機器一個 HostClient，以 20 秒逾時執行：
 
   ```text
@@ -737,6 +749,25 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
   - 斷線後每 10 秒重連。遠端的 session 走同一套協定（attach、input、快照、ui.state）；遠端 space 的 Files／Changes 與 worktree 經那台的 `fs.list`、`fs.read`、`git.run`、`worktree.add`，在背景執行緒呼叫。
   - 測試與第二個本機 host：target 寫 `pipe:<名稱>` 時改執行本機的 `agentctl --pipe <名稱> --no-start bridge`。
   - 遠端 host 自己做同一使用者的檢查；bridge 只轉接位元組。
+
+**重新啟動後把終端機帶回來**（ADR-49）
+
+host 當掉、被停止，或電腦重開機、登出之後，下次 host 啟動時，有設 `keep` 的終端機會以同一個 id、名稱、標籤與大小重新開啟。host 不會自己隨系統啟動：要等 AgentDesk 或 `agentctl` 把它帶起來。
+
+- **誰有 `keep`**：在面板裡的終端機。UI 看到面板裡有執行中而沒設 `keep` 的終端機就設上，並附上設定的 shell；面板被收起或移走時取消。只有「本來有面板、現在沒有」才取消，所以兩個視窗不會互相改來改去。`agentctl run` 開的 session 預設沒有，要加 `--keep`。
+- **回來的是什麼**：最後所在的資料夾裡的一個新 shell。資料夾不在了就用建立時的，再不行用家目錄。原來的畫面與歷史不會回來。建立時的命令（例如 Agent 的 profile 與它的 prompt）不會重跑。
+- **用哪個 shell**：session 原本就是 shell 時用同一個 profile；否則用設定的 shell，再來是清單裡第一個。要重新啟動程式時，取其中第一個能用的（Windows 上是第一個 PowerShell）。
+- **程式自己回來**：程式送出 `ESC ] 7577 ; pid=…:time=…:argv=<base64,…>:cwd=<base64>:mac=<sha256> ST`，說明要用哪個命令接回自己；`clear=1` 收回。`mac` 是 `SHA-256(前面的內容 + ":" + token)`。host 只收符合下列全部條件的回報：
+  - `mac` 正確、時間在前後 60 秒內，而且不早於同一個程式的上一筆。
+  - `pid` 是這個終端機根程序的後代（或根程序本身）、還活著、屬於同一個帳號。每一層都比對啟動時間，不會認錯重複使用的 PID。
+  - 程式是絕對路徑，或是不含路徑的名稱；參數沒有控制字元。
+
+  `mac` 不對的內容完全忽略，不能設定、取代或清除命令。`mac` 正確但內容不合規定的，收回那個程式先前的命令。
+- **選哪個命令**：有好幾個程式回報時，取最外層的；同一層取最後回報的。
+- **什麼時候忘掉**：程式自己結束 2 秒後、使用者強制停止、終端機正常結束，或帶回來 10 秒內又失去。macOS 上，根程序被 SIGTERM、SIGHUP 以外的訊號結束時忘掉它的命令；SIGTERM 與 SIGHUP 當成系統要關機，命令留著。
+- **怎麼啟動**：host 把命令寫進私有資料夾裡的一次性檔案，開一個 shell，由 shell 執行 `agentctl __resume <檔案>`，再由 agentctl 啟動程式。命令的內容不會進到 shell 字串裡。程式原本是在 shell 裡執行的，結束後回到 shell；原本就是終端機的第一個程式，結束後終端機也結束。啟動不了時印一行「AgentDesk could not resume the program」並留下 shell。`.cmd`、`.bat` 一律拒絕。
+- **不會跑兩份**：啟動前確認原本的程式已經不在（PID 與啟動時間都要相同才算同一個），最多等 2 秒；還在的話只開 shell，也不接管它。
+- **不能用的情況**：只開 shell。包括 host 以系統管理員或 root 執行；資料資料夾不是私有的（Windows：必須在系統登記的使用者設定檔資料夾裡、權限由它繼承，而且不是連結；macOS：0700）；Windows 上沒有 PowerShell（cmd、WSL、Git Bash 只能開 shell）；旁邊沒有 agentctl。
 
 ### 7.13 Files／Changes 與 git
 
@@ -1047,9 +1078,10 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 | 項目 | 設計 |
 |---|---|
 | 本機通道 | 只允許目前使用者（4.8）。這是同一使用者的控制通道，不是對抗同帳號惡意程式的隔離邊界 |
-| 程式輸出 | 不能觸發命令、不能寫剪貼簿（不支援 OSC 52）；未知的控制序列受長度上限約束並忽略；OSC 7501 的 msg 與 title 含控制字元時整筆丟棄，顯示前中和 bidi 與不可見字元 |
+| 程式輸出 | 不能觸發命令（唯一會記下命令的 OSC 7577 要有這個終端機的 token，見下）、不能寫剪貼簿（不支援 OSC 52）；未知的控制序列受長度上限約束並忽略；OSC 7501 的 msg 與 title 含控制字元時整筆丟棄，顯示前中和 bidi 與不可見字元 |
 | 連結 | 使用者按住修飾鍵點擊才開啟；只開白名單內的 scheme 與存在的檔案；程式與指令檔只標出不執行（7.9） |
 | 啟動程式 | executable 與參數分開保存與傳遞，不經 shell；Windows 使用經測試的 argv quoting，拒絕直接啟動 `.cmd`、`.bat`；mod 的 exec 也不經 shell |
+| 恢復命令（OSC 7577） | 只收用這個終端機的 token 驗證過、由它自己的程式送出的命令；命令與 token 不出現在畫面、log、`agentctl` 輸出與協定訊息。token 不寫進檔案。host 有提升的權限時整個功能關閉。同帳號的惡意程式不在防護範圍（4.8）：它讀得到其他程式的環境變數 |
 | 子程序的範圍 | Windows：每個 session 一個 KILL_ON_JOB_CLOSE 的 Job，不允許 breakaway；子程序以 CREATE_SUSPENDED 建立、指派 Job 後才恢復。macOS：每個 session 自成 session（`setsid`），停止時結束這個終端機的所有程序：根程序的 process group、終端機上的其他 job，以及 session id 相同的程序（shell 結束後，kernel 會把終端機和 session 分開，留下的 job 只能從 session id 找到）。這是生命週期管理，不是沙盒 |
 | 遠端檔案與 git | `fs.*`、`git.run` 只接受絕對路徑，git 只允許白名單內的子命令並拒絕會執行外部程式的選項（4.4） |
 | mod | 沒有沙盒，以使用者權限執行；只載入已啟用的 mod，啟用前說明權限；範例預設不啟用 |
@@ -1066,6 +1098,7 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 | 終端機 | 隨附 ConPTY＋Job；reader、writer 執行緒 | `posix_openpt`＋`fork`（`setsid`、`TIOCSCTTY`）；master 非阻塞；根程序結束以 kqueue 監看 |
 | OSC 7501 查詢回覆 | 需要隨附 ConPTY（ADR-08） | pty 不攔截，直接通過 |
 | 前景程式與資料夾 | Job 成員＋PEB | `tcgetpgrp`＋`libproc` |
+| 終端機回來（7.12） | 要有 PowerShell 才能重新啟動程式；`GetSystemMetrics(SM_SHUTTINGDOWN)` 判斷關機 | 登入 shell 的 zsh、bash、fish、sh 都可以，其他 shell 由 `/bin/sh` 代為啟動；聽 loginwindow 的通知，並看結束程式的訊號 |
 | 停止 | `TerminateJobObject` | 對根程序群組與終端機的所有程序送訊號 |
 | 提示鉤子 | PowerShell、Command Prompt、WSL | zsh、bash；另補 `TERM`、`LANG`、登入 shell 的 `PATH` |
 | shell 偵測 | PowerShell 7、Windows PowerShell、Command Prompt、WSL 發行版 | 登入 shell 與 `/etc/shells` 裡常用的 shell |
@@ -1112,7 +1145,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | QA-07 | US-04 | 靜默 60 秒仍為 Unknown 或原本的可信狀態，不會自己變成 Done |
 | QA-08 | US-04 | Blocked、Done、亂序事件依 seq 處理；OSC 7501 紀錄被丟棄後顯示 Unknown，`last_agent_state` 保留原值 |
 | QA-09 | US-05 | 忽略 Ctrl+C 的子程序，強制停止後沒有殘留 |
-| QA-10 | US-03 | host 崩潰後 UI 顯示斷線，新 host 不接管舊 PID、不重送 prompt |
+| QA-10 | US-03 | host 異常結束後，子程序跟著結束；新 host 不憑舊 PID 接管，也不重跑建立時的命令。沒有設 `keep` 的標成 Lost；在面板裡的以同一個 id 開新 shell，有合法 OSC 7577 回報的用那個命令重新啟動。 |
 | QA-11 | US-06 | 中文、組合字元、雙欄字元選取複製，不含控制碼且欄位正確 |
 | QA-12 | US-06 | 歷史達上限時顯示截斷，記憶體維持在預算內 |
 | QA-13 | US-07 | `--json` 沒有混入診斷；send 預設不送 Enter；退出碼 0、2～7 各以一個情境觸發 |
@@ -1140,7 +1173,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-04 | 本機 Named Pipe | 不需網路服務；僅支援單機 |
 | ADR-05 | VT 核心重用 | 降低解析器工作量；仍需 Windows 與字寬驗證 |
 | ADR-06 | 程序與 Agent 狀態分離 | 避免把存活、沉默或退出等同任務成功 |
-| ADR-07 | 首版不做跨重開機續跑 | 無法恢復原程序；metadata 僅供歷史顯示 |
+| ADR-07 | 首版不做跨重開機續跑（已由 ADR-49 取代） | 無法恢復原程序；metadata 僅供歷史顯示 |
 | ADR-08 | 隨附 ConPTY（M0 定案，2026-11-17） | 內建版本可能吞掉 DA 與 OSC 7501 查詢回覆，Claude Code 會因此判定不支援、不送狀態；代價是多兩個二進位檔、需追版本與 license |
 | ADR-09 | MVP 狀態只收結構化回報，不做畫面推斷 | 不會誤判 Done 或在權限畫面誤送輸入；代價是結構化來源沒涵蓋的轉換（主要是 Codex hook 的缺口，以及 OSC 7501 無法使用時的 Claude Code）只能顯示舊狀態加經過時間 |
 | ADR-10 | AgentDesk 以 MIT License 釋出 | 與 Dear ImGui、libvterm、Microsoft ConPTY 套件同為 MIT，可直接隨附（Ghostty 也是 MIT，但依 ADR-11 僅供參考）；herdr 為 Apache-2.0，只參考設計、不複製程式碼，避免帶入其 NOTICE 義務。（「只參考設計、不複製程式碼」這句已由 ADR-15 取代：使用者同意轉寫 herdr 的程式碼，發布包的 THIRD_PARTY_NOTICES 列出 herdr-app 與其授權） |
@@ -1182,6 +1215,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-46 | 介面多語系，翻譯內建在 agent-ui（2026-12-01） | 使用者要求英文、繁中、簡中、日文，在介面上選了就換。翻譯表用一份 CSV（試算表能直接編輯，git diff 看得懂），建置時編進執行檔，所以不會缺檔；資料夾的 `lang/*.json` 可以覆蓋，改字不必重建。ImGui 元件的 id 原本由標籤文字算出來，換語言會讓 id 改變（彈出視窗關掉、狀態遺失、兩個標籤譯成同一個字時衝突），所以標籤一律用 `文字###key`。key 用字串加 ctest 檢查，不用產生 enum：少一個建置工具，改譯文只重編一個檔。英文是原文，畫面和之前完全相同；herdr 只有英文，其他語言是 AgentDesk 自己的延伸（ADR-15 的例外）。代價：key 打錯要到跑 ctest 才知道 |
 | ADR-47 | 半透明視窗用 DirectComposition，啟動時決定（2026-12-09） | 使用者要求加上半透明效果。考慮過的做法：(1) `DwmExtendFrameIntoClientArea` 加上 HWND swap chain：flip model 的 HWND swap chain 不理會 alpha，畫面還是不透明；(2) 分層視窗（`WS_EX_LAYERED`）：整個視窗一起變淡，文字也跟著淡，而且和 DX11 flip model 不相容；(3) DirectComposition swap chain 加系統模糊，也就是 herdr 的 GPUI 外殼的做法，選這個。執行中切換 swap chain 時，舊的 HWND swap chain 最後一格會留在 composition visual 下面，實測整片不透明，所以改成視窗建立時決定，不透明的視窗打開設定後要重開。不透明的視窗完全不走新路徑，截圖與 QA 工具照舊。模糊用的 `SetWindowCompositionAttribute` 沒有公開文件，找不到時只透明、不模糊。代價：從不透明打開要重開；macOS 還沒做；半透明時拖拉視窗邊緣，畫面會暫時拉伸到下一格畫好；高對比、亮色桌面下的可讀性要人工驗收。7.27 |
 | ADR-48 | agent-host 從登入環境啟動（2026-12-31） | host 的環境會傳給它之後開的每個終端機，但啟動它的可能是任何程式：在 Claude Code 裡執行 `agentctl` 時帶起來的 host，會讓所有終端機都帶著 `CLAUDE_CODE_*`；在啟用虛擬環境的 shell 裡啟動也一樣。照 herdr-core 的做法改成從登入環境啟動，只保留 AgentDesk 自己的設定與代理伺服器設定。和 herdr 的差異：(1) 經 ssh 啟動時，不另外合併呼叫者的環境；(2) 沒有「用目前 shell 的環境啟動 host」的命令，需要的變數請設在使用者環境變數或 shell 設定檔；(3) macOS 沒有補 `LANG` 預設值（終端機啟動時已經處理，3.6），也沒有處理 launchd coalition。代價：macOS 啟動 host 前要先跑一次登入 shell，設定檔慢時會多等，上限 5 秒 |
+| ADR-49 | 面板裡的終端機在重新啟動後回來，程式以 OSC 7577 回報的命令接回（2026-12-31，取代 ADR-07） | 使用者要求做完 herdr 的四項功能，這是其中一項。原程序仍然救不回來，改成開新的終端機；以前「不會重跑任何東西」只放寬一處：程式自己用這個終端機的 token 簽過的命令。建立時的命令與 prompt 仍然不重跑，也不憑 PID 接管程序。行為照 herdr-core 的 `resume.rs`，差異與理由：(1) token 不存檔。host 結束時程式也跟著結束，存了也沒人用；只有換版交接時走私有通道帶過去。(2) `.cmd`、`.bat` 一律拒絕，沿用啟動程式的既有規則；代價是用 npm 的 `.cmd` 入口啟動的程式在 Windows 上接不回來，只會開 shell。(3) 以名稱找程式時只看 PATH 裡的絕對路徑，不看目前資料夾，免得資料夾裡放一個同名檔案就被執行。(4) 不還原畫面，因為本專案不把終端機內容寫進磁碟。(5) 沒有 herdr 的 holder 程序，所以「失去」只有三種：host 不見了、host 被停止、系統正在關機；macOS 另外看結束的訊號。Windows 上程式自己當掉算結束。(6) 命令和一般紀錄分兩個檔案存，`sessions.json` 裡沒有命令。(7) `keep` 由 UI 依有沒有面板決定，`agentctl` 開的 session 預設不留。(8) host 最多延後 4 秒開始服務，讓 client 第一次看到的清單裡終端機已經回來。(9) macOS 上經過換版交接的終端機，根程序的結束訊號查不到，當成一般結束。代價：host 當掉後，面板裡會多出新的 shell，不再自動關掉 |
 | ADR-51 | 安裝的版本預設從 GitHub release 更新（2026-12-31） | 使用者問能不能用 GitHub 的 release 更新。更新流程原本就完整，只是沒有預設伺服器（ADR-18），一般使用者等於收不到新版。改成預設讀最新 release 附的 `latest.json`，由 `release.yml` 產生。取代 ADR-18 裡「更新沒有預設伺服器」的部分，使用統計仍然沒有。考慮過：(1) 用 GitHub Pages 放 `app/latest.json`，不必改程式，但多一個要維護的地方，也可能和 release 對不上；(2) 呼叫 GitHub 的 releases API，匿名呼叫有次數限制，回傳的也不是我們的格式。代價：安裝的版本會定時連 GitHub；0.4.2 以前的版本沒有這個網址，要手動換一次；沒有簽章，信任建立在 GitHub 帳號與 https 上 |
 | ADR-52 | 系統通知是選項，不是預設（2026-12-31） | herdr 加了作業系統通知，使用者要求跟進。預設維持視窗角落，因為系統通知在 Windows 要寫登錄檔、在 macOS 要權限。和 herdr 的差異：Windows 上不把識別套用到整個程式，只交給通知使用，避免視窗和釘選在工作列的圖示分開；登錄檔到真的要用時才寫 |
 
@@ -1216,6 +1250,8 @@ ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提�
 | Windows | 半透明視窗（7.27）：亮色與深色桌布下各主題的可讀性、高對比模式、多螢幕間拖曳、拖拉邊緣時的畫面 |
 | Windows、macOS | 系統通知（7.5）：點通知回到視窗與那個 Agent、勿擾模式、macOS 的權限詢問 |
 | Windows、macOS | 從 GitHub release 更新（5.1）：要等第一個附有 `latest.json` 的 release 發布後才能實測 |
+| Windows | 真的重開機與登出：開 AgentDesk 後面板裡的終端機回到原資料夾；支援 OSC 7577 的程式接回原工作 |
+| macOS | 7.12「帶回來」的全部行為（目前只做過語法檢查，沒有在 Mac 上建置）；重開機時 loginwindow 通知的先後 |
 
 ### 12.3 待決事項
 
@@ -1240,6 +1276,7 @@ OQ-01～OQ-10 已決定：OQ-01 名稱 AgentDesk、OQ-08 MIT License（ADR-10）
 | OSC 7501 的 RIS 規則 | libvterm 不通知 RIS，沒有實作 |
 | 版面引擎未用的欄位 | 7.2 最後一點 |
 | 螢幕閱讀器 | 沒有支援 |
+| 程式恢復的支援範圍 | herdr 的文件只舉 pi 為例；Claude Code 與 Codex 有沒有送 OSC 7577 沒有查證。不送的程式結束後留下新 shell |
 | macOS 半透明視窗 | 7.27 只做了 Windows；macOS 可用 `NSVisualEffectView` 加上透明的 Metal layer，設定列目前不出現 |
 
 ## 13. 術語與參考資料
@@ -1256,7 +1293,7 @@ OQ-01～OQ-10 已決定：OQ-01 名稱 AgentDesk、OQ-08 MIT License（ADR-10）
 | generation | 畫面重建（如尺寸改變）時遞增的編號；不同 generation 的增量不能套用 |
 | 控制者 | 一個 session 目前唯一能輸入與改尺寸的 client |
 | Job Object | Windows 的程序群組與生命週期管理機制 |
-| OSC 7501／133／7／8 | 程式狀態／shell 提示／目前資料夾／超連結的控制序列 |
+| OSC 7501／7577／133／7／8 | 程式狀態／接回程式的命令／shell 提示／目前資料夾／超連結的控制序列 |
 | space、分頁、面板 | 工作地點／一棵分割樹／一個終端機 |
 | 版面 | 決定畫面上有哪些區塊與位置的 JSON 樹 |
 | mod | 使用者安裝的 C++ 動態函式庫擴充 |

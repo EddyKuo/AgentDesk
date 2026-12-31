@@ -182,7 +182,7 @@ flowchart LR
   5. UI 重新 attach：host 在 session actor 內取 seq=S 的快照並註冊訂閱，送出快照，之後只送 seq>S 的增量（3.7）。
   6. 畫面回到關閉前的版面，計數、PID 與 session 都沒變，可以直接輸入。
 - **替代與例外流程**：
-  - 3a. 登出、重新開機或 host 異常結束：原本的工作無法續接。新 host 啟動時把舊的 Running 紀錄標成 Lost，絕不憑舊 PID 接管程序，也不重跑任何 prompt（2.2、QA-10）。UI 移除 Lost 的面板（2.2 第 7 項）。
+  - 3a. 登出、重新開機或 host 異常結束：原本的程序無法續接。新 host 把面板裡的終端機以同一個 id 重新開啟：用 OSC 7577 回報過命令的程式以那個命令接回，其他開新 shell；沒有面板的標成 Lost。絕不憑舊 PID 接管程序，也不重跑任何 prompt（ADR-49、QA-10）。UI 移除 Lost 的面板（2.2 第 7 項）。
   - 3b. agent-host 換版（UC-20）：新 host 接手終端機；`hello` 的 `succeeds` 帶有舊 host 的實例 id，UI 因此不把 session 標成 Lost，重新 attach 取得新快照（2.7、ADR-19）。
   - 5a. 增量的 generation 不同或 base_seq 不連續：UI 丟掉增量，要求新快照（QA-06）。
   - 5b. UI 送出佇列太滿：host 丟掉未送出的畫面增量並標記 `needs_snapshot`，之後補送最新快照（3.3、QA-18）。
