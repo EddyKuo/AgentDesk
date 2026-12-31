@@ -134,6 +134,10 @@ void run_helper_in_shell(platform::PtySpawnSpec& spec, const std::filesystem::pa
 }
 
 // The login shell's PATH has what the person installed (git from Homebrew).
+bool follows_folder(const std::filesystem::path& /*executable*/) {
+    return true;
+}
+
 std::optional<std::filesystem::path> find_tool(const std::string& name) {
     return name.find('/') != std::string::npos ? platform::find_executable(name)
                                                : platform::find_on_login_path(name);

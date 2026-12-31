@@ -97,8 +97,8 @@ macOS（ADR-30，設計文件第 9 章）：
 - process_state 和 agent_state 是兩個獨立欄位。程序 Running 不代表 Agent Working，輸出沉默不代表 Done。沒有可信來源就是 Unknown。
 - agent_state 只接受結構化回報：主要是 OSC 7501（公開規格 Revision 0.4，Claude Code ≥ 2.1.295 原生支援），其次是 `agentctl report-state`，依 (session, source) 內遞增的 seq 去重。紀錄被丟棄或清除後顯示 Unknown，原值存 `last_agent_state`。不從畫面文字推斷狀態（ADR-09）。
 - host 必須回覆 `OSC 7501 ; ?`，而且回覆要排在 DA1 回覆之前。**內建 ConPTY 會丟掉這個回覆**（M0 實測），所以一律用隨附的 ConPTY（ADR-08）；沒有 `conpty\conpty.dll` 時 Claude Code 不會送任何狀態。
-- OSC 7577 的 token 與命令不可出現在 log、協定訊息、`agentctl` 輸出或 `sessions.json`；`mac` 不對的內容不可改變任何狀態。
-- OSC 7577 的 token 與命令不可出現在 log、協定訊息、`agentctl` 輸出或 `sessions.json`；`mac` 不對的內容不可改變任何狀態。
+- OSC 7577 的 token 不可出現在 log、協定訊息、`agentctl` 輸出或任何檔案；記下的命令只能寫在 `resume/`。`mac` 不對的內容不可改變任何狀態。
+- 一個資料資料夾只有一個 host 能帶回終端機、寫 `sessions.json` 與 `resume/`（`host.lock`）。
 - attach 時先在 session actor 內取 seq=S 的快照並註冊訂閱，再送快照，之後只送 seq>S 的增量。
 - 一個 session 同時只有一個輸入控制者，只有控制者能決定 ConPTY 尺寸。
 - executable 與 argv 分開存，不把 prompt 拼進 shell 字串；`PtyProcess::spawn` 拒絕 `.cmd`／`.bat`。

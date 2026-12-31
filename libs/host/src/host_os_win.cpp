@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cwctype>
 #include <memory>
+#include <set>
 #include <system_error>
 
 #include "agentdesk/host/git_tools.hpp"
@@ -186,6 +187,12 @@ void add_folder_hook(platform::PtySpawnSpec& spec) {
     spec.args.push_back("-NoExit");
     spec.args.push_back("-Command");
     spec.args.push_back(kPowerShellHook);
+}
+
+bool follows_folder(const std::filesystem::path& executable) {
+    static const std::set<std::wstring> kOwnFolders = {L"wsl.exe", L"bash.exe", L"sh.exe", L"zsh.exe",
+                                                       L"fish.exe"};
+    return !kOwnFolders.contains(to_lower(executable.filename().native()));
 }
 
 std::optional<std::filesystem::path> find_tool(const std::string& name) {

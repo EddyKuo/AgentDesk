@@ -1,11 +1,14 @@
 // The commands a terminal's programs reported: who may report, which one is used, when it is
 // forgotten, and the private files they go through.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -13,7 +16,9 @@
 
 #include "agentdesk/host/program_resume.hpp"
 #include "agentdesk/host/resume_launch.hpp"
+#include "agentdesk/host/retry_wait.hpp"
 #include "agentdesk/host/store.hpp"
+#include "agentdesk/platform/ipc_transport.hpp"
 #include "agentdesk/platform/resume.hpp"
 #include "agentdesk/platform/system.hpp"
 #include "agentdesk/platform/text.hpp"
@@ -415,6 +420,35 @@ TEST(PrivateFolders, OutsideTheProfileIsNotPrivate) {
 }
 
 // What a host finds of the one before it: a kept terminal waits for new processes, any other is Lost.
+TEST(RetryWait, GrowsUntilAStartHasLasted) {
+    using std::chrono::milliseconds;
+    using std::chrono::seconds;
+    agentdesk::host::RetryWait wait;
+    auto now = agentdesk::host::RetryWait::Clock::now();
+    for (const int ms : {1500, 3000, 6000, 12000, 30000, 60000, 60000})  // nothing ever started
+        EXPECT_EQ(wait.next(now += seconds(100)), milliseconds(ms));
+    wait.started(now);
+    EXPECT_EQ(wait.next(now + seconds(9)), milliseconds(60000)) << "lost again at once";
+    wait.started(now);
+    EXPECT_EQ(wait.next(now += seconds(10)), milliseconds(1500));
+    EXPECT_EQ(wait.next(now += seconds(100)), milliseconds(3000)) << "that start did not work";
+}
+
+TEST(DataFolderLock, HasOneHolderAtATime) {
+    using agentdesk::platform::InstanceLock;
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("agentdesk-lock-" + std::to_string(std::random_device{}()) + ".lock");
+    auto first = InstanceLock::try_acquire_file(file);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(InstanceLock::try_acquire_file(file), nullptr);
+    std::ifstream(file).peek();  // read by someone else: no holder
+    first.reset();
+    EXPECT_NE(InstanceLock::try_acquire_file(file), nullptr);
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    EXPECT_THROW((void)InstanceLock::try_acquire_file(file / "missing" / "x.lock"), std::system_error);
+}
+
 TEST(SessionRecords, OnlyKeptOnesAreStartedAgain) {
     host::SessionRecord r;
     r.id = "a";

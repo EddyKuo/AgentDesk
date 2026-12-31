@@ -23,6 +23,10 @@ std::string os_error_text(const std::exception& e, std::string what);
 // (OSC 7), plus what every terminal needs on this system.
 void add_folder_hook(platform::PtySpawnSpec& spec);
 
+// Whether this program's own process is always in the folder it shows. Shells inside WSL and MSYS are
+// not: only what they print (OSC 7) tells their folder.
+bool follows_folder(const std::filesystem::path& executable);
+
 // Whether a program with these arguments is a shell waiting for the person to type: one that was given a
 // command or a script is not.
 bool is_plain_shell(const std::filesystem::path& executable, const std::vector<std::string>& args);

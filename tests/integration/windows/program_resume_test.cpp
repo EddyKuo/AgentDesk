@@ -108,22 +108,47 @@ protected:
             << Json{{"schema_version", 1}, {"detected", Json::array()}, {"profiles", profiles}}.dump(2);
     }
     void start_host() {
+        host_ = launch_host(pipe_);
+        ASSERT_TRUE(host_);
+        ASSERT_NE(connect(), nullptr) << "host did not come up";
+    }
+    win::UniqueHandle launch_host(const std::wstring& pipe) {
         ::SetEnvironmentVariableW(L"AGENTDESK_DATA_DIR", (root_ / L"data").c_str());
         // As inside another AgentDesk terminal: its token is not for these.
         ::SetEnvironmentVariableW(L"OSC7577_TOKEN", L"outer-token");
         const fs::path exe = root_ / L"bin" / L"agent-host.exe";
-        std::wstring cmd = win::build_command_line(exe.native(), {L"--pipe", pipe_});
+        std::wstring cmd = win::build_command_line(exe.native(), {L"--pipe", pipe});
         STARTUPINFOW si{};
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         const BOOL ok = ::CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS,
                                          nullptr, nullptr, &si, &pi);
         ::SetEnvironmentVariableW(L"OSC7577_TOKEN", nullptr);
-        ASSERT_TRUE(ok);
-        host_.reset(pi.hProcess);
+        if (!ok)
+            return {};
         ::CloseHandle(pi.hThread);
         job_.assign(pi.hProcess);
-        ASSERT_NE(connect(), nullptr) << "host did not come up";
+        return win::UniqueHandle(pi.hProcess);
+    }
+    // Moves every terminal to the other agent-host program.
+    void update() {
+        const Json updated =
+            call("host.update", {{"exe", win::to_utf8((root_ / L"next" / L"agent-host.exe").native())}}, 60s);
+        ASSERT_TRUE(updated.contains("host_instance_id")) << updated;
+        ASSERT_EQ(::WaitForSingleObject(host_.get(), 15000), WAIT_OBJECT_0);
+        const Json hello = call("hello", {{"version", 1}});
+        ASSERT_EQ(hello.value("host_instance_id", ""), updated.value("host_instance_id", ""));
+        host_.reset(::OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, hello.value("host_pid", 0u)));
+        ASSERT_TRUE(host_);
+    }
+    // What sessions.json says about one terminal.
+    Json saved(const std::string& id) {
+        const Json doc = Json::parse(text_of(data(L"sessions.json")), nullptr, false);
+        if (doc.is_object())
+            for (const auto& r : doc.value("sessions", Json::array()))
+                if (r.value("id", "") == id)
+                    return r;
+        return Json::object();
     }
     // The host and every terminal in it end at once, without a word.
     void end_host() {
@@ -349,6 +374,9 @@ TEST_F(KeptTerminals, AForcedStopIsFinalAndStoppingTheHostIsNot) {
     tell(stopped, "set");
     tell(parked, "set");
     call("session.stop", {{"session", stopped}, {"mode", "force"}});
+    // Already when the answer comes: the host may end before the terminal has.
+    EXPECT_FALSE(saved(stopped).value("keep", true));
+    EXPECT_FALSE(Json::parse(text_of(commands()))["sessions"].contains(stopped));
     ASSERT_TRUE(wait_until([&] { return state(stopped) == "Exited"; }));
     // "Stop agent-host and end every terminal": those that were running are there next time.
     call("host.shutdown", {{"stop_sessions", true}});
@@ -389,20 +417,75 @@ TEST_F(KeptTerminals, AnUpdatedHostGoesOnWhereTheOldOneStopped) {
     tell(id, "set");
     ASSERT_TRUE(wait_until([&] { return fs::exists(commands()); }));
     const auto pid = session(id).value("pid", 0);
-    const Json updated =
-        call("host.update", {{"exe", win::to_utf8((root_ / L"next" / L"agent-host.exe").native())}}, 60s);
-    ASSERT_TRUE(updated.contains("host_instance_id")) << updated;
-    ASSERT_EQ(::WaitForSingleObject(host_.get(), 15000), WAIT_OBJECT_0);
-    const Json hello = call("hello", {{"version", 1}});
-    ASSERT_EQ(hello.value("host_instance_id", ""), updated.value("host_instance_id", ""));
-    host_.reset(::OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, hello.value("host_pid", 0u)));
-    ASSERT_TRUE(host_);
+    ASSERT_NO_FATAL_FAILURE(update());
     EXPECT_EQ(session(id).value("pid", 0), pid);
     EXPECT_NE(text_of(commands()).find("back again"), std::string::npos);
     tell(id, "clear");
     ASSERT_TRUE(wait_until([&] { return !fs::exists(commands()); })) << "its token no longer counted";
     tell(id, "set");
     ASSERT_TRUE(wait_until([&] { return fs::exists(commands()); }));
+    restart();
+    EXPECT_TRUE(shows(id, kBack)) << text(id);
+}
+
+// A file that is only shown must not choose where a shell opens next, nor stop anything from being saved
+// or handed over.
+TEST_F(KeptTerminals, PrintedFoldersAreNotBelieved) {
+    const auto id = create("powershell");
+    ASSERT_TRUE(shows(id, "PS "));
+    const auto print = [&](const std::string& path) {
+        type(id, "[Console]::Write([char]27 + ']7;file:///" + path + "' + [char]7); 'sh' + 'own'");
+    };
+    print("C:/Windows");
+    ASSERT_TRUE(shows(id, "shown"));
+    type(id, "cd sub");
+    const auto sub = win::to_utf8((folder_ / L"sub").native());
+    ASSERT_TRUE(wait_until([&] { return saved(id).value("last_cwd", "") == sub; })) << saved(id);
+    print("C:/%FF");
+    type(id, "'al' + 'so'");
+    ASSERT_TRUE(shows(id, "also"));
+    std::this_thread::sleep_for(3s);  // the folder is looked up every 2 s
+    const auto later = create("cmd");
+    EXPECT_EQ(saved(later).value("process_state", ""), "Running") << "nothing is saved any more";
+    ASSERT_NO_FATAL_FAILURE(update());
+    EXPECT_EQ(state(id), "Running");
+    type(id, "'mo' + 'ved'");
+    EXPECT_TRUE(shows(id, "moved")) << text(id);
+    restart();
+    EXPECT_TRUE(wait_until([&] { return session(id).value("live_cwd", "") == sub; })) << session(id);
+}
+
+// Another agent-host on the same data folder, as with `agentctl --pipe` or over ssh.
+TEST_F(KeptTerminals, ASecondHostLeavesTheFirstOnesTerminalsAlone) {
+    const auto id = create("probe");
+    tell(id, "set");
+    ASSERT_TRUE(wait_until([&] { return fs::exists(commands()); }));
+    const auto pid = session(id).value("pid", 0);
+    const auto programs = text_of(commands());
+
+    const auto first_pipe = pipe_;
+    pipe_ += L"-second";
+    const auto second = launch_host(pipe_);
+    ASSERT_NE(connect(), nullptr);
+    EXPECT_EQ(call("session.list", Json::object())["sessions"], Json::array());
+    const auto own = create("probe");
+    tell(own, "set");
+    call("host.shutdown", {{"stop_sessions", true}});
+    ASSERT_EQ(::WaitForSingleObject(second.get(), 15000), WAIT_OBJECT_0);
+    pipe_ = first_pipe;
+
+    EXPECT_EQ(saved(id).value("process_state", ""), "Running");
+    EXPECT_EQ(saved(own), Json::object()) << "the first host's file, not the second's";
+    EXPECT_EQ(text_of(commands()), programs);
+    EXPECT_EQ(session(id).value("pid", 0), pid);
+    // The folder stays with the terminals: also when they move to a newer host.
+    ASSERT_NO_FATAL_FAILURE(update());
+    pipe_ += L"-third";
+    const auto third = launch_host(pipe_);
+    ASSERT_NE(connect(), nullptr);
+    EXPECT_EQ(call("session.list", Json::object())["sessions"], Json::array());
+    ::TerminateProcess(third.get(), 1);
+    pipe_ = first_pipe;
     restart();
     EXPECT_TRUE(shows(id, kBack)) << text(id);
 }

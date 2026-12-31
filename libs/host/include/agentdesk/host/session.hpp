@@ -98,6 +98,9 @@ public:
     [[nodiscard]] SessionInfo info() const;
     // Program running in the terminal now ("claude", "pwsh", ...); empty once exited.
     [[nodiscard]] platform::ForegroundInfo foreground() const;
+    // The folder of the program in front. `believe_output`: the one foreground() shows, which anything
+    // printed in the terminal can name; otherwise the process's own.
+    [[nodiscard]] std::string folder(bool believe_output) const;
     [[nodiscard]] std::string foreground_program() const;
     // Lines from history (oldest first) with line_id >= from, at most `max_lines`.
     [[nodiscard]] std::vector<terminal::HistoryLine> history(std::uint64_t from, std::size_t max_lines) const;

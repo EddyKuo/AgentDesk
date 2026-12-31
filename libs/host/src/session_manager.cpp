@@ -284,7 +284,9 @@ SessionManager::SessionManager(HostConfig config) : config_(std::move(config)) {
     platform::watch_for_shutdown();
     // Previous host's sessions: history only, never adopted by PID (design doc 2.2 step 6); kept ones
     // get new processes (bring_back_all).
-    if (const auto doc = read_json_with_backup(config_.data_dir / L"sessions.json")) {
+    owns_data_ = own_data(std::chrono::seconds(1));
+    if (const auto doc =
+            owns_data_ ? read_json_with_backup(config_.data_dir / L"sessions.json") : std::nullopt) {
         auto records = read_entries<SessionRecord>(doc->value("sessions", Json::array()), config_.data_dir,
                                                    "sessions.json", session_record_from_json);
         for (auto& r : mark_orphans_lost(std::move(records))) {
@@ -296,7 +298,7 @@ SessionManager::SessionManager(HostConfig config) : config_(std::move(config)) {
         std::lock_guard lock(mutex_);
         persist_locked();
     }
-    const bool kept = load_kept();
+    const bool kept = owns_data_ && load_kept();
     start_maintenance(kept);
     // So a client's first look finds them running; one slow to start (a folder on a network drive)
     // does not hold up the others' clients.
@@ -373,8 +375,8 @@ void SessionManager::save_profiles(const std::filesystem::path& file) {
 }
 
 void SessionManager::persist_locked() {
-    if (handed_over_)
-        return;  // sessions.json is the new host's now
+    if (handed_over_ || !owns_data_)
+        return;  // sessions.json is another host's
     std::vector<SessionRecord> records;
     for (const auto& [id, m] : sessions_)
         records.push_back(m->record);
@@ -1121,7 +1123,7 @@ Response SessionManager::do_create(const Request& req) {
     m->last_process_state = m->record.process_state;
     m->session = std::move(session);
     m->resume = std::move(resume);
-    m->started_at = std::chrono::steady_clock::now();
+    m->retry.started(std::chrono::steady_clock::now());
     if (!task.empty()) {
         m->pending_task = task;
         m->task_after = std::chrono::steady_clock::now() + kTaskFallback;
@@ -1372,6 +1374,10 @@ Response SessionManager::do_stop(const Request& req) {
         m->session->interrupt();
     } else if (mode == "force") {
         m->ended_by_person = true;
+        // Written down at once: it does not come back either when this host ends before it has.
+        m->record.keep = false;
+        persist_locked();
+        save_commands_locked();
         m->session->force_stop();
     } else {
         return bad(req, "mode must be interrupt or force");
@@ -1545,14 +1551,15 @@ void SessionManager::fanout_locked(const std::string& id, Managed& m,
 
 void SessionManager::on_session_info_locked(const std::string& id, Managed& m, const SessionInfo& info) {
     std::string state(to_string(info.process_state));
-    if (info.process_state == ProcessState::kExited) {
-        if (was_lost(m, info)) {
+    // The end of a terminal that is waiting already is told again after a handover.
+    if (info.process_state == ProcessState::kExited && !m.waiting) {
+        if (was_lost(m, info))
             wait_to_start_locked(m, info);
-            state = to_string(ProcessState::kStarting);  // clients keep it: it comes back
-        } else {
+        else
             forget_program_locked(m);
-        }
     }
+    if (m.waiting)
+        state = to_string(ProcessState::kStarting);  // clients keep it: it comes back
     const auto exit_code = m.waiting ? std::nullopt : info.exit_code;
     if (state != m.last_process_state) {
         m.last_process_state = state;

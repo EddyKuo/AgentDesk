@@ -19,9 +19,11 @@
 #include <vector>
 
 #include "agentdesk/host/program_resume.hpp"
+#include "agentdesk/host/retry_wait.hpp"
 #include "agentdesk/host/session.hpp"
 #include "agentdesk/host/store.hpp"
 #include "agentdesk/ipc/pipe.hpp"
+#include "agentdesk/platform/ipc_transport.hpp"
 #include "agentdesk/protocol/messages.hpp"
 
 namespace agentdesk::host {
@@ -78,6 +80,8 @@ public:
     // the new host to go.
     void finish_handover();
     [[nodiscard]] bool handed_over() const noexcept { return handed_over_; }
+    // False when another host has the data folder: this one brings nothing back and records nothing.
+    [[nodiscard]] bool owns_data() const noexcept { return owns_data_; }
 
 private:
     // receive_handover (handover.cpp, handover_posix.cpp) builds the manager through this.
@@ -121,8 +125,7 @@ private:
         bool waiting = false;
         std::optional<ResumeState> bring_back;  // while waiting: what to start instead of a shell
         std::chrono::steady_clock::time_point retry_at{};
-        std::chrono::milliseconds retry_delay{0};
-        std::chrono::steady_clock::time_point started_at{};
+        RetryWait retry;
         std::string launch;                     // the file its shell was told to take the command from
         bool parked = false;                    // this host is stopping, and ends it only for that
         bool ended_by_person = false;           // force-stopped on request: not a loss
@@ -191,6 +194,9 @@ private:
     // ---- kept terminals (kept_sessions.cpp, design doc 7.12, ADR-49). None of these takes over a
     // process: a kept terminal always gets new ones.
     [[nodiscard]] std::filesystem::path resume_dir() const { return config_.data_dir / "resume"; }
+    // Whether this host is the one whose terminals sessions.json and resume/ are about, waiting `wait`
+    // for the host before it to end. Another host's are neither brought back nor written.
+    [[nodiscard]] bool own_data(std::chrono::milliseconds wait);
     // Constructor: marks the kept terminals the last agent-host left (record state Starting) as waiting
     // and reads their commands. True when there are any.
     bool load_kept();
@@ -202,6 +208,8 @@ private:
     // The shells a kept terminal can come back with, best first: its own profile alone when that is
     // one, else the one its client asked for, then the others. mutex_ held.
     [[nodiscard]] std::vector<Profile> shells_for_locked(const SessionRecord& record) const;
+    // Whether the terminal's process itself is in the folder its shell shows (host_os.hpp). mutex_ held.
+    [[nodiscard]] bool follows_folder_locked(const SessionRecord& record) const;
     // Whether a kept terminal whose process ended this way was lost rather than finished. mutex_ held.
     [[nodiscard]] static bool was_lost(const Managed& m, const SessionInfo& info);
     void wait_to_start_locked(Managed& m, const SessionInfo& info);
@@ -216,6 +224,8 @@ private:
     void save_profiles(const std::filesystem::path& file);
 
     HostConfig config_;
+    std::unique_ptr<platform::InstanceLock> data_lock_;
+    bool owns_data_ = false;  // set before the maintenance thread starts
     mutable std::mutex mutex_;
     std::map<std::string, ManagedPtr> sessions_;
     std::vector<Profile> profiles_;

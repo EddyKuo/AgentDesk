@@ -310,7 +310,10 @@ InstanceLock::InstanceLock(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) 
 InstanceLock::~InstanceLock() = default;  // closing the fd releases the lock
 
 std::unique_ptr<InstanceLock> InstanceLock::try_acquire(const std::string& name, bool /*taking_over*/) {
-    const auto path = runtime_dir() / (name + ".lock");
+    return try_acquire_file(runtime_dir() / (name + ".lock"));
+}
+
+std::unique_ptr<InstanceLock> InstanceLock::try_acquire_file(const std::filesystem::path& path) {
     UniqueFd fd(::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
     if (!fd.valid())
         posix::throw_errno("open(lock)");

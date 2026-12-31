@@ -241,6 +241,18 @@ std::shared_ptr<const terminal::ScreenSnapshot> Session::snapshot() const {
     return snapshot_;
 }
 
+std::string Session::folder(bool believe_output) const {
+    if (believe_output)
+        return foreground().cwd;
+    if (!process_ || info().process_state != ProcessState::kRunning)
+        return {};
+    try {
+        return process_->foreground().cwd;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 platform::ForegroundInfo Session::foreground() const {
     const SessionInfo i = info();
     if (!process_ || i.process_state != ProcessState::kRunning)

@@ -138,6 +138,7 @@ Response SessionManager::do_update(const Request& req) {
     w.u64(succeeds.size());
     for (const auto& s : succeeds)
         w.str(s);
+    w.boolean(owns_data_);
 
     try {
         for (const auto& m : all) {
@@ -158,7 +159,8 @@ Response SessionManager::do_update(const Request& req) {
         return give_up(e.what());
     }
 
-    {
+    // Whatever goes wrong here, the terminals must run on: none stays frozen.
+    try {
         std::lock_guard lock(mutex_);
         w.u64(all.size());
         std::size_t next_state = 0;
@@ -197,6 +199,8 @@ Response SessionManager::do_update(const Request& req) {
             w.i64(std::chrono::duration_cast<std::chrono::milliseconds>(now - d.at).count());
             w.str(protocol::serialize(d.response));
         }
+    } catch (const std::exception& e) {
+        return give_up(e.what());
     }
     w.u32(kMagic);
     const std::string blob = w.take();
@@ -244,6 +248,7 @@ void SessionManager::finish_handover() {
         sessions_.clear();
     }
     released.clear();  // actors and writers stop; the processes and their jobs carry on
+    data_lock_.reset();  // the new host takes it after "go"
     successor_->host->write_all("go\n");
     successor_->host->close_channel();
 }
@@ -288,10 +293,12 @@ std::shared_ptr<SessionManager> HandoverAccess::receive(HostConfig config, OldHo
     const auto n_succeeds = r.count(8);
     for (std::uint64_t i = 0; i < n_succeeds && r.ok(); ++i)
         config.succeeds.push_back(r.str());
+    const bool owns_data = format < 2 || r.boolean();
 
     std::shared_ptr<SessionManager> manager(
         new SessionManager(std::move(config), SessionManager::Adopting{}));
     auto& self = *manager;
+    self.owns_data_ = owns_data;
     try {
         const auto n = r.count(8);
         const auto now = std::chrono::steady_clock::now();
@@ -375,6 +382,7 @@ bool await_handover_go(OldHost& old_host) {
 }
 
 void SessionManager::start_adopted() {
+    owns_data_ = owns_data_ && own_data(std::chrono::seconds(2));
     std::vector<Session*> adopted;
     {
         std::lock_guard lock(mutex_);

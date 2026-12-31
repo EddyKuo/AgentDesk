@@ -339,20 +339,38 @@ std::unique_ptr<ByteStream> process_stream(std::shared_ptr<Process> child) {
 // ---------------------------------------------------------------- InstanceLock
 
 struct InstanceLock::Impl {
-    UniqueHandle mutex;
+    UniqueHandle handle;  // the mutex or the locked file
 };
 
 InstanceLock::InstanceLock(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
-InstanceLock::~InstanceLock() = default;  // the name goes with its last handle
+InstanceLock::~InstanceLock() = default;  // the name or the lock goes with its last handle
 
 std::unique_ptr<InstanceLock> InstanceLock::try_acquire(const std::string& name, bool taking_over) {
     const std::wstring full = to_wide("Local\\AgentDesk-" + name + "-" + win::user_sid() + "-s" +
                                       std::to_string(win::logon_session()));
     auto impl = std::make_unique<Impl>();
-    impl->mutex.reset(::CreateMutexW(nullptr, FALSE, full.c_str()));
-    if (!impl->mutex || (::GetLastError() == ERROR_ALREADY_EXISTS && !taking_over))
+    impl->handle.reset(::CreateMutexW(nullptr, FALSE, full.c_str()));
+    if (!impl->handle || (::GetLastError() == ERROR_ALREADY_EXISTS && !taking_over))
         return nullptr;
+    return std::unique_ptr<InstanceLock>(new InstanceLock(std::move(impl)));
+}
+
+std::unique_ptr<InstanceLock> InstanceLock::try_acquire_file(const std::filesystem::path& file) {
+    auto impl = std::make_unique<Impl>();
+    // Shared with everyone: a virus scanner that has the file open is no holder. The lock is.
+    impl->handle.reset(::CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                     OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!win::is_valid(impl->handle))
+        win::throw_last_error("CreateFileW(lock)");
+    OVERLAPPED at{};
+    if (!::LockFileEx(impl->handle.get(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                      &at)) {
+        if (const DWORD error = ::GetLastError(); error == ERROR_LOCK_VIOLATION || error == ERROR_IO_PENDING)
+            return nullptr;
+        win::throw_last_error("LockFileEx");
+    }
     return std::unique_ptr<InstanceLock>(new InstanceLock(std::move(impl)));
 }
 

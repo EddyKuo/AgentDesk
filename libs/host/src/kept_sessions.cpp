@@ -26,9 +26,6 @@ namespace {
 
 constexpr auto kExitCheck = 500ms;
 constexpr auto kCwdCheck = 2s;
-// A terminal that ran this long starts over with the shortest wait.
-constexpr auto kSettled = 10s;
-constexpr std::chrono::milliseconds kRetries[] = {1500ms, 3000ms, 6000ms, 12000ms, 30000ms, 60000ms};
 // The programs of an agent-host that has just ended may take a moment to end with it.
 constexpr auto kOwnersEnd = 2s;
 
@@ -61,6 +58,24 @@ std::string first_folder(std::initializer_list<std::string> candidates) {
 
 }  // namespace
 
+// Two hosts on one data folder (another pipe name, or another sign-in such as ssh) would each start the
+// other's terminals again and write over its files. The first one has the folder until it ends.
+bool SessionManager::own_data(std::chrono::milliseconds wait) {
+    const auto deadline = Clock::now() + wait;
+    for (;;) {
+        try {
+            data_lock_ = platform::InstanceLock::try_acquire_file(config_.data_dir / "host.lock");
+        } catch (const std::exception&) {
+            return true;  // this folder has no locks (some network drives)
+        }
+        if (data_lock_)
+            return true;
+        if (Clock::now() >= deadline)
+            return false;
+        std::this_thread::sleep_for(50ms);
+    }
+}
+
 std::vector<Profile> SessionManager::shells_for_locked(const SessionRecord& record) const {
     std::vector<Profile> shells;
     for (const auto& p : profiles_) {
@@ -73,6 +88,12 @@ std::vector<Profile> SessionManager::shells_for_locked(const SessionRecord& reco
     return shells;
 }
 
+bool SessionManager::follows_folder_locked(const SessionRecord& record) const {
+    const auto p = std::find_if(profiles_.begin(), profiles_.end(),
+                                [&](const Profile& q) { return q.id == record.profile_id; });
+    return p == profiles_.end() || detail::follows_folder(p->executable);
+}
+
 bool SessionManager::was_lost(const Managed& m, const SessionInfo& info) {
     if (!m.record.keep || m.ended_by_person)
         return false;
@@ -82,14 +103,7 @@ bool SessionManager::was_lost(const Managed& m, const SessionInfo& info) {
 
 void SessionManager::schedule_locked(Managed& m) {
     const auto now = Clock::now();
-    auto next = kRetries[0];
-    if (m.retry_delay != 0ms && now - m.started_at < kSettled) {
-        const auto longer = std::find_if(std::begin(kRetries), std::end(kRetries),
-                                         [&](const auto& d) { return d > m.retry_delay; });
-        next = longer != std::end(kRetries) ? *longer : *std::rbegin(kRetries);
-    }
-    m.retry_delay = next;
-    m.retry_at = now + next;
+    m.retry_at = now + m.retry.next(now);
 }
 
 void SessionManager::wait_to_start_locked(Managed& m, const SessionInfo& info) {
@@ -122,8 +136,8 @@ void SessionManager::forget_program_locked(Managed& m) {
 }
 
 void SessionManager::save_commands_locked() {
-    if (handed_over_)
-        return;  // the new host's now
+    if (handed_over_ || !owns_data_)
+        return;  // another host's
     std::map<std::string, ResumeState> states;
     for (const auto& [id, m] : sessions_) {
         if (!m->record.keep)
@@ -210,6 +224,7 @@ void SessionManager::start_again(const ManagedPtr& m) {
     std::string launch;
     std::string cwd = folder;
     std::string shell;  // the profile used
+    bool tried = false;  // the program's command was used
     std::shared_ptr<ProgramResume> resume;
 
     // nullptr when there is no program to start or nothing to do it; throws when the start fails.
@@ -233,6 +248,7 @@ void SessionManager::start_again(const ManagedPtr& m) {
         // Higher than any of the terminal before it, so clients take its first screen as a new one.
         sc.engine.first_generation = static_cast<std::uint64_t>(wall_ms() / 1000);
         resume->mark_resumed(wall_ms());
+        tried = true;
         return Session::start(std::move(sc), listener_for(record.id, run, resume));
     };
     const auto shell_only = [&] {
@@ -273,7 +289,9 @@ void SessionManager::start_again(const ManagedPtr& m) {
         return;
     }
     if (!session) {
-        m->bring_back.reset();
+        // A command that nothing could be started for stays for the next try.
+        if (tried)
+            m->bring_back.reset();
         schedule_locked(*m);
         save_commands_locked();
         return;
@@ -284,7 +302,7 @@ void SessionManager::start_again(const ManagedPtr& m) {
     m->waiting = false;
     m->bring_back.reset();
     m->launch = launch;
-    m->started_at = Clock::now();
+    m->retry.started(Clock::now());
     m->cwd_checked_at_byte = 0;
     m->pending_task.clear();
     m->pending_reports.clear();
@@ -309,6 +327,7 @@ void SessionManager::look_after_kept() {
         std::shared_ptr<ProgramResume> resume;
         std::uint64_t bytes = 0;
         bool cwd = false;
+        bool own_folder = false;
     };
     std::vector<Look> running;
     std::vector<ManagedPtr> due;
@@ -329,7 +348,8 @@ void SessionManager::look_after_kept() {
             if (info.process_state == ProcessState::kRunning || info.process_state == ProcessState::kStopping)
                 running.push_back(
                     {m, m->session, m->resume, info.bytes_from_program,
-                     folders && m->record.keep && info.bytes_from_program != m->cwd_checked_at_byte});
+                     folders && m->record.keep && info.bytes_from_program != m->cwd_checked_at_byte,
+                     follows_folder_locked(m->record)});
         }
     }
     if (exits)
@@ -344,7 +364,7 @@ void SessionManager::look_after_kept() {
             commands_changed |= r.resume->check_exits(wall_ms());
         if (!r.cwd)
             continue;
-        const std::string cwd = r.session->foreground().cwd;
+        const std::string cwd = r.session->folder(!r.own_folder);
         const auto snapshot = r.session->snapshot();
         std::lock_guard lock(mutex_);
         r.managed->cwd_checked_at_byte = r.bytes;
@@ -358,8 +378,15 @@ void SessionManager::look_after_kept() {
             records_changed = true;
         }
     }
-    for (const auto& m : due)
-        start_again(m);
+    for (const auto& m : due) {
+        try {
+            start_again(m);
+        } catch (const std::exception&) {
+            // One that cannot be started must not hold up the others.
+            const std::lock_guard lock(mutex_);
+            schedule_locked(*m);
+        }
+    }
     if (commands_changed || records_changed) {
         std::lock_guard lock(mutex_);
         if (commands_changed)
@@ -378,7 +405,8 @@ Response SessionManager::do_keep(const Request& req) {
     if (keep == req.params.end() || !keep->is_boolean())
         return protocol::fail(req.id, ErrorCode::kBadRequest, "keep must be true or false");
     std::lock_guard lock(mutex_);
-    if (!m->waiting && (!m->session || m->session->info().process_state == ProcessState::kExited))
+    if (m->ended_by_person ||
+        (!m->waiting && (!m->session || m->session->info().process_state == ProcessState::kExited)))
         return protocol::fail(req.id, ErrorCode::kNotFound, "session has ended");
     m->record.keep = keep->get<bool>();
     m->record.shell = req.params.value("shell", m->record.shell);

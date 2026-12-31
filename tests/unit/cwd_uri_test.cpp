@@ -27,6 +27,16 @@ TEST(CwdUri, WindowsDrivesMapToDriveLetters) {
     EXPECT_EQ(map("file://desktop-1/c"), R"(C:\)");
 }
 
+// JSON takes nothing else, and these folders are written to sessions.json.
+TEST(CwdUri, OnlyUtf8NamesAreFolders) {
+    EXPECT_EQ(map("file:///C:/%E5%B0%88%E6%A1%88"), "C:\\\xE5\xB0\x88\xE6\xA1\x88");
+    for (const char* bad : {"file:///C:/%FF", "file:///C:/a%C3", "file:///C:/%C0%AF", "file:///C:/%ED%A0%80",
+                            "file:///C:/\xFF", "file:///C:/%C2%9B"}) {
+        EXPECT_EQ(map(bad), "") << bad;
+        EXPECT_EQ(agentdesk::terminal::posix_path_from_cwd_uri(bad, "mac"), "") << bad;
+    }
+}
+
 TEST(CwdUri, UnmappableUrisGiveEmpty) {
     EXPECT_EQ(map(""), "");
     EXPECT_EQ(map("http://Ubuntu/home"), "");

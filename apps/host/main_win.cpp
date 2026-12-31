@@ -185,6 +185,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         auto server = serve(pipe_name, handlers_for(manager), taking_over);
         log_line(data_dir, std::string(taking_over ? "took over" : "started") + " instance=" +
                                cfg.host_instance_id + " conpty=" + (bundled_conpty ? "bundled" : "inbox"));
+        if (!manager->owns_data())
+            log_line(data_dir,
+                     "another agent-host has this data folder: terminals are neither brought back "
+                     "nor recorded instance=" +
+                         cfg.host_instance_id);
         if (!args.note.empty())
             log_line(data_dir, args.note);
         if (old_host)
