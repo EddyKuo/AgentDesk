@@ -260,7 +260,8 @@ DetachedResult spawn_detached(const std::filesystem::path& exe, const std::vecto
 
 DetachedResult spawn_detached_with(const std::filesystem::path& exe, const std::vector<std::string>& args,
                                    const std::map<std::string, std::string>& environment) {
-    const auto r = win::spawn_detached(exe, wide_args(args), win::environment_block_of(wide_map(environment)));
+    const auto r =
+        win::spawn_detached(exe, wide_args(args), win::environment_block_of(wide_map(environment)));
     return {r.pid, !r.broke_away && r.parent_job_kills_on_close};
 }
 

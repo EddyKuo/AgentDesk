@@ -136,9 +136,7 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
     auto impl = std::make_unique<Impl>();
     SpawnSetup setup;
     // A session of its own is a process group of its own too, so the group can be ended either way.
-    setup.set_flags(spec.own_session       ? POSIX_SPAWN_SETSID
-                    : spec.end_with_parent ? POSIX_SPAWN_SETPGROUP
-                                           : 0);
+    setup.set_flags(spec.own_session ? POSIX_SPAWN_SETSID : spec.end_with_parent ? POSIX_SPAWN_SETPGROUP : 0);
     if (spec.end_with_parent && !spec.own_session)
         posix_spawnattr_setpgroup(&setup.attr, 0);
 

@@ -43,10 +43,9 @@ void copy_ours(Vars& vars, const std::string& name) {
 // What the login shell itself starts with: who the person is and the desktop session they are in.
 Vars seed() {
     Vars vars;
-    for (const char* name :
-         {"HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_MESSAGES",
-          "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
-          "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK"})
+    for (const char* name : {"HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "LC_COLLATE",
+                             "LC_MESSAGES", "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "DISPLAY",
+                             "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK"})
         copy_ours(vars, name);
     for (const char* name : kSsh)
         copy_ours(vars, name);
@@ -110,7 +109,8 @@ Vars parse(std::string_view out) {
     return vars;
 }
 
-Vars exported_by(const std::filesystem::path& shell, const Vars& start, const std::filesystem::path& printer) {
+Vars exported_by(const std::filesystem::path& shell, const Vars& start,
+                 const std::filesystem::path& printer) {
     ProcessSpec spec;
     spec.executable = shell;
     spec.args = {"-l", "-c", kScript};

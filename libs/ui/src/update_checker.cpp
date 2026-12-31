@@ -88,8 +88,8 @@ Checker::Action Checker::next_action(std::chrono::steady_clock::time_point deadl
     for (;;) {
         if (state_.download)
             return {std::exchange(state_.download, std::nullopt), true};
-        const bool due = state_.mode != Mode::kOff &&
-                         (state_.refresh || std::chrono::steady_clock::now() >= deadline);
+        const bool due =
+            state_.mode != Mode::kOff && (state_.refresh || std::chrono::steady_clock::now() >= deadline);
         if (state_.manual_check || due) {
             const bool manual = std::exchange(state_.manual_check, false);
             state_.refresh = false;

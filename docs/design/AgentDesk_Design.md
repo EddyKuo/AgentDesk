@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.10｜日期：2026-12-31｜產品版本 0.4.1｜需求契約：`contracts/approved/PRD.md` 5.2.0
+版本 v3.11｜日期：2026-12-31｜產品版本 0.4.2｜需求契約：`contracts/approved/PRD.md` 5.2.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.11 | 2026-12-31 | 依 herdr 的更新再補六項：agent-host 從登入環境啟動，不沿用啟動者的環境變數（3.1、ADR-48）；新終端機一開始就是面板的實際大小（4.3、7.4）；更新方式可選自動、只通知、關閉，`AGENTDESK_NO_UPDATE` 可整個關掉（5.1）；分頁列放不下時顯示兩側各隱藏幾個（7.3）；還沒有根紀錄時，等待回答的子紀錄代表整個終端機（3.5）；版面的 `veil` 與 `focus_lone`、唯讀面板的斜線（7.2、7.3）。`ui.json` 有欄位型別不對時，`telemetry` 與 `updates` 仍照檔案的值（7.8） |
 | 3.10 | 2026-12-31 | 修正打一個字就自己送出 Enter（7.9「按鍵重複」）：Windows 上只有系統送來的重複按鍵才算重複。依 herdr 的更新補上：程式查詢 win32-input-mode 時回報開關狀態（7.9）、Shift＋點擊延伸選取（7.9）、picker 的多詞搜尋與名稱（7.6）、`agent.select:<n>`（7.6）、剩一個面板時解除放大（7.4）。host 的快照等游標回來再發布，最多 100 ms（3.3） |
 | 3.9 | 2026-12-09 | 新增半透明視窗（7.27、ADR-47）：設定 › Look 的「Translucent window」與不透明度，側欄、分頁列和終端機透出模糊的桌面。只有 Windows；視窗在建立時決定能不能半透明，從不透明打開要重開 AgentDesk 才生效 |
 | 3.8 | 2026-12-02 | 終端機貼上可以貼圖片（7.9）：剪貼簿的圖片存成 PNG，貼上它的路徑，Claude Code 與 Codex 會當成附加圖片。複製的檔案、文字、圖片在 ⌘V／Ctrl+Shift+V 與 Ctrl+V 都依同樣順序處理 |
@@ -180,9 +181,11 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 |---|---|---|
 | 背景啟動 | `DETACHED_PROCESS`＋`CREATE_BREAKAWAY_FROM_JOB`，只繼承 NUL 與 log handle；不可用 `CREATE_NEW_PROCESS_GROUP`（否則子程序收不到 Ctrl+C）。breakaway 被拒時留在原 Job；那個 Job 會在啟動者關閉時結束所有程序的話，UI 狀態列與 agentctl 會先提示 | `posix_spawn` 加 `POSIX_SPAWN_SETSID`，stdio 接 `/dev/null`，`POSIX_SPAWN_CLOEXEC_DEFAULT` |
 | 工作目錄 | 使用者家目錄（不能是安裝資料夾，否則線上更新無法改名資料夾） | 家目錄 |
+| 環境變數 | 使用者與系統現在的設定（`CreateEnvironmentBlock`） | 登入 shell 執行完設定檔後匯出的變數，最多等 5 秒；啟動者的 `PATH` 裡缺的資料夾接在最後 |
 | 單一實例 | named mutex `Local\AgentDesk-host-<SID>-s<登入工作階段>` | `flock` `<runtime>/host.lock` |
 | 端點 | `\\.\pipe\AgentDesk-<SID>-s<登入工作階段>` | Unix socket `<使用者暫存資料夾>/AgentDesk/host.sock` |
 
+- **host 不沿用啟動者的環境**（`platform::login_environment`，ADR-48）：host 的環境會傳給之後開的每個終端機，所以啟動它的 shell、編輯器或 Agent 的變數（虛擬環境、`CLAUDE_CODE_*` 等）不帶進來。只保留 `AGENTDESK_DATA_DIR`、`AGENTDESK_RELEASES_URL`、`HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`（大小寫皆可）與 `SSL_CERT_FILE`。讀不到登入環境時只帶基本的系統變數，原因以 `--note` 傳給 host 寫進 host.log。交接時新 host 沿用舊 host 的環境，所以 0.4.1 以前啟動的 host 要完全結束再開才會換成登入環境。
 - 第二個 host 發現已有實例時直接以 0 結束，啟動它的一方再去連既有的 host。端點已被別人占用時以 3 結束，其他致命錯誤以 1 結束。
 - `--pipe NAME` 換成另一個端點與實例鎖（測試、第二個本機 host）；macOS 上不含 `/` 的名稱對應到 runtime 資料夾的 `<名稱>.sock`。
 - **結束**：`host.shutdown` 設定結束事件；host 等 200 ms 讓回覆送達，停止服務，強制停止所有 session。macOS 的 host 忽略 SIGPIPE 與 SIGHUP。
@@ -236,7 +239,7 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 - **libvterm 的處理**：UTF-8 序列被切在兩次讀取之間時，VtEngine 暫存尾端不完整的序列（只延後、不丟），程式結束時 flush。預設色的格子 RGB 一律存成 0，這樣比較快照或經協定傳送時，兩個預設色的格子才會相等。模糊寬度字元一律 1 欄、ZWJ emoji 不合併；libvterm 不通知 RIS，OSC 7501「RIS 清除全部紀錄」沒有實作。
 - **前景程式與資料夾**：`session.list` 的 `program`、`program_argv`、`live_cwd` 來自平台層（Windows：Job 裡最新最深的子程序與 PEB；macOS：`tcgetpgrp` 加 `libproc`）。shell 送來的 OSC 7 優先於程序的工作目錄；OSC 7 的主機名稱必須是這台電腦才採用。
 - **已結束的 session**：只有最新 8 個保留完整的 Session 物件（畫面與歷史），更舊的只留紀錄。
-- **環境變數**：每個 session 都有 `AGENTDESK_SESSION_ID`、`AGENTDESK_CTL`（agentctl 的完整路徑）、`AGENTDESK_PIPE`（host 端點）。
+- **環境變數**：每個 session 都有 `AGENTDESK_SESSION_ID`、`AGENTDESK_CTL`（agentctl 的完整路徑）、`AGENTDESK_PIPE`（host 端點）；其餘來自 host 的環境，也就是登入環境（3.1）。
 
 ### 3.4 停止
 
@@ -267,7 +270,7 @@ agent_state 為 Unknown、Idle、Working、Blocked、Done、Error，和 process_
    查詢：OSC 7501 ; ? ST     回覆：OSC 7501 ; ? ST
    ```
    - state：`idle`、`working`、`done`、`blocked`、`error`；`clear` 移除該 id 與其下的紀錄（沒有 id 時清除全部）。kind（只用於 blocked）：`permission`、`question`、`auth`。
-   - 每次回報整筆取代該 id 的紀錄；agent_state 取根紀錄（沒有 id 的那筆）。`app` 寫進 `agent_app`，UI 用它查程式表。
+   - 每次回報整筆取代該 id 的紀錄；agent_state 取根紀錄（沒有 id 的那筆）。還沒有根紀錄時，取 blocked 的子紀錄，連同它的 kind、msg 與 app：程式可能在啟動途中就問問題（例如是否信任資料夾），這時還沒回報自己的狀態。子紀錄的其他狀態不算；根紀錄出現後只看根紀錄，子紀錄 blocked 也不影響（規格把這種情況怎麼顯示交給終端機決定）。`app` 寫進 `agent_app`，UI 用它查程式表。
    - 上限：整段 4096 bytes、msg 解碼後 2048 bytes、title 192 bytes、每個 session 256 筆（滿了淘汰最久沒更新的）；msg 或 title 解碼後含控制字元時整筆丟棄。
    - OSC 7501 沒有序號，host 依收到順序指派遞增的 seq。
    - **回覆順序**：程式送查詢後緊接著送 DA1（`CSI c`），DA1 的回覆先到就判定不支援，所以 host 的 7501 回覆一定排在 DA1 回覆之前。Windows 的系統內建 ConPTY 會吞掉這個回覆，因此一律用隨附 ConPTY（ADR-08）。
@@ -324,7 +327,7 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 | 方法 | 參數 | 回覆與規則 |
 |---|---|---|
 | `profile.list` | — | `{profiles:[{id,name,executable,args}]}` |
-| `session.create` | `profile_id`、`cwd`（必填）、`name`、`args`（接在 profile 參數後）、`cols`（預設 120，2～1000）、`rows`（預設 40，1～500）、`parent`、`labels`、`task` | `{session_id, process_state}`；依 request id 去重 10 分鐘（失敗也記住） |
+| `session.create` | `profile_id`、`cwd`（必填）、`name`、`args`（接在 profile 參數後）、`cols`（預設 120，2～1000）、`rows`（預設 40，1～500）、`parent`、`labels`、`task` | `{session_id, process_state}`；依 request id 去重 10 分鐘（失敗也記住）。agent-ui 會送出新面板的實際欄列數（7.4） |
 | `session.list` | — | `{sessions:[...], host_instance_id}`，由舊到新 |
 | `session.get` | `session` | 描述：紀錄欄位、`controller`、`subscribers`；執行中的另有 `process_state`、`pid`、`exit_code`、`agent_state`、`agent_source`、`agent_kind`、`agent_message`、`last_agent_state`、`still_running_after_interrupt`、`remaining_processes`、`cols`、`rows`、`history_truncated`、`backpressure_waits`、`program`、`program_argv`、`agent_app`、`live_cwd`；只剩紀錄的為 `agent_state:"Unknown"`、`history_only:true` |
 | `session.attach` | `session`、`want_control`、`take_control` | 描述加 `is_controller`、`snapshot_id`、`snapshot_meta`；之後送分段的 `screen.snapshot` 事件 |
@@ -400,14 +403,24 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 實作在 `libs/ui/src/updates.cpp`，系統相關部分在 `updates_win.cpp`、`updates_posix.cpp`。
 
 - **啟用條件**：設了 `AGENTDESK_RELEASES_URL`，而且執行中的是發布包安裝的版本：Windows 以執行檔旁有 `THIRD_PARTY_NOTICES.md` 判斷（只有 zip 裡有），macOS 是 `AgentDesk.app` 且 `Contents/Resources` 有它。建置資料夾永遠不更新。
+- **更新方式**（`ui.json` 的 `updates`，設定 › Updates）：
+
+  | 值 | 定時檢查 | 下載 | 安裝 |
+  |---|---|---|---|
+  | `auto`（預設） | 是 | 自動 | 按 Restart，或下次結束、下次啟動時 |
+  | `notify` | 是，有新版時跳出提示 | 按「Download」 | 按 Restart |
+  | `off` | 否 | 按「Download」 | 按 Restart |
+
+  三種方式都能按「Check now」（`app.check_updates`）檢查；下載是 `app.download_update`，失敗時同一個按鈕變成重試。改成 `notify` 或 `off` 時，還沒下載完的自動下載會停下來。從 `off` 改回其他兩種時馬上檢查一次。
+- **`AGENTDESK_NO_UPDATE`**：有值而且不是 `0` 或 `false` 時，不檢查、不下載、不安裝，也不更新 agent-host；給用套件管理工具安裝的人用。設定頁會寫明是它關掉的。
 - **時程**：啟動 10 秒後檢查，之後每小時一次，失敗 30 分鐘後重試。
 - **manifest**：`<url>/app/latest.json` = `{version, targets:{"windows-x86_64"|"darwin-aarch64":{url, sha256}}}`；`core/latest.json` 同格式，給 agent-host，只接受協定世代相同的版本。
 - **流程**：
   1. 用系統的 curl 下載到 `<安裝>.download`，比對 sha256，用系統的 tar 解壓（zip 裡是 `AgentDesk-<版本>-win-x64/` 或 `AgentDesk-<版本>-macos-arm64/AgentDesk.app`）。
   2. 確認解出的 agent-ui `--version` 相符，改名為 `<安裝>.new` 並寫入 `<安裝>.new.json`。
-  3. 右下角提示「Restart」。按下、下次結束程式，或上次沒正常結束時的下次啟動前換版：`<安裝>` → `<安裝>.old`，`.new` → `<安裝>`，失敗就換回。
+  3. 右下角提示「Restart」。按下時換版；`auto` 時，下次結束程式，或上次沒正常結束時的下次啟動前也會換版：`<安裝>` → `<安裝>.old`，`.new` → `<安裝>`，失敗就換回。
   4. 寫下 `.updated` 標記並重開：Windows 由系統的 Windows PowerShell 等舊程序結束後 `Start-Process`；macOS 由 `/bin/sh` 等舊程序結束後 `open`（腳本固定，pid 與路徑以參數傳入）。新程序帶 `AGENTDESK_UPDATE_EXPECTED`，不會再重試更新，啟動後從環境移除。
-  5. 更新後第一次啟動顯示 What's new，並以 `agentctl update --exe <zip 帶來的 agent-host>` 把終端機交給新版 host。
+  5. 更新後第一次啟動顯示 What's new，並以 `agentctl update --exe <zip 帶來的 agent-host>` 把終端機交給新版 host。不論哪種更新方式都會做這一步：zip 同時帶來 agent-ui 與 agent-host，舊 host 不換掉就會一直占用 `<安裝>.old`。
 
 ### 5.2 agent-host 交接
 
@@ -509,9 +522,12 @@ sequenceDiagram
 | 其他名稱 | 同名 mod 的面板 |
 
 - **內建版面**共九個，完整清單與各版面的 mod、style 在 7.25，各版面的設計在 7.16～7.24。以下兩個來自 herdr（`third_party/herdr/layouts/`，建置時編進程式），其餘在 `libs/ui/layouts/`：
-  - `workspace`（herdr 的 main，預設）：側欄 268 px（44～480）裡有品牌列 46 px、Spaces 與 Agents（各占一份，最小 90）、底部 69 px；工作區有分頁列 42 px、窗格與右側面板（預設隱藏，368 px，280～900）、狀態列 28 px。面板外框圓角 10、1 px 邊框、目前面板用強調色、標題列 30 px。
+  - `workspace`（herdr 的 main，預設）：側欄 268 px（44～480）裡有品牌列 46 px、Spaces 與 Agents（各占一份，最小 90）、底部 69 px；工作區有分頁列 42 px、窗格與右側面板（預設隱藏，368 px，280～900）、狀態列 28 px。面板外框圓角 10、1 px 邊框、目前面板用強調色、標題列 30 px。其他面板淡化 0.15（`veil`）：herdr 目前的預設版面是這個值，而我們隨附的版面檔取自較早的版本，沒有這個欄位，所以由 `layout::builtin` 補上。
   - `terminals`：上方列 38 px 加窗格，沒有側欄與狀態列，面板標題列 38 px，自帶 graphite 主題與 15 px 字級。
 - **自訂版面**：`layouts/<名稱>.json` 新增版面，或取代同名的內建版面；檔案壞了就顯示內建版面並列出錯誤。版面的 `theme`、`font_size` 優先於使用者設定。
+- **面板外框的選項**（`pane` 裡，任何版面都能用）：
+  - `veil`（0～1，沒寫就是 0）：沒選到的面板淡化多少。做法是在標題列以下蓋一層終端機背景色，顏色跟著主題；只是畫上去的，點擊照樣穿過。分頁只有一個面板或放大時不淡化；對話框拿走鍵盤時，選到的面板也不淡化。
+  - `focus_lone`（預設 true）：設成 false 時，分頁只有一個面板或放大時不畫焦點線，用一般的邊框。
 - **使用者的改動**（大小、隱藏、stack 選哪個子節點、浮動位置）存到 `layouts/.state/<名稱>.json`，不改版面檔。第一次啟動時，`ui.json` 舊的 `sidebar_width`、`panel_width`、`spaces_share`、`sidebar` 轉成 workspace 的 `.state`。
 - **舊格式**（有 `sidebar`、`tab_bar` 等鍵、沒有樹）讀成同 style 的內建版面再隱藏關掉的部分。`ui.json` 存的版面找不到時顯示第一個版面。
 - **命令**：`layout.toggle|show|hide:<id>`、`layout.resize:<id>=<px>`、`layout.select:<stack>=<子節點>`、`layout.switch`、`layout.clone`（複製成 `<名稱>-copy`，已存在就失敗）、`layout.reset`（只接受內建版面，使用者的同名檔改名為 `.old-<時間>`）。
@@ -523,9 +539,9 @@ sequenceDiagram
 - **Spaces**：標題旁的「+」開 shell 選單（FR-32）。有遠端機器時每台機器一個標頭（圖示、名稱、狀態、「+」、連線點、摺疊）。每列 30 px（worktree 28 px）：彩色字母頭像、名稱、`repo · branch ↑N ↓N`；linked worktree 掛在同 repo 的主 checkout 下面；可拖曳排序（只在同一台機器內）；右鍵選單有改名、worktree、關閉。窄欄模式每格只顯示編號與狀態點。沒有 space 的機器顯示「New space there」或「Loading…」。
 - **Agents**：只列各 space 面板裡正在執行、現在有狀態的終端機。排序依優先度（釘選、Needs you、Done、Working、Idle）或依 space 分組；子 Agent 以樹狀列在父 Agent 下面；每列有程式圖示、名稱、上次變動多久前、機器；狀態變動時間存在 `ui.json` 的 `agents_changed`，30 天後丟棄。點沒有面板的子 Agent 開 peek。
 - **側欄底部**：Settings、Add machine。
-- **分頁列**：側欄隱藏時最左邊的「顯示側欄」按鈕（ADR-26），分頁，「+」新增選單，Changes 與 Files 按鈕，Windows 的視窗按鈕。分頁標籤：分頁名稱；沒命名時用主要 Agent 的即時標題、面板標題或編號；放大時加「 Z」，mod 可加裝飾。拖曳排序、雙擊改名、右鍵 Rename／New tab／Close、滾輪切換。
+- **分頁列**：側欄隱藏時最左邊的「顯示側欄」按鈕（ADR-26），分頁，「+」新增選單，Changes 與 Files 按鈕，Windows 的視窗按鈕。分頁標籤：分頁名稱；沒命名時用主要 Agent 的即時標題、面板標題或編號；放大時加「 Z」，mod 可加裝飾。拖曳排序、雙擊改名、右鍵 Rename／New tab／Close、滾輪切換。放不下時目前分頁一定完整顯示，有分頁被擋住的那一側出現膠囊「‹ 4」「5 ›」寫明還有幾個（`ui::place_tabs`），邊緣以漸層淡出；點膠囊列出那一側的分頁與狀態，可用 ↑↓ 與 Enter 選。
 - **新增選單**：Terminal 與這台機器的其他 shell；「Start an agent」（已安裝的 Agent，按 1～9 直接啟動，加最多兩個沒安裝的已知 Agent，灰色）；New space、New worktree…、Open worktree…。
-- **面板**：標題列（程式圖示、名稱、狀態：spinner、Needs you 標籤或完成點、資料夾）；滑鼠移上時出現往右分割、往下分割、放大、關閉。兩個以上面板時出現拖曳把手：放在目標外側 25% 移到那一側，放在中間互換，Esc 取消。斷線、Lost、已結束、或由別的視窗控制時，終端機上方顯示橫幅。右鍵選單：分割、放大、改名、右鍵交給程式或開選單、「Send back to <父 Agent>」、關閉。沒有分頁時顯示 New terminal 與 Start a program 卡片。
+- **面板**：標題列（程式圖示、名稱、狀態：spinner、Needs you 標籤或完成點、資料夾）；滑鼠移上時出現往右分割、往下分割、放大、關閉。兩個以上面板時出現拖曳把手：放在目標外側 25% 移到那一側，放在中間互換，Esc 取消。斷線、Lost、已結束、或由別的視窗控制時，終端機上方顯示橫幅。由別的視窗控制、而且終端機比面板小時，終端機的邊界畫一條線，沒用到的部分畫斜線（`ui::unused_area`）。右鍵選單：分割、放大、改名、右鍵交給程式或開選單、「Send back to <父 Agent>」、關閉。沒有分頁時顯示 New terminal 與 Start a program 卡片。
 - **Files／Changes**：見 7.13。
 - **Details 欄**（AgentDesk 自己的，只在 workspace 版面，`details.toggle`）：Agent 狀態與來源、程序、程式、資料夾、標籤、子終端機；按鈕 Ctrl+C、Stop、Force stop、Restart here、Take control。
 - **狀態列**：機器（「This computer」）、目前面板的分支、「N agents · M need you」；host 斷線時顯示原因與「Start host」，host 會隨啟動終端機結束時提示；右側是命令面板的按鍵提示，點了開命令面板。
@@ -538,6 +554,7 @@ sequenceDiagram
 - **space**：`{id, name, machine, color, panel, folder, active_tab, tabs}`。顏色從 ansi6、ansi3、ansi4、ansi5、ansi2、ansi1 中挑用得最少的。標題：space 名稱；沒有就用第一個終端機所在 checkout 的頂層資料夾名稱，在 shell 裡 cd 後跟著變；家目錄顯示「~」。space 只能在同一台機器的範圍內移動。
 - **分頁**：`{id, name, root, focused, zoomed, settled, pane_names}`。
 - **分割樹**：節點可有多個子節點並帶權重。沿同一方向分割時插入兄弟節點並平分目標的權重；不同方向時把目標換成新的容器。移除時把份額依比例還給兄弟節點，只剩一個子節點的容器收合。
+- **新終端機的大小**（`ui::new_pane_grid`）：建立前先在工作區的副本上試做這次分割，算出新面板的矩形，扣掉外框、標題列與內距，再換成欄列數送給 host。程式從第一個 byte 起就是正確的大小，不會先以 120×40 畫一次再重排。算不出來時（還沒畫過任何一幀）才用預設值。
 - **焦點**：`focus_history` 最多 32 筆，關閉面板時退回上一個。方向鍵切換與交換找邊緣最近、重疊最多的鄰居；`pane.resize` 每次 40 px；放大時不能交換或調整大小；分頁回到只剩一個面板時，放大自動解除。
 - **收起**（`tab.settle`）：收起的分頁不出現在 tab.next／prev 與清單裡，程式繼續跑；最後一個顯示的分頁不能收起；有提醒或被選取時自動回來。
 - **隱藏的面板**：子 Agent 的面板被收起（`pane.park`）後，程式繼續跑，記在文件的 `hidden`。
@@ -571,7 +588,7 @@ sequenceDiagram
 | 分頁與 space | `tab.rename`、`space.rename`、`tab.close`（最後一個分頁先問「Close space?」）、`space.close`（先確認）、`space.move:<n>`、`tab.goto`、`tab.move:left\|right`、`tab.settle`、`tab.unsettle`、`tab.next\|prev`、`tab.select:<n>`、`space.next\|prev`、`space.select:<n>`、`panel[:files\|changes]` |
 | Agent | `agent.next\|prev`、`agent.select:<n>`（同一個順序的第 n 個，從 1 起算；沒有那一個時不動作）、`agent.focus:<id>`、`agent.peek:<id>`、`agent.keep:<id>`（子 Agent 開成面板） |
 | worktree | `worktree.new`、`worktree.open`、`worktree.open_at`、`worktree.remove`（主 checkout 拒絕；有未提交的變更或子模組有未推送的 commit 時警告）、`worktree.remove_now\|remove_force` |
-| 程式與視窗 | `app.picker`、`app.palette`、`app.help`、`app.settings[:頁]`、`app.zoom_in\|out\|reset`、`app.keys`、`app.reset`（`keys.json` 改名為 `keys.json.aside`，回到 workspace 版面）、`app.exit_all`、`app.welcome`、`app.whats_new`、`app.feedback`、`app.check_updates`、`app.update`、`app.update_core`、`app.hide`、`app.hide_others`（macOS）、`window.minimize\|maximize\|close`、`machine.add`、`sidebar.toggle`、`sidebar.rail`、`details.toggle`、`theme:<id>`、`overlay.close` |
+| 程式與視窗 | `app.picker`、`app.palette`、`app.help`、`app.settings[:頁]`、`app.zoom_in\|out\|reset`、`app.keys`、`app.reset`（`keys.json` 改名為 `keys.json.aside`，回到 workspace 版面）、`app.exit_all`、`app.welcome`、`app.whats_new`、`app.feedback`、`app.check_updates`、`app.download_update`、`app.update`、`app.update_core`、`app.hide`、`app.hide_others`（macOS）、`window.minimize\|maximize\|close`、`machine.add`、`sidebar.toggle`、`sidebar.rail`、`details.toggle`、`theme:<id>`、`overlay.close` |
 | 版面與 mod | `layout:<名稱>`、`layout.switch`、`layout.clone`、`layout.reset`、`layout.toggle\|show\|hide\|resize\|select`、`mod.clone`、`mods.reload`、`mods.folder`、`mod:<mod>:<命令>` |
 
 **命令面板**：寬 620、距頂端 60 px。內容依序是具名項目、每個主題、每個版面、其餘命令、mod 的命令。模糊比對：每個字母 +1、在字首 +6、連續字母 +3×長度、每個間隔 −0.3、標題每個字 −0.02；群組與命令名稱的備用比對少 4 分。沒有輸入時先列最近用過的 5 個（記 20 個），再依群組列出。
@@ -626,7 +643,7 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 
 ### 7.8 設定
 
-**`ui.json`**（資料資料夾，`schema_version: 1`）：寫入時合併 AgentDesk 不認得的鍵、原子替換、最多重試 3 次；檔案解析失敗或型別不符時不覆寫，在設定頁提示。`telemetry` 即使檔案其他部分讀不到也照樣遵守。
+**`ui.json`**（資料資料夾，`schema_version: 1`）：寫入時合併 AgentDesk 不認得的鍵、原子替換、最多重試 3 次；檔案解析失敗或型別不符時不覆寫，在設定頁提示。檔案的其他欄位型別不對時，`telemetry` 與 `updates` 仍照檔案的值。
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
@@ -653,6 +670,7 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 | `palette_recent`、`agents_changed`、`folded_machines`、`last_cwd` | | 介面狀態 |
 | `welcomed`、`seen_version`、`close_notice_shown` | | 歡迎頁、What's new、第一次關閉的說明 |
 | `telemetry` | true | 只有關閉時才寫入 false |
+| `updates` | auto | auto、notify、off（5.1）；auto 時不寫入 |
 
 另外還讀寫舊版的 `sidebar`、`sidebar_width`、`spaces_share`、`panel_width`、`theme`（只用來轉換）。
 
@@ -980,7 +998,7 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 
   Terminals 的選項、Stage、Pair、Classic、Garden 的繪製由 `apps/desktop/style_layouts.cpp` 集中分派（區塊、調整過的樹、背景、最上層、每幀維護、設定列與版面卡片的預覽）。
 
-  面板讀版面 pane 的 `radius`、`border`、`focus`、`header.height`、`gap`（`ui::styles::pane_look`，各 style 有預設）；通知位置由 `ui::styles::toast_area` 決定。既有三個版面改走這張表後，截圖逐像素相同（只差時鐘）。
+  面板讀版面 pane 的 `radius`、`border`、`focus`、`header.height`、`gap`、`focus_lone`、`veil`（`ui::styles::pane_look`，各 style 有預設）；通知位置由 `ui::styles::toast_area` 決定。既有三個版面改走這張表後，截圖逐像素相同（只差時鐘）。
 - 每個版面各自記住一組深色與淺色主題（`ui.json` 的 `layout_themes`）。主題有我們的四套，加上 herdr 的 graphite、ink、moss、paper、atom-one-dark，AgentDesk 隨附的主題檔（`libs/ui/themes`，建置時複製到執行檔旁的 `themes\`：`mac-dusk`、`mac-dawn`、`phosphor-green`、`phosphor-amber`、`phosphor-paper`；`cockpit-night`、`cockpit-day` 隨 Cockpit 拿掉，選了它們的人載入時退回預設主題），以及使用者放進資料夾 `themes\` 或用主題編輯器存的主題檔；介面顏色照 herdr 的 resolve() 從主題推算（推算移到 `libs/ui` 的 `theme_file`，數值不變）。主題檔可選填 `name`（卡片顯示的名稱）與 `colors.info`（預設等於 accent）。
 - 版面檔可選填 `suggested_themes: {"dark": id, "light": id}`，是為這個版面配好的一組主題；沒寫時查內建表（workspace → midnight／paper、terminals → preset-graphite／preset-paper、mac → mac-dusk／mac-dawn、classic → phosphor-green／phosphor-paper；stage、inbox、review、pair、garden 沒有）。建議只出現在設定頁，**不會自動套用**（7.20、ADR-35）。
 
@@ -1145,6 +1163,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-45 | Windows 端改用中立的平台介面（2026-11-24） | 完成 `docs/design/platform-abstraction.md` 第 1～8 步。(1) `Session` 不再等原生 handle：根程序結束由 `Pty` 的回呼通知，actor 只等自己的佇列；Windows 用 `RegisterWaitForSingleObject`。(2) 隨附 ConPTY 的選擇收進平台層（`win::pty_conpty()`），`HostConfig`、`SessionConfig` 不再帶 `ConPtyApi`。(3) 一般子程序合為 `platform::Process`；host 的 git 與更新用的工具不放進 kill-on-close Job（`git gc` 之類會留在背景）。(4) Named Pipe 的安全設定與雙向身分檢查照舊，只是搬進 `StreamListener`。(5) 交接流程合為一份。(6) `FolderWatch` 與 `WindowHost` 不做成共用介面，沿用原本的做法，因為 macOS 端無法在這裡驗證。(7) 分成七個 commit：第 2、3 步和第 7、8 步各合成一個，交接邏輯另外一個；放在同一個 PR | 使用者 2026-11-24 要求完成審查列出的所有項目。對外行為、協定與檔案格式不變；macOS 端還沒有在實機編譯過（12.2） |
 | ADR-46 | 介面多語系，翻譯內建在 agent-ui（2026-12-01） | 使用者要求英文、繁中、簡中、日文，在介面上選了就換。翻譯表用一份 CSV（試算表能直接編輯，git diff 看得懂），建置時編進執行檔，所以不會缺檔；資料夾的 `lang/*.json` 可以覆蓋，改字不必重建。ImGui 元件的 id 原本由標籤文字算出來，換語言會讓 id 改變（彈出視窗關掉、狀態遺失、兩個標籤譯成同一個字時衝突），所以標籤一律用 `文字###key`。key 用字串加 ctest 檢查，不用產生 enum：少一個建置工具，改譯文只重編一個檔。英文是原文，畫面和之前完全相同；herdr 只有英文，其他語言是 AgentDesk 自己的延伸（ADR-15 的例外）。代價：key 打錯要到跑 ctest 才知道 |
 | ADR-47 | 半透明視窗用 DirectComposition，啟動時決定（2026-12-09） | 使用者要求加上半透明效果。考慮過的做法：(1) `DwmExtendFrameIntoClientArea` 加上 HWND swap chain：flip model 的 HWND swap chain 不理會 alpha，畫面還是不透明；(2) 分層視窗（`WS_EX_LAYERED`）：整個視窗一起變淡，文字也跟著淡，而且和 DX11 flip model 不相容；(3) DirectComposition swap chain 加系統模糊，也就是 herdr 的 GPUI 外殼的做法，選這個。執行中切換 swap chain 時，舊的 HWND swap chain 最後一格會留在 composition visual 下面，實測整片不透明，所以改成視窗建立時決定，不透明的視窗打開設定後要重開。不透明的視窗完全不走新路徑，截圖與 QA 工具照舊。模糊用的 `SetWindowCompositionAttribute` 沒有公開文件，找不到時只透明、不模糊。代價：從不透明打開要重開；macOS 還沒做；半透明時拖拉視窗邊緣，畫面會暫時拉伸到下一格畫好；高對比、亮色桌面下的可讀性要人工驗收。7.27 |
+| ADR-48 | agent-host 從登入環境啟動（2026-12-31） | host 的環境會傳給它之後開的每個終端機，但啟動它的可能是任何程式：在 Claude Code 裡執行 `agentctl` 時帶起來的 host，會讓所有終端機都帶著 `CLAUDE_CODE_*`；在啟用虛擬環境的 shell 裡啟動也一樣。照 herdr-core 的做法改成從登入環境啟動，只保留 AgentDesk 自己的設定與代理伺服器設定。和 herdr 的差異：(1) 經 ssh 啟動時，不另外合併呼叫者的環境；(2) 沒有「用目前 shell 的環境啟動 host」的命令，需要的變數請設在使用者環境變數或 shell 設定檔；(3) macOS 沒有補 `LANG` 預設值（終端機啟動時已經處理，3.6），也沒有處理 launchd coalition。代價：macOS 啟動 host 前要先跑一次登入 shell，設定檔慢時會多等，上限 5 秒 |
 
 ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提到的「設計文件 2.4」等章節編號是 v2.21 的，對照舊版 `docs/archive/AgentDesk_Design_v2.21.md`。
 

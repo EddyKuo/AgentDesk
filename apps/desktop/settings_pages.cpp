@@ -578,11 +578,10 @@ UpdateRow app_update_row(const ui::updates::Status& u) {
         return {trf("settings.updates.off_by_env", {"AGENTDESK_NO_UPDATE"}), UpdateControl::kNone};
     if (!u.app_updates)
         return {tr("settings.updates.app_source"), UpdateControl::kNone};
-    const std::string staged =
-        !u.app_ready ? std::string()
-        : u.mode == ui::updates::Mode::kAuto
-            ? trf("settings.updates.app_ready", {*u.app_ready})
-            : trf("settings.updates.app_ready_manual", {*u.app_ready});
+    const std::string staged = !u.app_ready ? std::string()
+                               : u.mode == ui::updates::Mode::kAuto
+                                   ? trf("settings.updates.app_ready", {*u.app_ready})
+                                   : trf("settings.updates.app_ready_manual", {*u.app_ready});
     const auto with_staged = [&](std::string text) {
         return staged.empty() ? text : text.empty() ? staged : text + " " + staged;
     };
@@ -654,8 +653,7 @@ void update_mode_section(App::State& s, const ui::updates::Status& u) {
                   {{"auto", tr("settings.updates.mode_auto")},
                    {"notify", tr("settings.updates.mode_notify")},
                    {"off", tr("common.off")}})) {
-        ui::updates::set_mode(
-            ui::updates::mode_from(s.settings.updates).value_or(ui::updates::Mode::kAuto));
+        ui::updates::set_mode(ui::updates::mode_from(s.settings.updates).value_or(ui::updates::Mode::kAuto));
         save_settings(s.settings);
     }
     settings_row_done(s);

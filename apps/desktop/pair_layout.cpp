@@ -861,8 +861,12 @@ void draw_stage(App::State& s, ImVec2 pos, ImVec2 size) {
     const float gap = tok::gap_s();
     const float w = (size.x - gap) * 0.5f;
     const ui::CellSize cell = ui::cell_size(s.fonts, s.settings.cell_width, s.settings.line_height);
-    s.pane_metrics = {{pos.x, pos.y, w, size.y}, 0, tok::gap_m() * 2,
-                      px(kHeaderH) + tok::gap_xs() + tok::gap_s(), cell.w, cell.h};
+    s.pane_metrics = {{pos.x, pos.y, w, size.y},
+                      0,
+                      tok::gap_m() * 2,
+                      px(kHeaderH) + tok::gap_xs() + tok::gap_s(),
+                      cell.w,
+                      cell.h};
     const pr::Phase ph = P.model.phase();
     if (ph == pr::Phase::kSetup || ph == pr::Phase::kStarting) {
         draw_setup(s, pos, size);

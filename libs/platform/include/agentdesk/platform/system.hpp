@@ -30,7 +30,8 @@ struct LoginEnvironment {
 // exports (its profile runs, for at most 5 seconds), with the folders of our PATH it lacks added at
 // the end; `printer --print-environment` must write its environment as NUL-terminated NAME=value
 // entries. The variables named in `keep` are ours.
-LoginEnvironment login_environment(const std::filesystem::path& printer, const std::vector<std::string>& keep);
+LoginEnvironment login_environment(const std::filesystem::path& printer,
+                                   const std::vector<std::string>& keep);
 
 // AGENTDESK_DATA_DIR when set, else the per-user application data folder (Windows:
 // %LOCALAPPDATA%\AgentDesk; macOS: ~/Library/Application Support/AgentDesk). Created when missing.

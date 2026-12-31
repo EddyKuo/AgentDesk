@@ -26,10 +26,12 @@ TEST(PosixSystem, LoginEnvironmentComesFromTheLoginShell) {
     std::filesystem::create_directories(home);
     // Every shell's own profile: the account's shell decides which one is read.
     for (const char* profile : {".zprofile", ".bash_profile", ".profile"})
-        std::ofstream(home / profile) << "echo chatter\nexport FROM_PROFILE=yes\nexport PATH=/of/profile:$PATH\n";
+        std::ofstream(home / profile)
+            << "echo chatter\nexport FROM_PROFILE=yes\nexport PATH=/of/profile:$PATH\n";
     const auto printer = home / "printer";
-    std::ofstream(printer) << "#!/bin/sh\nprintf 'PATH=%s\\0FROM_PROFILE=%s\\0LAUNCHER=%s\\0LINES2=a\\nB=c\\0' "
-                              "\"$PATH\" \"$FROM_PROFILE\" \"$LAUNCHER\"\n";
+    std::ofstream(printer)
+        << "#!/bin/sh\nprintf 'PATH=%s\\0FROM_PROFILE=%s\\0LAUNCHER=%s\\0LINES2=a\\nB=c\\0' "
+           "\"$PATH\" \"$FROM_PROFILE\" \"$LAUNCHER\"\n";
     std::filesystem::permissions(printer, std::filesystem::perms::owner_all);
     const std::string old_home = std::getenv("HOME");
     const std::string old_path = std::getenv("PATH");

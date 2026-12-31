@@ -50,7 +50,7 @@ They talk over a local channel limited to your own user account: a named pipe on
 - **Themes and mods.** AgentDesk's own themes plus herdr's and themes made for the layouts. Appearance can switch between light and dark on a schedule (fixed times or sunrise and sunset from a latitude you type in; no network, no location service). A theme editor copies a theme, previews every change live and checks contrast. Mods are written in C++ (`mod.dll` on Windows, `mod.dylib` on macOS) and add commands, panels and notifications.
 - **Interface languages.** English, Traditional Chinese, Simplified Chinese and Japanese: Settings › Look › Language, applied at once. Terminal output is not translated.
 - **Paste anything.** Paste text, files copied in Explorer or Finder (as quoted paths), and pictures such as screenshots (saved as PNG and pasted as a path, which Claude Code and Codex attach as an image).
-- **Updates without losing terminals.** AgentDesk can update itself, and agent-host can update on its own: the new host takes over every terminal and the programs in them keep running. There is no built-in update server: set `AGENTDESK_RELEASES_URL` to enable checks.
+- **Updates without losing terminals.** AgentDesk can update itself, and agent-host can update on its own: the new host takes over every terminal and the programs in them keep running. There is no built-in update server: set `AGENTDESK_RELEASES_URL` to enable checks, then choose automatic, notify only or off in Settings › Updates.
 
 The shortcuts above are the Windows ones; on macOS use Cmd in place of Ctrl.
 
@@ -200,7 +200,7 @@ One source tree serves both platforms. Shared code has no platform `#ifdef`s: wh
 
 ## Privacy and network
 
-AgentDesk has no default server. It checks for updates only when `AGENTDESK_RELEASES_URL` is set, and sends anonymous daily usage counts only when `AGENTDESK_TELEMETRY_URL` is set (Settings › Privacy shows exactly what would be sent and turns it off; `DO_NOT_TRACK` also turns it off). Feedback is copied or saved to a file, never sent. Diagnostic logs never contain what you type.
+AgentDesk has no default server. It checks for updates only when `AGENTDESK_RELEASES_URL` is set (`AGENTDESK_NO_UPDATE=1` turns updates off altogether), and sends anonymous daily usage counts only when `AGENTDESK_TELEMETRY_URL` is set (Settings › Privacy shows exactly what would be sent and turns it off; `DO_NOT_TRACK` also turns it off). Feedback is copied or saved to a file, never sent. Diagnostic logs never contain what you type.
 
 ## License
 

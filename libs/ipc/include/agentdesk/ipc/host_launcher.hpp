@@ -26,7 +26,8 @@ struct HostConnection {
 };
 
 // Connects to agent-host.exe, starting it (detached, with the environment of a fresh login rather
-// than ours) when it is not running, then performs the hello handshake. Returns an empty client when the host cannot be reached in time.
+// than ours) when it is not running, then performs the hello handshake. Returns an empty client when the host
+// cannot be reached in time.
 HostConnection connect_or_start_host(const std::filesystem::path& host_exe, const std::string& pipe_name,
                                      std::chrono::milliseconds timeout, bool allow_start = true);
 

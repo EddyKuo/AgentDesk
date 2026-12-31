@@ -80,6 +80,8 @@ Both files have the same shape:
 }
 ```
 
+People choose how updates arrive in Settings › Updates: automatic, notify only or off. A package manager that updates AgentDesk itself should set `AGENTDESK_NO_UPDATE=1` for the app, which turns checks, downloads and agent-host updates off.
+
 GitHub release asset names cannot contain `/`, so the two `latest.json` files cannot live in a release itself. Host them on any static site (GitHub Pages works) and let `url` point at the release asset.
 
 ## Telemetry

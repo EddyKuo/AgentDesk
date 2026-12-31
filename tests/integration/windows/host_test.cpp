@@ -459,10 +459,11 @@ TEST(HostLaunch, TerminalsDoNotInheritTheLaunchersVariables) {
     const auto cmd = win::to_utf8(agentdesk::platform::find_executable("cmd").value().native());
     std::ofstream(dir / L"profiles.json")
         << Json{{"schema_version", 1},
-                {"profiles", Json::array({{{"id", "set"},
-                                           {"name", "set"},
-                                           {"executable", cmd},
-                                           {"args", {"/d", "/c", "set > vars.txt & ren vars.txt done.txt"}}}})}}
+                {"profiles",
+                 Json::array({{{"id", "set"},
+                               {"name", "set"},
+                               {"executable", cmd},
+                               {"args", {"/d", "/c", "set > vars.txt & ren vars.txt done.txt"}}}})}}
                .dump();
     ::SetEnvironmentVariableW(L"AGENTDESK_DATA_DIR", dir.c_str());
     ::SetEnvironmentVariableW(L"VIRTUAL_ENV", L"C:\\of\\the\\launcher");
@@ -472,8 +473,8 @@ TEST(HostLaunch, TerminalsDoNotInheritTheLaunchersVariables) {
         agentdesk::platform::unset_env_var(name);
     ASSERT_NE(host.client, nullptr) << host.error;
     EXPECT_TRUE(host.started_host);
-    const auto made =
-        host.client->call("session.create", {{"profile_id", "set"}, {"cwd", win::to_utf8(dir.native())}}, 15s);
+    const auto made = host.client->call("session.create",
+                                        {{"profile_id", "set"}, {"cwd", win::to_utf8(dir.native())}}, 15s);
     ASSERT_TRUE(made && made->result) << (made ? made->error_message : "no answer");
     for (int i = 0; i < 100 && !fs::exists(dir / L"done.txt"); ++i)
         std::this_thread::sleep_for(100ms);

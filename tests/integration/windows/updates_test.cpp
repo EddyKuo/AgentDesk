@@ -246,7 +246,8 @@ TEST(Updates, AChecksumMismatchStagesNothing) {
     up::Checker checker;
     checker.start({root, release.url(), "0.1.0", {}, {}});
     EXPECT_EQ(checker.check(false), up::kRetry);
-    EXPECT_EQ(checker.view().error, std::optional<std::string>("the download is damaged (checksum mismatch)"));
+    EXPECT_EQ(checker.view().error,
+              std::optional<std::string>("the download is damaged (checksum mismatch)"));
     EXPECT_EQ(checker.view().available, std::optional<std::string>("0.2.0")) << "Try again is offered";
     EXPECT_FALSE(fs::exists(up::beside(root, L".new")));
     EXPECT_FALSE(fs::exists(up::beside(root, L".download")));

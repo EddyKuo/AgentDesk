@@ -25,8 +25,8 @@ struct NewPane {
 
 // How panes are drawn, in pixels.
 struct PaneMetrics {
-    Rect area;          // the tab's
-    float gap = 0;      // between panes
+    Rect area;           // the tab's
+    float gap = 0;       // between panes
     float chrome_w = 0;  // what a pane's frame, header and padding take from its rectangle
     float chrome_h = 0;
     float cell_w = 0;  // one character cell

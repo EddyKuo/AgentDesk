@@ -28,9 +28,11 @@ void take_hello(HostConnection& out, const protocol::Json& result) {
 // Settings of ours a host started from here must share: where its data is, where updates come from,
 // and how to reach the network.
 const std::vector<std::string>& kept_variables() {
-    static const std::vector<std::string> names = {
-        "AGENTDESK_DATA_DIR", "AGENTDESK_RELEASES_URL", "HTTP_PROXY",    "http_proxy", "HTTPS_PROXY",
-        "https_proxy",        "NO_PROXY",               "no_proxy",      "SSL_CERT_FILE"};
+    static const std::vector<std::string> names = {"AGENTDESK_DATA_DIR", "AGENTDESK_RELEASES_URL",
+                                                   "HTTP_PROXY",         "http_proxy",
+                                                   "HTTPS_PROXY",        "https_proxy",
+                                                   "NO_PROXY",           "no_proxy",
+                                                   "SSL_CERT_FILE"};
     return names;
 }
 

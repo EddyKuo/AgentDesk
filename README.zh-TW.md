@@ -50,7 +50,7 @@ AgentDesk 由三個程式組成：
 - **主題與 mod**：AgentDesk 自己的主題、herdr 的主題，以及為版面配好的主題。外觀可以依時間切換淺色與深色（固定時間，或依你輸入的緯度算日出日落；不連網、不用定位）。主題編輯器可以複製主題、即時預覽並檢查對比。mod 用 C++ 寫（Windows 是 `mod.dll`，macOS 是 `mod.dylib`），可以加命令、面板與通知。
 - **介面語言**：English、繁體中文、简体中文、日本語，在「設定 › 外觀 › 介面語言」切換，選了立即生效；終端機裡的內容不翻譯。
 - **貼上任何東西**：終端機裡可以貼文字、在檔案總管或 Finder 複製的檔案（貼成路徑），以及截圖等圖片（存成 PNG 後貼上路徑，Claude Code 與 Codex 會當成附加圖片）。
-- **更新不中斷終端機**：AgentDesk 可以自我更新，agent-host 也可以單獨更新：新的 host 會接手所有終端機，裡面的程式繼續執行。沒有內建的更新伺服器，要設定 `AGENTDESK_RELEASES_URL` 才會檢查。
+- **更新不中斷終端機**：AgentDesk 可以自我更新，agent-host 也可以單獨更新：新的 host 會接手所有終端機，裡面的程式繼續執行。沒有內建的更新伺服器，要設定 `AGENTDESK_RELEASES_URL` 才會檢查；更新方式在「設定 › 更新」選自動、只通知或關閉。
 
 上面的快速鍵是 Windows 的；macOS 把 Ctrl 換成 Cmd。
 
@@ -200,7 +200,7 @@ build/<preset>/tests/unit_tests --gtest_filter='VtEngine.*'
 
 ## 隱私與網路
 
-AgentDesk 沒有預設伺服器。只有設定 `AGENTDESK_RELEASES_URL` 才會檢查更新；只有設定 `AGENTDESK_TELEMETRY_URL` 才會送出匿名的每日使用統計（「設定 › 隱私」會逐字顯示要送的內容，也可以關閉；設定 `DO_NOT_TRACK` 同樣會關閉）。意見回饋只能複製或存成檔案，不會送出。診斷紀錄不會包含你輸入的內容。
+AgentDesk 沒有預設伺服器。只有設定 `AGENTDESK_RELEASES_URL` 才會檢查更新（`AGENTDESK_NO_UPDATE=1` 會完全關閉更新）；只有設定 `AGENTDESK_TELEMETRY_URL` 才會送出匿名的每日使用統計（「設定 › 隱私」會逐字顯示要送的內容，也可以關閉；設定 `DO_NOT_TRACK` 同樣會關閉）。意見回饋只能複製或存成檔案，不會送出。診斷紀錄不會包含你輸入的內容。
 
 ## 授權
 

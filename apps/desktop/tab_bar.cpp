@@ -450,7 +450,8 @@ void draw_hidden_tabs_menu(App::State& s, ui::Space& sp) {
             rows.push_back(i);
     const bool scrolls = rows.size() > 9;
     const float h = scrolls ? px(310) : px(31) * static_cast<float>(rows.size()) + px(10);
-    ImGui::SetNextWindowPos(s.hidden_tabs_at, ImGuiCond_Appearing, ImVec2(s.hidden_tabs_left ? 0.0f : 1.0f, 0));
+    ImGui::SetNextWindowPos(s.hidden_tabs_at, ImGuiCond_Appearing,
+                            ImVec2(s.hidden_tabs_left ? 0.0f : 1.0f, 0));
     ImGui::SetNextWindowSize(ImVec2(px(220), h));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(5), px(5)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
