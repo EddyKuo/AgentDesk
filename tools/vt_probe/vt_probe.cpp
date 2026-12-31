@@ -127,9 +127,9 @@ int run_resume(const std::string& a, const std::string& b) {
     }
 }
 
-int run_echo() {
+int run_echo(std::chrono::seconds patience = std::chrono::seconds(10)) {
     for (;;) {
-        const std::string got = read_until(std::chrono::steady_clock::now() + std::chrono::seconds(10), "\r");
+        const std::string got = read_until(std::chrono::steady_clock::now() + patience, "\r");
         if (got.empty()) {
             return 1;
         }
@@ -182,7 +182,7 @@ int run_image() {
     }
     got += read_until(std::chrono::steady_clock::now() + std::chrono::seconds(3), "i=2;OK\x1b\\");
     write_out("IMAGE-REPLY:" + to_hex(got) + "\r\n");
-    return run_echo();
+    return run_echo(std::chrono::seconds(60));
 }
 
 // Writes numbered 64-byte lines at `bytes_per_sec` for `seconds`, then "FLOOD-DONE <lines>".

@@ -296,7 +296,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 - Given 程式要求顯示 `\\伺服器\分享` 上的檔案或裝置，When host 處理，Then 不讀取，回報錯誤。
 - Given 圖片總量超過上限，When 新圖片送達，Then 先丟最舊的，終端機照常使用。
 
-**驗證**：`TerminalImage.*`、`TerminalImages*`、`ImageFile*`、`RemoteScreen.ImagesArriveWithSnapshotsAndDeltas`、`HostFixture.ImagesReachAWindow`。
+**驗證**：`TerminalImage.*`、`TerminalImages*`、`ImageFile*`、`RemoteScreen.ImagesArriveWithSnapshotsAndDeltas`、`HostFixture.ImagesReachAWindow`、`HostUpdate.ImagesStayThroughAnUpdate`。
 
 ### 2.5 專案工具
 
