@@ -209,9 +209,10 @@ std::string tab_name(App::State& s, const ui::Tab& tab, int i, const std::vector
 }
 
 // The name, " Z" on a zoomed tab, and what a mod appends.
-std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids) {
+std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids,
+                      bool zoom_mark) {
     std::string label = tab_name(s, tab, i, ids);
-    if (!tab.zoomed.empty())
+    if (zoom_mark && !tab.zoomed.empty())
         label += " Z";
     if (const auto deco = s.mods->decorate("tab", {{"title", label}, {"sessions", ids}}); !deco.empty())
         label += "  \xC2\xB7 " + deco;
@@ -333,6 +334,8 @@ void draw_tab(App::State& s, ImDrawList* dl, ui::Space& sp, const TabItem& it, I
     ImGui::PopID();
 }
 
+}  // namespace
+
 // The wheel over the strip switches tabs. A mouse notch (|wheel| >= 1) moves one tab; touchpad
 // deltas, in 120ths of a notch, accumulate: the first switch needs 20, later ones 60, at most one
 // switch per 100 ms; a pause of 250 ms or a change of direction starts over.
@@ -367,6 +370,7 @@ void wheel_switch_tabs(App::State& s, ImVec2 a, ImVec2 b) {
     }
 }
 
+namespace {
 // ---- tabs out of view
 constexpr const char* kHiddenTabs = "##hiddentabs";
 
@@ -374,6 +378,8 @@ std::string hidden_tabs_label(bool left, int count) {
     const std::string n = std::to_string(count);
     return left ? "\xE2\x80\xB9 " + n : n + " \xE2\x80\xBA";  // single angle quotes
 }
+
+}  // namespace
 
 // 7 px either side of the count; 4 px from the tabs, 6 px from what follows on the right.
 float hidden_tabs_width(App::State& s, bool left, int count) {
@@ -409,6 +415,7 @@ void draw_hidden_tabs_pill(App::State& s, ImDrawList* dl, const ui::Space& sp, b
     }
 }
 
+namespace {
 // One row of that list: the program's icon, the tab's name and its state. True when picked.
 bool hidden_tab_row(App::State& s, const ui::Tab& tab, int i) {
     const ImVec2 a = ImGui::GetCursorScreenPos();
@@ -441,6 +448,8 @@ bool hidden_tab_row(App::State& s, const ui::Tab& tab, int i) {
                             att == Attention::kBlocked ? g_pal->needs_you : g_pal->done);
     return picked;
 }
+
+}  // namespace
 
 // The tabs that were out of view when the pill was clicked, in tab order; more than nine scroll.
 void draw_hidden_tabs_menu(App::State& s, ui::Space& sp) {
@@ -491,6 +500,7 @@ void fade_strip_end(ImDrawList* dl, bool left, float x0, float x1, float active0
     }
 }
 
+namespace {
 // The strip of tabs between x and tabs_right, with drag-to-reorder, and at an end with tabs out of
 // view a pill that counts and lists them.
 void draw_tab_strip(App::State& s, ImDrawList* dl, ui::Space& sp, ImVec2 pos, float height, float x,

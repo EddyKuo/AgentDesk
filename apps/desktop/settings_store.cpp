@@ -196,7 +196,9 @@ Settings load_settings_unchecked(Settings& choices) {
     if (const auto it = j.find("inbox_answers"); it != j.end())
         s.inbox_answers = ui::inbox::parse_answers(*it, &s.inbox_answer_errors);
     read_lists(j, s);
-    s.layout = j.value("layout", s.layout);
+    // A file from before the default changed may not say the layout: it showed the old default.
+    s.layout_default = safe::string_or(j, "layout_default");
+    s.layout = j.value("layout", s.layout_default.empty() ? std::string("workspace") : s.layout);
     s.layout_return = j.value("layout_return", "");
     s.review_follow = j.value("review_follow", "agent") == "focused" ? "focused" : "agent";
     s.timeline_range = j.value("timeline_range", "1h");
@@ -335,6 +337,7 @@ void save_settings(const Settings& s) {
             {"agents_changed", s.agents_changed},
             {"mods_enabled", std::vector<std::string>(s.mods_enabled.begin(), s.mods_enabled.end())},
             {"layout", s.layout},
+            {"layout_default", s.layout_default},
             {"layout_return", s.layout_return},
             {"review_follow", s.review_follow},
             {"timeline_range", s.timeline_range},

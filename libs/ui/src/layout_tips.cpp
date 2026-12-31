@@ -25,7 +25,12 @@ Card make(std::string_view k) {
     c.key = std::string(k);
     c.title = k == kFocusKey ? std::string(tr("layout.name.focus")) : styles::display_name(k);
     // The texts are looked up on every call, so a card shows the current language.
-    if (k == "workspace") {
+    if (k == "sheet") {
+        c.purpose = tr("tips.sheet.purpose");
+        c.tips = {key(tr("tips.sheet.palette"), "app.palette"), key(tr("tips.sheet.sidebar"), "sidebar.rail"),
+                  key(tr("tips.workspace.split"), "pane.split:right", "pane.split:down"),
+                  mouse(tr("tips.workspace.files")), mouse(tr("tips.sheet.options"), "app.settings")};
+    } else if (k == "workspace") {
         c.purpose = tr("tips.workspace.purpose");
         c.tips = {key(tr("tips.workspace.sidebar"), "sidebar.toggle"),
                   key(tr("common.go_to_any_space_tab_or"), "app.picker"),
@@ -87,8 +92,8 @@ Card make(std::string_view k) {
 
 const std::vector<std::string>& card_keys() {
     static const std::vector<std::string> k = {
-        "workspace", "terminals", "stage",   "inbox",  "review",
-        "pair",      "mac",       "classic", "garden", std::string(kFocusKey)};
+        "sheet",   "workspace", "terminals",           "stage", "inbox", "review", "pair", "mac",
+        "classic", "garden",    std::string(kFocusKey)};
     return k;
 }
 

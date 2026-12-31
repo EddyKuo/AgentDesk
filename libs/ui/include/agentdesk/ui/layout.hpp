@@ -37,10 +37,18 @@ struct Span {
     bool operator==(const Span&) const = default;
 };
 
-// A border or divider line: width 1 in the theme's "border" colour unless given.
+// A border or divider line: width 1 in the theme's "border" colour unless given. A divider that can
+// be dragged takes `hover` under the pointer and `active` (else `hover`) while dragged.
 struct Line {
     float width = 1.0f;
     std::string color = "border";
+    std::optional<std::string> hover;
+    std::optional<std::string> active;
+    [[nodiscard]] const std::string& color_for(bool hovered, bool dragged) const {
+        if (dragged && (active || hover))
+            return active ? *active : *hover;
+        return hovered && hover ? *hover : color;
+    }
     bool operator==(const Line&) const = default;
 };
 
@@ -52,12 +60,22 @@ struct Padding {
     bool operator==(const Padding&) const = default;
 };
 
+// Rounded corners cut by painting `outside` over the square ones: top left, top right, bottom
+// right, bottom left. Whatever fills the node (terminals included) stays rectangular under them.
+struct Corners {
+    std::array<float, 4> radii{};
+    std::string outside;
+    bool operator==(const Corners&) const = default;
+};
+
 // A stack's or a pane's header.
 struct Header {
     Json content;                         // "tabs" (the plain built-in strip) or {"mod": ..., "props": ...}
     std::optional<std::string> reveal;    // "always" (default) or "hover"
     std::optional<float> height;          // px, default 30
     std::optional<std::string> position;  // "top" (default) or "bottom"
+    // A pane's header takes the colour its full-screen program fills the terminal with.
+    bool program_background = false;
     [[nodiscard]] bool hover() const { return reveal && *reveal == "hover"; }
     [[nodiscard]] bool bottom() const { return position && *position == "bottom"; }
     [[nodiscard]] std::string mod() const;  // the mod's name, "" for the built-in strip
@@ -81,6 +99,7 @@ struct PaneFrame {
     // How much the panes that aren't selected fade, 0 to 1: the terminal's background colour drawn
     // over them at that opacity.
     std::optional<float> veil;
+    std::optional<Corners> corners;
     bool operator==(const PaneFrame&) const = default;
 };
 
@@ -126,6 +145,7 @@ struct Node {
     Json background;  // a color (theme name or #rrggbb[aa]), {"gradient", "angle"} or {"image", "fit"}
     std::optional<Line> border;
     std::optional<float> radius;
+    std::optional<Corners> corners;
     std::optional<std::string> shadow;
     std::optional<Padding> padding;
     Json focus;  // {"border": Line, "background": color}
@@ -193,9 +213,12 @@ std::string text_of(const Node& n);
 void normalize(Json& v);
 
 // ---------------------------------------------------------------- the shipped layouts
-// main and terminals, compiled in verbatim from the shipped files, and AgentDesk's own mac.
+// main and terminals, compiled in verbatim from the shipped files, and AgentDesk's own.
 // AgentDesk calls main "workspace", as its settings always have.
-std::vector<std::string> builtin_names();              // workspace, terminals, stage, inbox, review, pair, mac, classic
+std::vector<std::string>
+builtin_names();  // sheet, workspace, terminals, stage, inbox, review, pair, mac, ...
+// What a new installation opens with, and what "back to the default" goes to.
+inline constexpr std::string_view kDefaultLayout = "sheet";
 std::string_view builtin_text(std::string_view name);  // "" when not one
 std::string_view builtin_file_name(std::string_view name);    // file name of a built-in: workspace -> main
 // A layout as shipped (main for a name that is not a built-in).

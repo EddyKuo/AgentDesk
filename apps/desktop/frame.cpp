@@ -115,7 +115,7 @@ void draw_layout_block(App::State& s, const LayoutSpec& l, const lay::Node& n, c
     } else if (m == "workspace-status") {
         draw_status_bar(s, pos, size.x, size.y);
     } else if (m == "files" || m == "changes") {
-        draw_side_panel(s, pos, size);
+        draw_side_panel(s, pos, size, safe::bool_or(props, "bare", false));
     } else if (draw_style_block(s, n, pos, size)) {
         // a Classic block
     } else if (m == "mac-menubar") {
@@ -187,15 +187,45 @@ void draw_layout_backgrounds(App::State& s, const LayoutSpec& l, const lay::Node
 
 // Separators: the divider line down the middle of each, and a drag handle where the container
 // is resizable (the new sizes are saved when the drag ends).
-void draw_layout_separators(App::State& s, LayoutSpec& l) {
+// `tree`: the layout as shown, with the style's options on it; dragging changes the layout's own.
+void draw_layout_separators(App::State& s, LayoutSpec& l, const lay::Node& tree) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     for (const auto& sep : s.placed.separators) {
-        const lay::Node* c = l.tree.find(sep.container);
+        const lay::Node* c = tree.find(sep.container);
         const bool row = sep.axis == lay::Axis::kRow;
+        const bool drags = sep.resizable && sep.hit.w > 0 && sep.hit.h > 0;
+        bool hovered = false;
+        bool active = false;
+        bool dropped = false;
+        ImGui::PushID(("##sep-" + sep.container + "/" + std::to_string(sep.index)).c_str());
+        if (drags) {
+            ImGui::SetCursorScreenPos(ImVec2(sep.hit.x, sep.hit.y));
+            // Sheet's lines are thinner than their handle, and a panel's own window beside one would
+            // take the half that lies on it: there the handle is a window over both sides.
+            const bool over = l.style == "sheet";
+            if (over) {
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+                ImGui::BeginChild("##grab", ImVec2(sep.hit.w, sep.hit.h), ImGuiChildFlags_None,
+                                  ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav |
+                                      ImGuiWindowFlags_NoSavedSettings);
+                ImGui::PopStyleVar();
+            }
+            ImGui::InvisibleButton("##h", ImVec2(sep.hit.w, sep.hit.h));
+            hovered = ImGui::IsItemHovered();
+            active = ImGui::IsItemActive();
+            dropped = ImGui::IsItemDeactivated();
+            if (over)
+                ImGui::EndChild();
+        }
         if (c != nullptr && c->divider) {
-            if (const auto col = layout_color(c->divider->color)) {
+            if (const auto col = layout_color(c->divider->color_for(hovered, active))) {
                 const float lw = px(c->divider->width);
-                if (row) {
+                if (l.style == "sheet") {
+                    // The panes' own edges touch the line on both sides: it fills its strip exactly.
+                    dl->AddRectFilled(ImVec2(sep.box.x, sep.box.y), ImVec2(sep.box.right(), sep.box.bottom()),
+                                      *col);
+                } else if (row) {
                     const float x = sep.box.x + (sep.box.w - lw) * 0.5f;
                     dl->AddLine(ImVec2(x, sep.box.y), ImVec2(x, sep.box.bottom()), *col, lw);
                 } else {
@@ -204,25 +234,71 @@ void draw_layout_separators(App::State& s, LayoutSpec& l) {
                 }
             }
         }
-        if (!sep.resizable || sep.hit.w <= 0 || sep.hit.h <= 0)
-            continue;
-        ImGui::SetCursorScreenPos(ImVec2(sep.hit.x, sep.hit.y));
-        ImGui::PushID(("##sep-" + sep.container + "/" + std::to_string(sep.index)).c_str());
-        ImGui::InvisibleButton("##h", ImVec2(sep.hit.w, sep.hit.h));
-        const bool active = ImGui::IsItemActive();
-        if (ImGui::IsItemHovered() || active)
+        if (hovered || active)
             ImGui::SetMouseCursor(row ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
         if (active) {
             const ImVec2 m = ImGui::GetIO().MousePos;
             lay::drag(l.tree, sep.container, sep.index, sep.axis, s.placed, row ? m.x : m.y, g_scale);
         }
-        if (ImGui::IsItemDeactivated())
+        if (dropped)
             save_layout_state(l);
         ImGui::PopID();
     }
 }
 
+// Rounded corners of nodes and panes, over everything in them: the colour outside painted over the
+// square ones, then the edge line of the pane that reaches the corner led around the curve. A
+// see-through window keeps them square: a second coat outside would show.
+void draw_layout_corners(App::State& s, const LayoutSpec& l, const lay::Node& tree) {
+    struct Cut {
+        lay::Rect r;
+        const lay::Corners* corners;
+    };
+    std::vector<Cut> cuts;
+    const std::vector<StyleUi::PaneEdge>& panes = s.styles.pane_edges;
+    for (const auto& id : s.placed.order)
+        if (const lay::Node* n = tree.find(id); n->corners)
+            cuts.push_back({s.placed.nodes.at(id).outer, &*n->corners});
+    for (const auto& p : panes)
+        if (p.corners)
+            cuts.push_back({{p.rect.x, p.rect.y, p.rect.w, p.rect.h}, &*p.corners});
+    if (cuts.empty() || !l.look_applies || window_see_through(s))
+        return;
+    const lay::Rect& all = s.placed.nodes.at(tree.id).outer;
+    ImGui::SetCursorScreenPos(ImVec2(all.x, all.y));
+    ImGui::BeginChild("##corners", ImVec2(all.w, all.h), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground |
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (const Cut& cut : cuts) {
+        const auto outside = layout_color(cut.corners->outside);
+        if (!outside)
+            continue;
+        const lay::Rect& r = cut.r;
+        for (int i = 0; i < 4; ++i) {  // top left, top right, bottom right, bottom left
+            const bool right = i == 1 || i == 2;
+            const bool below = i >= 2;
+            const ImVec2 at(right ? r.right() : r.x, below ? r.bottom() : r.y);
+            const ImVec2 in(right ? -1.0f : 1.0f, below ? -1.0f : 1.0f);
+            const float radius =
+                std::min(px(std::min(cut.corners->radii[static_cast<std::size_t>(i)], 13.0f)),
+                         std::floor(std::min(r.w, r.h) * 0.5f));
+            if (radius <= 0.0f)
+                continue;
+            corner_wedge(dl, at, radius, in, *outside);
+            for (const auto& p : panes) {
+                const ImVec2 corner(right ? p.rect.x + p.rect.w : p.rect.x,
+                                    below ? p.rect.y + p.rect.h : p.rect.y);
+                if (p.width > 0.0f && std::abs(corner.x - at.x) < 1.0f && std::abs(corner.y - at.y) < 1.0f)
+                    corner_line(dl, at, radius, in, p.line, p.width);
+            }
+        }
+    }
+    ImGui::EndChild();
+}
+
 void draw_layout(App::State& s, ImVec2 origin, ImVec2 full, bool connected) {
+    s.styles.pane_edges.clear();
     // Focus mode puts its own tree in place of the shown layout's (which keeps its theme).
     LayoutSpec& l = s.settings.focus_on ? focus_layout(s) : s.layout();
     sync_panel(s, l);
@@ -245,7 +321,8 @@ void draw_layout(App::State& s, ImVec2 origin, ImVec2 full, bool connected) {
         draw_mac_backdrop(s, tree);
     else
         draw_style_backdrop(s, tree);
-    draw_layout_backgrounds(s, l, tree);
+    if (!draw_style_backgrounds(s, tree))
+        draw_layout_backgrounds(s, l, tree);
     for (const auto& id : s.placed.order) {  // the blocks, in tree order
         const lay::Node* n = tree.find(id);
         if (n->is_block())
@@ -256,7 +333,8 @@ void draw_layout(App::State& s, ImVec2 origin, ImVec2 full, bool connected) {
         if (n != nullptr && n->header && n->header->content.is_string())
             draw_stack_tabs(s, *n, r);
     }
-    draw_layout_separators(s, l);
+    draw_layout_separators(s, l, tree);
+    draw_layout_corners(s, l, tree);
     draw_style_overlay(s);
 }
 

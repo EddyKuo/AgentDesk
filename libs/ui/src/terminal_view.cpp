@@ -1192,6 +1192,25 @@ CellSize cell_size(const FontSet& fonts, float cell_width, float line_height) {
     return c;
 }
 
+std::vector<std::optional<std::uint32_t>> drawn_backgrounds(const terminal::ScreenSnapshot& screen,
+                                                            const TerminalTheme& theme) {
+    std::vector<std::optional<std::uint32_t>> out;
+    out.reserve(screen.cells.size());
+    for (std::size_t i = 0; i < screen.cells.size(); ++i) {
+        const terminal::Cell& cell = screen.cells[i];
+        if (cell.width == 0 && i > 0) {
+            out.push_back(out.back());
+        } else if (cell.default_bg && (cell.attrs & terminal::kAttrReverse) == 0) {
+            out.emplace_back();
+        } else {
+            const ImU32 c = colors_of(cell, theme).bg;
+            out.emplace_back(((c >> IM_COL32_R_SHIFT & 0xFFu) << 16) |
+                             ((c >> IM_COL32_G_SHIFT & 0xFFu) << 8) | (c >> IM_COL32_B_SHIFT & 0xFFu));
+        }
+    }
+    return out;
+}
+
 bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSet& fonts,
                         bool request_focus) {
     const auto snap_ptr = source.snapshot();

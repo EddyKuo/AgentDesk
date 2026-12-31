@@ -72,6 +72,7 @@ TEST(LayoutStyles, TreeStyleRules) {
 }
 
 TEST(LayoutStyles, DisplayNames) {
+    EXPECT_EQ(display_name("sheet"), "AgentDesk Sheet");
     EXPECT_EQ(display_name("workspace"), "AgentDesk");
     EXPECT_EQ(display_name("terminals"), "Terminals");
     EXPECT_EQ(display_name("mac"), "AgentDesk Mac");
@@ -174,7 +175,8 @@ TEST(LayoutStyles, Clocks) {
 TEST(LayoutStyles, FunLayoutsStayOutOfTheListUntilTurnedOn) {
     EXPECT_TRUE(is_fun_layout("classic"));
     EXPECT_TRUE(is_fun_layout("garden"));
-    for (const char* l : {"workspace", "terminals", "stage", "inbox", "review", "pair", "mac", "mine"})
+    for (const char* l :
+         {"sheet", "workspace", "terminals", "stage", "inbox", "review", "pair", "mac", "mine"})
         EXPECT_FALSE(is_fun_layout(l)) << l;
     EXPECT_FALSE(is_listed("classic", false));
     EXPECT_TRUE(is_listed("classic", true));
@@ -210,7 +212,7 @@ TEST(LayoutStyles, RemovedLayoutsHaveReplacements) {
     ASSERT_TRUE(mission);
     EXPECT_EQ(mission->layout, "stage");
     EXPECT_FALSE(mission->square_corners);
-    for (const char* l : {"workspace", "terminals", "classic", "stage", "mine", ""})
+    for (const char* l : {"sheet", "workspace", "terminals", "classic", "stage", "mine", ""})
         EXPECT_FALSE(replacement_for(l)) << l;
 }
 

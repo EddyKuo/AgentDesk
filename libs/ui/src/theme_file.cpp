@@ -259,7 +259,7 @@ std::string name_problem(const std::string& name, const std::vector<std::string>
 }
 
 std::optional<std::pair<std::string, std::string>> builtin_suggestion(const std::string& layout) {
-    if (layout == "workspace")
+    if (layout == "workspace" || layout == "sheet")
         return std::pair<std::string, std::string>{"midnight", "paper"};
     if (layout == "terminals")
         return std::pair<std::string, std::string>{"preset-graphite", "preset-paper"};

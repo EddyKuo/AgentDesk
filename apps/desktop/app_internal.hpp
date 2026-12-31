@@ -168,7 +168,9 @@ struct MachineConfig {
 struct Settings {
     std::vector<MachineConfig> machines;
     std::set<std::string> mods_enabled;  // the examples stay off until turned on (Settings > Mods)
-    std::string layout = "workspace";
+    std::string layout{ui::layout::kDefaultLayout};
+    // The default layout this ui.json was last written with; "" from before Sheet became it.
+    std::string layout_default{ui::layout::kDefaultLayout};
     bool close_notice_shown = false;
     std::string last_cwd;
     std::string theme = "midnight";
@@ -1344,6 +1346,10 @@ ImU32 raised_color();
 ImU32 accent_foreground();
 ImU32 avatar_color(const std::string& name);
 void draw_icon(App::State& s, ImDrawList* dl, const char* glyph, float size, ImVec2 center, ImU32 col);
+// The square corner at `at` outside a rounded one of `radius`, and the rounded edge itself as a line;
+// `in` points from the corner into the rectangle, 1 or -1 each way.
+void corner_wedge(ImDrawList* dl, ImVec2 at, float radius, ImVec2 in, ImU32 col);
+void corner_line(ImDrawList* dl, ImVec2 at, float radius, ImVec2 in, ImU32 col, float width);
 bool icon_button(App::State& s, const char* id, const char* glyph, ImVec2 pos, float side, float icon,
                  const char* tip, ImU32 col, bool on = false);
 extern ui::MenuNav g_menu_nav;
@@ -1397,7 +1403,8 @@ void draw_brand_mark(ImDrawList* dl, ImVec2 min, float side);
 std::string avatar_letter(const std::string& title);
 void draw_space_avatar(App::State& s, ImDrawList* dl, ImVec2 min, float side, ImU32 fill, ImU32 ink,
                        const std::string& letter, float font, float radius);
-float draw_spaces(App::State& s, ImVec2 pos, float w, float h, bool rail);
+// `sheet`: as the Sheet layout shows the list (sheet_side.cpp).
+float draw_spaces(App::State& s, ImVec2 pos, float w, float h, bool rail, bool sheet = false);
 bool is_agent(const ui::SessionView& v);
 // A tab is shown by its lead pane: the first agent, else the first pane.
 std::string lead_pane(App::State& s, const std::vector<std::string>& ids);
@@ -1405,7 +1412,7 @@ std::string agent_detail(App::State& s, const std::string& id, const ui::Session
 long long now_ms();
 void refresh_git_facts(App::State& s);
 bool live_agent(App::State& s, const std::string& id, const ui::SessionView& v);
-void draw_agents(App::State& s, ImVec2 pos, float w, float h, bool rail);
+void draw_agents(App::State& s, ImVec2 pos, float w, float h, bool rail, bool sheet = false);
 // The agents the sidebar lists, in its order (this also sets State::agent_order, which
 // agent.next / agent.prev follow), with each one's urgency counting its sub-agents and the live
 // sub-agents by parent. Focus's strip and Stage use it so their agents agree.
@@ -1426,11 +1433,22 @@ void draw_window_buttons(App::State& s, float right, float top, float h);
 // The most urgent state of a tab's terminals, and the tab's label.
 Attention tab_attention(App::State& s, const std::vector<std::string>& ids);
 // tab_name is the label without the zoom mark and the mods' additions.
-std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids);
+std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids,
+                      bool zoom_mark = true);
 std::string tab_name(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids);
 // The tab's context menu (popup "##tabctx" on the last item): Rename, New tab, Close. A Close sets
 // `close_tab` to the tab's id for the caller to close after drawing.
 void tab_menu(App::State& s, const ui::Tab& tab, std::string& close_tab);
+// Parts of a strip of tabs, for the layouts that draw their own: the wheel over [a, b] switches tabs;
+// the pill that counts the tabs out of view at one end (its width with its margins, the pill, the
+// menu it opens) and the fade over that end, which spares the active tab.
+void wheel_switch_tabs(App::State& s, ImVec2 a, ImVec2 b);
+float hidden_tabs_width(App::State& s, bool left, int count);
+void draw_hidden_tabs_pill(App::State& s, ImDrawList* dl, const ui::Space& sp, bool left,
+                           const std::vector<int>& hidden, float x, float cy);
+void draw_hidden_tabs_menu(App::State& s, ui::Space& sp);
+void fade_strip_end(ImDrawList* dl, bool left, float x0, float x1, float active0, float active1, float y0,
+                    float y1);
 
 // ------------------------------------------------------------ terminals_layout.cpp
 // ---------------------------------------------------------------- Terminals layout
@@ -1466,14 +1484,19 @@ void draw_status_bar(App::State& s, ImVec2 pos, float width, float height);
 void draw_panes(App::State& s, ImVec2 pos, ImVec2 size, bool connected, const lay::PaneFrame* frame = nullptr);
 std::string panel_folder(App::State& s, std::string* machine = nullptr);
 ImU32 mark_color(char m);
-void panel_header(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char* title, const std::string& right,
-                  bool back, bool* back_clicked);
+void panel_header(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char* title,
+                  const std::string& right, bool back, bool* back_clicked, bool bare = false);
+// A pane's title as the headers show it.
+std::string default_pane_title(App::State& s, const std::string& id, const ui::SessionView& v,
+                               const ui::Program& prog);
+void draw_pane_grip(App::State& s, ImDrawList* dl, const std::string& id, ImVec2 pos, ImVec2 max, float w,
+                    float header_h, float cy);
 
 // ------------------------------------------------------------ code_preview.cpp
 void draw_code_preview(App::State& s, SidePanels& p, ImVec2 size);
 
 // ------------------------------------------------------------ files_changes.cpp
-void draw_side_panel(App::State& s, ImVec2 pos, ImVec2 size);
+void draw_side_panel(App::State& s, ImVec2 pos, ImVec2 size, bool bare = false);
 void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected);
 
 // ------------------------------------------------------------ overlays.cpp

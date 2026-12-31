@@ -154,6 +154,32 @@ void draw_icon(App::State& s, ImDrawList* dl, const char* glyph, float size, ImV
                 ImVec2(std::round(center.x - t.x * 0.5f), std::round(center.y - t.y * 0.5f)), col, glyph);
 }
 
+namespace {
+// The points of a rounded corner's curve: `at` is the square corner, `in` points into the rectangle.
+// Clockwise around the corner's outside, as filled shapes need.
+void path_corner(ImDrawList* dl, ImVec2 at, float radius, float r, ImVec2 in) {
+    constexpr float kQuarter = 1.57079633f;
+    const ImVec2 c(at.x + in.x * radius, at.y + in.y * radius);
+    const int n = std::max(6, static_cast<int>(radius));
+    const bool back = in.x * in.y > 0.0f;
+    for (int i = 0; i <= n; ++i) {
+        const float t = kQuarter * static_cast<float>(back ? n - i : i) / static_cast<float>(n);
+        dl->PathLineTo(ImVec2(c.x - in.x * r * std::cos(t), c.y - in.y * r * std::sin(t)));
+    }
+}
+}  // namespace
+
+void corner_wedge(ImDrawList* dl, ImVec2 at, float radius, ImVec2 in, ImU32 col) {
+    dl->PathLineTo(at);
+    path_corner(dl, at, radius, radius, in);
+    dl->PathFillConcave(col);
+}
+
+void corner_line(ImDrawList* dl, ImVec2 at, float radius, ImVec2 in, ImU32 col, float width) {
+    path_corner(dl, at, radius, radius - width * 0.5f, in);
+    dl->PathStroke(col, 0, width);
+}
+
 // Square icon button with radius 6 and a muted icon; hover (or `on`) adds a background and brings
 // the icon to the foreground colour.
 bool icon_button(App::State& s, const char* id, const char* glyph, ImVec2 pos, float side, float icon,

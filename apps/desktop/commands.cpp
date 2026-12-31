@@ -812,7 +812,7 @@ Outcome exec_worktree_command(App::State& s, const Command& c) {
     return kDone;
 }
 
-// The escape hatch: keys.json set aside, the workspace layout with its sidebar as shipped.
+// The escape hatch: keys.json set aside, the default layout with its sidebar as shipped.
 void reset_to_default_screen(App::State& s) {
     const auto keys = data_dir() / L"keys.json";
     std::error_code ec;
@@ -820,7 +820,7 @@ void reset_to_default_screen(App::State& s) {
         std::filesystem::rename(keys, std::filesystem::path(keys).concat(L".aside"), ec);
     s.keymap = ui::Keymap::defaults();
     s.keymap_errors.clear();
-    s.settings.layout = "workspace";
+    s.settings.layout = lay::kDefaultLayout;
     save_settings(s.settings);
     if (lay::Node* side = s.layout().tree.find("sidebar")) {
         const lay::Node* shipped = s.layout().file.find("sidebar");
@@ -1079,7 +1079,7 @@ std::string reset_layout(App::State& s, const std::string& arg) {
     s.layouts = load_layouts(s.settings);
     if (std::none_of(s.layouts.begin(), s.layouts.end(),
                      [&](const LayoutSpec& l) { return l.name == s.settings.layout; }))
-        run_command(s, "layout:workspace");
+        run_command(s, "layout:" + std::string(lay::kDefaultLayout));
     s.toast(trf("command.layout.reset", {which}), aside > 0 ? tr("command.layout.reset.kept") : "", "",
             g_pal->info);
     return {};
