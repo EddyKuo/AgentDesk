@@ -4,6 +4,7 @@
 // This file: App construction and teardown and its small public members.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "app_internal.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -75,7 +76,7 @@ ui::telemetry::Config telemetry_config(App::State& s) {
     c.data_dir = data_dir();
     c.app_version = AGENTDESK_VERSION_STRING;
     // The layouts and themes AgentDesk ships; any other name counts as the person's own.
-    c.shipped_layouts = {"workspace", "terminals"};
+    c.shipped_layouts = {"sheet", "workspace", "terminals"};
     for (const auto& p : builtin_palettes())
         c.shipped_themes.emplace_back(p.id);
     for (const auto& [name, pal] : preset_palettes())
@@ -199,8 +200,8 @@ void show_first_dialogs(App::State& s) {
         s.settings.seen_version = AGENTDESK_VERSION_STRING;  // nothing is new on a first run
         save_settings(s.settings);
     } else if (s.settings.seen_version != AGENTDESK_VERSION_STRING) {
-        s.show_notes = true;
-        s.notes_kind = "whats_new";
+        s.whats_new_open = true;
+        raise_float(s, "whats-new");
         s.settings.seen_version = AGENTDESK_VERSION_STRING;
         save_settings(s.settings);
     }
@@ -213,6 +214,7 @@ App::App(AppConfig config, std::unique_ptr<ui::HostClient> host) : s_(std::make_
     g_program_images = &s_->program_images;
     s_->config = std::move(config);
     s_->host = std::move(host);
+    system_notices::start(s_->config.wake);
     s_->settings = load_settings();
     ui::keyboard::set_option_as_alt(s_->settings.option_as_alt);
     g_pal = palette_by_id(s_->settings.theme);
@@ -238,6 +240,7 @@ App::App(AppConfig config, std::unique_ptr<ui::HostClient> host) : s_(std::make_
     write_example_mods();
     s_->layouts = load_layouts(s_->settings);
     move_sizes_to_layout_state(*s_);
+    take_new_default_layout(*s_);
     s_->panels->remote = remote_call(s_.get());
     s_->git.remote = s_->panels->remote;
     s_->mods = std::make_unique<ui::ModHost>(data_dir() / L"mods");
@@ -315,12 +318,20 @@ float saved_zoom() {
     return load_settings().zoom;
 }
 
-// The loop ended: telemetry's clean quit, then a downloaded update goes in place (AgentDesk is
-// not restarted for it).
+void apply_saved_update_mode() {
+    ui::updates::set_mode(ui::updates::mode_from(load_settings().updates).value_or(ui::updates::Mode::kAuto));
+}
+
+bool saved_translucent() {
+    return load_settings().translucent;
+}
+
+// The loop ended: telemetry's clean quit, then, with automatic updates, a downloaded one goes in
+// place (AgentDesk is not restarted for it).
 void App::on_quit() {
     ui::telemetry::quit();
     std::string error;
-    ui::updates::apply(&error);
+    ui::updates::apply(ui::updates::Apply::kAutomatic, &error);
     ui::telemetry::stop();
 }
 
@@ -388,6 +399,8 @@ long long App::next_wakeup_ms() const {
         ms = std::min<long long>(ms, 450);
     if (!s_->toasts.empty())
         ms = std::min<long long>(ms, 250);
+    if (s_->floats.handback.waiting())
+        ms = 0;  // the next key may be a moment away
     if (s_->updates_asked)
         ms = std::min<long long>(ms, 300);  // Settings polls the update check every 300 ms
     ms = std::min<long long>(ms, timeline_wakeup_ms(*s_));
@@ -421,6 +434,7 @@ long long App::next_wakeup_ms() const {
 Json App::report() const {
     Json out = {{"connected", s_->host->connected()}, {"host_instance_id", s_->host->host_instance_id()}};
     out["ambient_k"] = ambient_strength();
+    out["translucent"] = window_translucent(*s_);  // Settings > Look > Translucent window, where shown
     Json list = Json::array();
     for (const auto& s : s_->host->sessions()) {
         const auto v = s->view();

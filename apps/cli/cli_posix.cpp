@@ -1,4 +1,6 @@
 // cli_os.hpp on macOS (ADR-30), with the main entry point.
+// Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -7,10 +9,12 @@
 #include <thread>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "agentdesk/ipc/pipe.hpp"
 #include "agentdesk/platform/ipc_transport.hpp"
+#include "agentdesk/platform/system.hpp"
 #include "agentdesk/platform/text.hpp"
 #include "cli_os.hpp"
 
@@ -43,6 +47,45 @@ std::string read_stdin(std::size_t max) {
     while (input.size() < max && (n = ::read(0, buf, sizeof buf)) > 0)
         input.append(buf, static_cast<std::size_t>(n));
     return input;
+}
+
+namespace {
+
+// A bare name as a shell finds it, except in PATH entries that are not absolute: those would be read in
+// the folder the program had reported, where anyone may have put a file of that name.
+std::string find_program(const std::string& name) {
+    if (name.find('/') != std::string::npos)
+        return name;
+    const std::string path = platform::env_var("PATH").value_or("/usr/bin:/bin:/usr/sbin:/sbin");
+    for (std::size_t start = 0; start <= path.size();) {
+        const auto end = std::min(path.find(':', start), path.size());
+        const std::string entry = path.substr(start, end - start);
+        start = end + 1;
+        if (!entry.starts_with('/'))
+            continue;
+        const std::string file = entry + "/" + name;
+        struct stat st{};
+        if (::stat(file.c_str(), &st) == 0 && S_ISREG(st.st_mode) && ::access(file.c_str(), X_OK) == 0)
+            return file;
+    }
+    return {};
+}
+
+}  // namespace
+
+std::optional<int> run_program(const std::vector<std::string>& argv, const std::string& cwd) {
+    const std::string program = find_program(argv.at(0));
+    if (program.empty() || ::chdir(cwd.c_str()) != 0)
+        return std::nullopt;
+    ::setenv("PWD", cwd.c_str(), 1);
+    std::vector<std::string> words = argv;
+    std::vector<char*> ptrs;
+    for (auto& w : words)
+        ptrs.push_back(w.data());
+    ptrs.push_back(nullptr);
+    std::signal(SIGPIPE, SIG_DFL);  // ignored signals stay ignored in the program
+    ::execv(program.c_str(), ptrs.data());
+    return std::nullopt;
 }
 
 bool bridge_stdio(const std::string& pipe) {

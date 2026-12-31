@@ -44,9 +44,13 @@ std::vector<std::string> make_environment(const std::map<std::string, std::strin
         else
             env[name] = value;
     }
+    return environment_of(env);
+}
+
+std::vector<std::string> environment_of(const std::map<std::string, std::string>& vars) {
     std::vector<std::string> out;
-    out.reserve(env.size());
-    for (const auto& [name, value] : env)
+    out.reserve(vars.size());
+    for (const auto& [name, value] : vars)
         out.push_back(name + "=" + value);
     return out;
 }

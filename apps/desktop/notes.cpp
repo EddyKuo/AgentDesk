@@ -1,5 +1,6 @@
 // What's new and Send feedback, the confirm prompt, the exit dialog and the close notice.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
+#include "float_window.hpp"
 #include "overlay_kit.hpp"
 
 namespace agentdesk::desktop {
@@ -9,14 +10,26 @@ namespace {
 // The release notes What's new shows (it opens once after an update), as table keys so they
 // follow the interface language.
 constexpr const char* kWhatsNew[] = {
-    "notes.whats_new.paste", "notes.whats_new.languages", "notes.whats_new.1", "notes.whats_new.2", "notes.whats_new.3", "notes.whats_new.4",
-    "notes.whats_new.5", "notes.whats_new.6", "notes.whats_new.7",
+    "notes.whats_new.sheet",       "notes.whats_new.comes_back",
+    "notes.whats_new.windows",     "notes.whats_new.system_alerts",
+    "notes.whats_new.updates",     "notes.whats_new.enter",
+    "notes.whats_new.environment", "notes.whats_new.panes",
+    "notes.whats_new.goto",        "notes.whats_new.paste",
+    "notes.whats_new.languages",   "notes.whats_new.1",
+    "notes.whats_new.2",           "notes.whats_new.3",
+    "notes.whats_new.4",           "notes.whats_new.5",
+    "notes.whats_new.6",           "notes.whats_new.7",
 };
 
 // What's new: the title, one accent bullet per note, then "Got it". Returns true to close.
 bool whats_new_body(App::State& s) {
     const std::string title = trf("notes.whats_new.title", {AGENTDESK_VERSION_STRING});
     bool close = overlay_title(s, title.c_str());
+    // As high as the notes, up to most of the window; then they scroll.
+    ImGui::SetNextWindowSizeConstraints(
+        ImVec2(0, 0),
+        ImVec2(FLT_MAX, std::max(px(60), ImGui::GetMainViewport()->WorkSize.y * 0.86f - px(130))));
+    ImGui::BeginChild("##notes", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoBackground);
     for (const char* key : kWhatsNew) {
         ImGui::PushStyleColor(ImGuiCol_Text, v4(g_pal->focus));
         ImGui::TextUnformatted("\xE2\x80\xA2");
@@ -25,6 +38,7 @@ bool whats_new_body(App::State& s) {
         ImGui::TextWrapped("%s", tr(key));
         ImGui::Dummy(ImVec2(0, px(2)));
     }
+    ImGui::EndChild();
     ImGui::Dummy(ImVec2(0, px(6)));
     const float bw = px(84);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw - px(18));
@@ -188,35 +202,27 @@ bool feedback_body(App::State& s) {
 
 }  // namespace
 
-// What's new (520 wide) or Send feedback (680 x 650), by notes_kind.
+// What's new (560 wide, as high as its notes) and Send feedback (680 x 650): windows beside the
+// work, not over it, so what they talk about can be tried while they are open.
 void draw_notes(App::State& s) {
-    if (s.show_notes) {
-        ImGui::OpenPopup("##notes");
-        s.show_notes = false;
+    if (s.whats_new_open) {
+        begin_float(s, {.key = "whats-new",
+                        .size = ImVec2(dialog_size(px(560), 0).x, 0),
+                        .padding = ImVec2(px(18), px(18))});
+        if (whats_new_body(s) || float_escape(s))
+            s.whats_new_open = false;
+        end_float(s);
+        if (!s.whats_new_open)
+            float_closed(s, "whats-new");
     }
-    const bool feedback = s.notes_kind == "feedback";
-    if (feedback)
-        center_next_window(dialog_size(px(680), px(650)));
-    else
-        center_next(px(520.0f), 0.16f);
-    push_overlay_style();
-    if (feedback)
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool open = ImGui::BeginPopupModal(
-        "##notes", nullptr,
-        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-            (feedback ? ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse : 0));
-    if (feedback)
-        ImGui::PopStyleVar();
-    pop_overlay_style();
-    if (!open)
-        return;
-    const bool close = feedback ? feedback_body(s) : whats_new_body(s);
-    if (close || ImGui::IsKeyPressed(ImGuiKey_Escape) || dialog_outside_click()) {
-        ImGui::CloseCurrentPopup();
-        s.focus_view(s.ws.focused_session());
+    if (s.feedback_open) {
+        begin_float(s, {.key = "feedback", .size = dialog_size(px(680), px(650)), .remembered = true});
+        if (feedback_body(s) || float_escape(s))
+            s.feedback_open = false;
+        end_float(s);
+        if (!s.feedback_open)
+            float_closed(s, "feedback");
     }
-    ImGui::EndPopup();
 }
 
 // A yes/no prompt for a command (confirm_command): 380 wide, the title with a plain "Esc", the

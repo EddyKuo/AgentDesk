@@ -20,6 +20,46 @@ TEST(PosixSystem, DataDirHonorsTheOverride) {
     EXPECT_EQ(ap::data_dir(), ap::home_dir() / "Library" / "Application Support" / "AgentDesk");
 }
 
+// What agent-host is started with: what the login shell exports, not what the launcher had.
+TEST(PosixSystem, LoginEnvironmentComesFromTheLoginShell) {
+    const auto home = std::filesystem::temp_directory_path() / ("agentdesk-home-" + ap::new_uuid());
+    std::filesystem::create_directories(home);
+    // Every shell's own profile: the account's shell decides which one is read.
+    for (const char* profile : {".zprofile", ".bash_profile", ".profile"})
+        std::ofstream(home / profile)
+            << "echo chatter\nexport FROM_PROFILE=yes\nexport PATH=/of/profile:$PATH\n";
+    const auto printer = home / "printer";
+    std::ofstream(printer)
+        << "#!/bin/sh\nprintf 'PATH=%s\\0FROM_PROFILE=%s\\0LAUNCHER=%s\\0LINES2=a\\nB=c\\0' "
+           "\"$PATH\" \"$FROM_PROFILE\" \"$LAUNCHER\"\n";
+    std::filesystem::permissions(printer, std::filesystem::perms::owner_all);
+    const std::string old_home = std::getenv("HOME");
+    const std::string old_path = std::getenv("PATH");
+    ::setenv("HOME", home.c_str(), 1);
+    ::setenv("PATH", (old_path + ":/only/ours").c_str(), 1);
+    ::setenv("LAUNCHER", "leak", 1);
+    ::setenv("AGENTDESK_DATA_DIR", "/kept", 1);
+    const auto env = ap::login_environment(printer, {"AGENTDESK_DATA_DIR"});
+    const auto failed = ap::login_environment("/bin/false", {});
+    ::setenv("HOME", old_home.c_str(), 1);
+    ::setenv("PATH", old_path.c_str(), 1);
+    ::unsetenv("LAUNCHER");
+    ::unsetenv("AGENTDESK_DATA_DIR");
+    std::filesystem::remove_all(home);
+
+    EXPECT_EQ(env.error, "");
+    EXPECT_EQ(env.vars.at("FROM_PROFILE"), "yes");
+    EXPECT_EQ(env.vars.at("LAUNCHER"), "");
+    EXPECT_EQ(env.vars.at("LINES2"), "a\nB=c") << "a value may hold several lines";
+    EXPECT_EQ(env.vars.at("AGENTDESK_DATA_DIR"), "/kept");
+    EXPECT_EQ(env.vars.at("PATH").rfind("/of/profile:", 0), 0u) << env.vars.at("PATH");
+    EXPECT_TRUE(env.vars.at("PATH").ends_with(":/only/ours")) << env.vars.at("PATH");
+    // A shell that prints nothing: the basics, and why.
+    EXPECT_NE(failed.error, "");
+    EXPECT_FALSE(failed.vars.contains("LAUNCHER"));
+    EXPECT_TRUE(failed.vars.contains("PATH"));
+}
+
 TEST(PosixSystem, FoldersAndNames) {
     EXPECT_TRUE(ap::home_dir().is_absolute());
     EXPECT_TRUE(std::filesystem::is_regular_file(ap::executable_path()));

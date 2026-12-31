@@ -6,6 +6,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <regex>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -139,6 +140,15 @@ TEST_F(I18n, OverridesReplaceTextAndRejectOtherPlaceholders) {
     i18n::load_overrides({});
     EXPECT_STREQ(i18n::tr("common.zoom"), "縮放");
     std::filesystem::remove_all(dir);
+}
+
+// A row pasted into the middle of another row's quoted text parses without an error and only shows
+// up as a missing text in the interface.
+TEST(I18nTable, NoRowHidesInsideAnotherRowsText) {
+    static const std::regex row(R"(\n[a-z][a-z0-9_]*(\.[a-z0-9_]+)+,)");
+    for (const auto& e : i18n::builtin_table().entries)
+        for (const auto& text : e.text)
+            EXPECT_FALSE(std::regex_search(text, row)) << e.key;
 }
 
 // One key per English text: screens that say the same thing share a key. The exceptions say the

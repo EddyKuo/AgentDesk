@@ -1,14 +1,15 @@
 #pragma once
 
 // The app's own updates. An installed copy (the folder unpacked from AgentDesk's portable zip,
-// which holds THIRD_PARTY_NOTICES.md) checks <releases>/app/latest.json 10 s after it opens and
-// then every hour, downloads a newer zip for this machine, checks its sha256 and unpacks it next
+// which holds THIRD_PARTY_NOTICES.md) checks the release manifest 10 s after it opens and then
+// every hour, downloads a newer zip for this machine, checks its sha256 and unpacks it next
 // to itself (<install>.new). The frame then shows "Restart"; the swap happens on restart or the
-// next quit, or before opening the next window after a crash.
+// next quit, or before opening the next window after a crash. That is Mode::kAuto; the other two
+// modes leave the download and the restart to the person (update_checker.hpp).
 //
-// AgentDesk has no release server of its own: only AGENTDESK_RELEASES_URL turns the checker on;
-// without it a build looks for no updates. When it is set, agent-host is checked on the same
-// clock (core/latest.json).
+// The manifest is latest.json of this project's newest GitHub release, or that of the server
+// AGENTDESK_RELEASES_URL names, which can also release agent-host on its own (checked on the same
+// clock). A build from source looks for updates only on such a server, and only for agent-host.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 
 #include <chrono>
@@ -26,6 +27,20 @@ namespace agentdesk::ui::updates {
 inline constexpr std::chrono::seconds kEvery{60 * 60};
 inline constexpr std::chrono::seconds kRetry{30 * 60};
 
+enum class Mode {
+    kAuto,    // look every hour, download, install on quit
+    kNotify,  // look every hour and say so; Download and Restart are the person's
+    kOff,     // look only when asked
+};
+// "auto", "notify" or "off", as ui.json's "updates" says it.
+std::optional<Mode> mode_from(std::string_view name);
+std::string_view mode_name(Mode mode);
+
+// AGENTDESK_NO_UPDATE turns updates off whatever the setting says: set and neither empty, "0" nor
+// "false" (any case).
+bool env_disables(const std::optional<std::wstring>& value);
+bool disabled_by_env();  // read once
+
 // agent-host as it describes itself, and a newer release waiting.
 struct CoreInfo {
     std::optional<std::string> version;
@@ -40,11 +55,24 @@ struct CoreInfo {
 struct Status {
     std::string app_version;
     std::optional<std::string> app_ready;
-    bool app_updates = false;  // this copy updates itself (an install, pointed at a server)
+    std::optional<std::string> app_available;  // released, not downloaded yet
+    std::optional<std::string> app_error;      // why its download failed
+    bool downloading = false;
+    bool app_updates = false;   // this copy updates itself (an install)
+    bool core_updates = false;  // agent-host has releases of its own here
     CoreInfo core;
+    Mode mode = Mode::kAuto;
+    bool off_by_env = false;               // AGENTDESK_NO_UPDATE
     std::optional<std::uint64_t> checked;  // unix seconds of the last successful check
+    bool check_failed = false;             // the last one did not succeed
     bool checks = false;                   // the checker runs
     bool checking = false;                 // and is looking right now
+
+    // Something the person can act on: a restart, a download or agent-host's update.
+    [[nodiscard]] bool waiting() const {
+        return app_ready || (app_available && !(mode == Mode::kAuto && downloading)) ||
+               (core.ready && !core.managed);
+    }
 };
 
 struct Config {
@@ -57,11 +85,22 @@ struct Config {
 // Called once, first thing in wWinMain.
 void configure(Config config);
 
+// Where a copy looks for releases: the address of each manifest.
+struct Source {
+    std::string app;
+    std::optional<std::string> core;  // agent-host's; none: it only comes with the app
+    bool operator==(const Source&) const = default;
+};
+
 // --- pure helpers (public for the tests)
 // `a` is a later version than `b` (semver; 0.2.0-rc.1 comes before 0.2.0).
 bool newer(std::string_view a, std::string_view b);
 // The time to record for a check: `now` when it succeeded, else none.
 std::optional<std::uint64_t> checked_at(bool succeeded, std::uint64_t now);
+// `server` (AGENTDESK_RELEASES_URL) has a folder per program: <server>/app/latest.json and
+// <server>/core/latest.json. Without one an installed copy asks GitHub, where a release's files
+// have no folders and the zip brings agent-host along; a build from source asks nobody.
+std::optional<Source> source_for(const std::optional<std::string>& server, bool installed);
 // The staged version to switch to at startup: only a newer one, and never right after a relaunch.
 std::optional<std::string> startup_target(std::string_view running, const std::optional<std::string>& staged,
                                           const std::optional<std::string>& relaunched);
@@ -77,38 +116,54 @@ std::string target();
 std::optional<std::filesystem::path> find_root(const std::filesystem::path& exe);
 
 // --- steps (public for the tests)
-struct Found {
-    bool ok = false;
-    std::optional<std::string> version;  // a version is ready
-    std::string error;
+// A release of the app for this machine.
+struct Release {
+    std::string version;
+    std::string url;
+    std::string sha256;
 };
-// Downloads the latest release if it's newer than `running`.
-Found check_from(const std::filesystem::path& root, const std::string& releases, const std::string& running);
+// The release `manifest` (its address) names, when it's newer than `running` and has a build for
+// this machine. False with `error` set: it could not be read, or was read over https and names a
+// download that isn't.
+bool latest_app(const std::string& manifest, const std::string& running, std::optional<Release>* out,
+                std::string* error);
+// Downloads `release`, checks it, unpacks it and puts it beside `root` as <root>.new. `wanted` is
+// asked again just before that last step; when it says no, nothing is staged (and that is no error).
+bool stage_release(const std::filesystem::path& root, const Release& release,
+                   const std::function<bool()>& wanted, std::string* error);
 // What `agent-ui --version` says in this folder.
 std::optional<std::string> version_of(const std::filesystem::path& app);
 // A stage is trusted only with its receipt and a matching executable.
 std::optional<std::string> staged_version(const std::filesystem::path& root);
+// staged_version, never while the stage is being put in place or swapped in.
+std::optional<std::string> verified_stage(const std::filesystem::path& root);
 // Moves the install aside and the stage in; puts it back on failure.
 bool swap(const std::filesystem::path& root, std::string* error);
 
 // --- the module
 std::optional<std::filesystem::path> root();
-std::optional<std::string> ready();
 CoreInfo core();
 // What the connected agent-host says about itself.
 void set_core(std::optional<std::string> version, std::optional<std::string> managed);
 Status status();
-void check_now();
-// Starts checking in the background (only with AGENTDESK_RELEASES_URL).
+// ui.json's choice; before start(), and again when it changes.
+void set_mode(Mode mode);
+enum class Answer { kStarted, kDisabled, kNoChecks, kNothing };
+Answer check_now();
+// Downloads the version status().app_available names.
+Answer download();
+// Starts checking in the background, where this copy has somewhere to look.
 void start();
 // Moves the current directory out of the install folder (to the user's profile), so the folder
 // can be swapped.
 void leave_install_folder();
 // True when this process should exit (a newer copy was put in place and started).
 bool apply_on_startup();
-// Puts the downloaded version in place. False with `error` empty: nothing is ready; false with
-// `error` set: the swap failed.
-bool apply(std::string* error);
+// Puts the downloaded version in place: always when the person asked (kExplicit), on quit
+// (kAutomatic) only in Mode::kAuto. False with `error` empty: nothing is ready; false with `error`
+// set: the swap failed.
+enum class Apply { kAutomatic, kExplicit };
+bool apply(Apply how, std::string* error);
 // Opens the app again once this process has exited.
 void relaunch();
 // The first start after an update.

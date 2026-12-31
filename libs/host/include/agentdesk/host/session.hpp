@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <variant>
 #include <vector>
@@ -33,6 +34,7 @@ struct SessionConfig {
     terminal::VtEngineOptions engine;
     std::chrono::milliseconds snapshot_interval{8};       // UI updates are coalesced, VT bytes never
     std::chrono::milliseconds interrupt_grace{5000};      // design doc 3.2
+    std::chrono::milliseconds cursor_hide_grace{100};     // a shorter cursor hide is not shown
     std::size_t output_queue_limit = 8u * 1024u * 1024u;  // design doc 3.3: 8 MiB, then backpressure
 };
 
@@ -49,6 +51,7 @@ struct AgentStatus {
 struct SessionInfo {
     ProcessState process_state = ProcessState::kStarting;
     std::optional<std::uint32_t> exit_code;
+    std::optional<int> exit_signal;  // the signal that ended the program (macOS), not handed over
     std::uint32_t pid = 0;
     bool stop_requested = false;
     bool still_running_after_interrupt = false;  // grace period elapsed, offer force
@@ -68,6 +71,8 @@ struct SessionInfo {
 struct SessionListener {
     std::function<void(std::shared_ptr<const terminal::ScreenSnapshot>)> on_snapshot;
     std::function<void(const SessionInfo&)> on_info;
+    // Every byte of output in order, before the engine reads it; `root_pid` is the first process.
+    std::function<void(std::uint32_t root_pid, std::string_view bytes)> on_output;
 };
 
 // One managed terminal session: a child in a pseudo terminal + VtEngine, owned by a single actor thread.
@@ -93,6 +98,9 @@ public:
     [[nodiscard]] SessionInfo info() const;
     // Program running in the terminal now ("claude", "pwsh", ...); empty once exited.
     [[nodiscard]] platform::ForegroundInfo foreground() const;
+    // The folder of the program in front. `believe_output`: the one foreground() shows, which anything
+    // printed in the terminal can name; otherwise the process's own.
+    [[nodiscard]] std::string folder(bool believe_output) const;
     [[nodiscard]] std::string foreground_program() const;
     // Lines from history (oldest first) with line_id >= from, at most `max_lines`.
     [[nodiscard]] std::vector<terminal::HistoryLine> history(std::uint64_t from, std::size_t max_lines) const;
@@ -197,6 +205,8 @@ private:
     void refresh_agent_from_engine();
     void queue_pty_bytes(std::string bytes);
     void publish(bool force);
+    // While a hidden cursor may still be part of a redraw: when publishing may go ahead.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> cursor_hold_until() const;
     void publish_info();
     // Adds a timeline mark when the agent or process state changed; state_mutex_ held.
     void note_state_locked();
@@ -244,6 +254,10 @@ private:
     std::uint64_t published_seq_ = 0;                  // actor thread only
     std::chrono::steady_clock::time_point last_publish_{};
     std::optional<std::chrono::steady_clock::time_point> interrupt_deadline_;
+    // Since when the program has kept its cursor hidden (actor thread only). A short hide is how
+    // ConPTY and full-screen programs bracket every redraw; publishing in the middle of one makes
+    // the cursor flash at random. Such a snapshot waits until the cursor is back or the grace ends.
+    std::optional<std::chrono::steady_clock::time_point> cursor_hidden_since_;
     mutable std::condition_variable exit_cv_;
 
     std::thread writer_;

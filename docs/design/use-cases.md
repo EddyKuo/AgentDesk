@@ -182,7 +182,7 @@ flowchart LR
   5. UI 重新 attach：host 在 session actor 內取 seq=S 的快照並註冊訂閱，送出快照，之後只送 seq>S 的增量（3.7）。
   6. 畫面回到關閉前的版面，計數、PID 與 session 都沒變，可以直接輸入。
 - **替代與例外流程**：
-  - 3a. 登出、重新開機或 host 異常結束：原本的工作無法續接。新 host 啟動時把舊的 Running 紀錄標成 Lost，絕不憑舊 PID 接管程序，也不重跑任何 prompt（2.2、QA-10）。UI 移除 Lost 的面板（2.2 第 7 項）。
+  - 3a. 登出、重新開機或 host 異常結束：原本的程序無法續接。新 host 把面板裡的終端機以同一個 id 重新開啟：用 OSC 7577 回報過命令的程式以那個命令接回，其他開新 shell；沒有面板的標成 Lost。絕不憑舊 PID 接管程序，也不重跑任何 prompt（ADR-49、QA-10）。UI 移除 Lost 的面板（2.2 第 7 項）。
   - 3b. agent-host 換版（UC-20）：新 host 接手終端機；`hello` 的 `succeeds` 帶有舊 host 的實例 id，UI 因此不把 session 標成 Lost，重新 attach 取得新快照（2.7、ADR-19）。
   - 5a. 增量的 generation 不同或 base_seq 不連續：UI 丟掉增量，要求新快照（QA-06）。
   - 5b. UI 送出佇列太滿：host 丟掉未送出的畫面增量並標記 `needs_snapshot`，之後補送最新快照（3.3、QA-18）。
@@ -397,12 +397,12 @@ flowchart LR
 ### UC-20 更新 AgentDesk 與 agent-host
 
 - **參與者**：使用者、agentctl
-- **前置條件**：設定了環境變數 `AGENTDESK_RELEASES_URL`（AgentDesk 沒有預設的更新伺服器，ADR-18）。
+- **前置條件**：執行的是安裝的版本（解壓的 zip 或 `AgentDesk.app`），預設從 GitHub release 查新版；或以 `AGENTDESK_RELEASES_URL` 指定了自己的伺服器（ADR-51）。
 - **主要流程**：
   1. AgentDesk 啟動 10 秒後檢查新版，之後每小時一次；使用者也可以在「設定 > Updates」按「Check now」。
   2. 有新版時右下角提示；使用者按「Restart to update」換版，或等下次結束時換。
   3. app 更新後第一次啟動，AgentDesk 把終端機交給 zip 帶來的 agent-host（`agentctl update --exe`），並自動顯示一次「What's new」。
-  4. agent-host 單獨更新時（Settings › Updates 的 agent-host 列或 `agentctl update`），agentctl 下載新的 `agent-host.exe`、檢查 sha256，換上新檔後以 `host.update` 請執行中的 host 交接。
+  4. 自己的伺服器單獨發布 agent-host 時（Settings › Updates 的 agent-host 列或 `agentctl update`），agentctl 下載新的 `agent-host.exe`、檢查 sha256，換上新檔後以 `host.update` 請執行中的 host 交接。
   5. 舊 host 以 `--takeover` 啟動新 host，凍結每個 session（解析器回到 ground 才停），把 ConPTY、子程序與 Job 的 handle 複製過去並送出完整終端機狀態；新 host 逐一核對 handle 後回報 ready，舊 host 才放手。
   6. UI 重新連上，看到 `succeeds` 帶著舊的實例 id，重新 attach；終端機裡的程式沒有中斷。
 - **替代與例外流程**：

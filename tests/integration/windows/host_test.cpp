@@ -27,6 +27,8 @@
 #include "agentdesk/host/git_tools.hpp"
 #include "agentdesk/ipc/host_launcher.hpp"
 #include "agentdesk/ipc/pipe.hpp"
+#include "agentdesk/platform/process.hpp"
+#include "agentdesk/platform/system.hpp"
 #include "agentdesk/platform/win/user.hpp"
 #include "agentdesk/platform/win/command_line.hpp"
 #include "agentdesk/platform/win/error.hpp"
@@ -445,6 +447,52 @@ TEST(HostLaunch, WarnsWhenHostCannotLeaveKillOnCloseJob) {
     const auto r = auto_start_host_inside_job(false, pipe);
     EXPECT_NE(r.stderr_text.find("will end agent-host when it closes"), std::string::npos) << r.stderr_text;
     EXPECT_FALSE(r.host_alive_after_job_closed);
+}
+
+// A host started from a shell or an editor does not hand that program's variables to its terminals;
+// what says where its data is stays with it.
+TEST(HostLaunch, TerminalsDoNotInheritTheLaunchersVariables) {
+    const auto tag = std::to_wstring(::GetCurrentProcessId());
+    const auto pipe = win::to_utf8(L"\\\\.\\pipe\\AgentDeskEnvTest-" + tag);
+    const auto dir = fs::temp_directory_path() / (L"agentdesk-envtest-" + tag);
+    fs::create_directories(dir);
+    const auto cmd = win::to_utf8(agentdesk::platform::find_executable("cmd").value().native());
+    std::ofstream(dir / L"profiles.json")
+        << Json{{"schema_version", 1},
+                {"profiles",
+                 Json::array({{{"id", "set"},
+                               {"name", "set"},
+                               {"executable", cmd},
+                               {"args", {"/d", "/c", "set > vars.txt & ren vars.txt done.txt"}}}})}}
+               .dump();
+    ::SetEnvironmentVariableW(L"AGENTDESK_DATA_DIR", dir.c_str());
+    ::SetEnvironmentVariableW(L"VIRTUAL_ENV", L"C:\\of\\the\\launcher");
+    ::SetEnvironmentVariableW(L"AGENTDESK_SESSION_ID", L"of-the-launcher");
+    auto host = ipc::connect_or_start_host(AGENTDESK_HOST_EXE, pipe, 10s);
+    for (const char* name : {"AGENTDESK_DATA_DIR", "VIRTUAL_ENV", "AGENTDESK_SESSION_ID"})
+        agentdesk::platform::unset_env_var(name);
+    ASSERT_NE(host.client, nullptr) << host.error;
+    EXPECT_TRUE(host.started_host);
+    const auto made = host.client->call("session.create",
+                                        {{"profile_id", "set"}, {"cwd", win::to_utf8(dir.native())}}, 15s);
+    ASSERT_TRUE(made && made->result) << (made ? made->error_message : "no answer");
+    for (int i = 0; i < 100 && !fs::exists(dir / L"done.txt"); ++i)
+        std::this_thread::sleep_for(100ms);
+    std::ifstream in(dir / L"done.txt");
+    const std::string vars{std::istreambuf_iterator<char>(in), {}};
+    in.close();
+    EXPECT_NE(vars.find("AGENTDESK_DATA_DIR="), std::string::npos) << vars;
+    EXPECT_NE(vars.find("AGENTDESK_SESSION_ID=" + made->result->value("session_id", "?")), std::string::npos);
+    EXPECT_EQ(vars.find("of\\the\\launcher"), std::string::npos);
+    EXPECT_NE(vars.find("USERPROFILE="), std::string::npos);
+    host.client->call("host.shutdown", {{"stop_sessions", true}}, 5s);
+    host.client->close();
+    std::error_code ec;
+    for (int i = 0; i < 50 && fs::exists(dir, ec); ++i) {
+        fs::remove_all(dir, ec);
+        if (ec)
+            std::this_thread::sleep_for(100ms);
+    }
 }
 
 // UI-less operation (M1 exit criterion): read, write and stop without any attached UI.

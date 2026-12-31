@@ -32,11 +32,28 @@ void adopt_doc(App::State& s, const Json& doc) {
     s.last_sent_doc = s.last_doc;
 }
 
+void add_size(const App::State& s, const Placement& p, Json& params) {
+    ui::NewPane pane;
+    if (s.settings.focus_on) {
+        pane.kind = ui::NewPane::Kind::kWhole;  // Focus shows one pane, whatever its tab holds
+    } else if (!p.replace.empty()) {
+        pane = {ui::NewPane::Kind::kReplace, p.replace};
+    } else if (p.target == LaunchTarget::kSplitRight || p.target == LaunchTarget::kSplitDown) {
+        pane = {ui::NewPane::Kind::kSplit, p.split_of,
+                p.target == LaunchTarget::kSplitRight ? Dir::kRight : Dir::kDown};
+    }
+    if (const auto grid = ui::new_pane_grid(s.ws, pane, s.pane_metrics)) {
+        params["cols"] = grid->cols;
+        params["rows"] = grid->rows;
+    }
+}
+
 void create_session(App::State& s, const std::string& profile, const std::string& cwd,
                     const std::string& name, Placement placement) {
     Json params{{"profile_id", profile}, {"cwd", cwd}};
     if (!name.empty())
         params["name"] = name;
+    add_size(s, placement, params);
     s.launch_busy = true;
     s.host_for(placement.machine)
         ->call(
@@ -114,8 +131,13 @@ void place(App::State& s, const Placement& p) {
 void take_placements(App::State& s) {
     std::lock_guard lock(s.placements_mutex);
     for (const auto& p : s.placements)
-        if (!p.session.empty())
+        if (!p.session.empty()) {
+            // The person may have gone on to Settings meanwhile: the terminal shows but doesn't take
+            // the keyboard from it.
+            const bool jump = s.floats.jump;
             place(s, p);
+            s.floats.jump = jump;
+        }
     if (!s.placements.empty())
         s.launch_busy = false;
     s.placements.clear();
@@ -123,8 +145,7 @@ void take_placements(App::State& s) {
         s.launch_error = e;
         s.launch_busy = false;
         // The launcher may be closed (new terminal, split, space): say it where it is seen.
-        s.toasts.push_back(
-            {tr("session.start_failed"), e, "", g_pal->needs_you, Clock::now() + std::chrono::seconds(10)});
+        s.toast(tr("session.start_failed"), e, "", g_pal->needs_you, 10);
     }
     s.async_errors.clear();
 }
@@ -193,6 +214,47 @@ void place_new_sessions(App::State& s) {
     }
 }
 
+// A terminal with a pane comes back after agent-host or the computer restarted; taking its pane away
+// ends that. Only the taking away is told, not the absence: another computer's window may show the
+// terminal while this one does not.
+void sync_keep(App::State& s) {
+    const auto panes = s.ws.all_sessions();
+    std::set<std::string> now(panes.begin(), panes.end());
+    // Whether its host says it is kept; nullopt when that cannot be changed: an older agent-host, or a
+    // terminal that is not running.
+    const auto kept = [&](const std::string& id) {
+        const auto v = s.views_by_id.find(id);
+        return v != s.views_by_id.end() && v->second.process_state == "Running" && !v->second.lost
+                   ? v->second.keep
+                   : std::nullopt;
+    };
+    const auto tell = [&](const std::string& id, bool keep) {
+        ui::HostClient* h = s.host_for(s.machine_of.count(id) ? s.machine_of[id] : std::string());
+        h->post("session.keep", {{"session", id},
+                                 {"keep", keep},
+                                 {"shell", pick_shell(s.settings.shell_profile, h->profiles())}});
+    };
+    for (const auto& id : now) {
+        if (kept(id).value_or(true))
+            continue;
+        // The next list shows it; told again only if it still does not after a while.
+        auto& told = s.keep_told[id];
+        if (Clock::now() - told < std::chrono::seconds(10))
+            continue;
+        told = Clock::now();
+        tell(id, true);
+    }
+    for (const auto& id : s.with_pane) {
+        if (now.contains(id))
+            continue;
+        s.keep_told.erase(id);
+        if (kept(id))  // whatever the list says: it may be older than what we told
+            tell(id, false);
+    }
+    std::erase_if(s.keep_told, [&](const auto& kv) { return !s.views_by_id.contains(kv.first); });
+    s.with_pane = std::move(now);
+}
+
 }  // namespace
 
 // Places new sessions (this window's creates first, then ones that appeared from elsewhere:
@@ -206,6 +268,7 @@ void sync_sessions(App::State& s) {
         it = present.contains(*it) ? std::next(it) : s.hidden.erase(it);
     for (auto it = s.views.begin(); it != s.views.end();)
         it = present.contains(it->first) ? std::next(it) : s.views.erase(it);
+    sync_keep(s);
 }
 
 // Sends the UI document to the host 400 ms after its last change (while connected).

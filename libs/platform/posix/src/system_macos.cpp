@@ -32,6 +32,10 @@ std::filesystem::path passwd_home() {
     return {};
 }
 
+}  // namespace
+
+namespace posix {
+
 std::string login_shell() {
     std::array<char, 4096> buf{};
     passwd pw{};
@@ -43,7 +47,17 @@ std::string login_shell() {
     return env != nullptr ? env : "";
 }
 
-}  // namespace
+std::filesystem::path user_temp_dir() {
+    std::array<char, 1024> buf{};
+    const std::size_t n = ::confstr(_CS_DARWIN_USER_TEMP_DIR, buf.data(), buf.size());
+    if (n > 1 && n <= buf.size())
+        return buf.data();
+    if (const char* env = std::getenv("TMPDIR"); env != nullptr && *env == '/')
+        return env;
+    return "/tmp";
+}
+
+}  // namespace posix
 
 std::optional<std::string> env_var(std::string_view name) {
     const char* v = std::getenv(std::string(name).c_str());
@@ -75,16 +89,7 @@ std::filesystem::path data_dir() {
 }
 
 std::filesystem::path runtime_dir() {
-    std::filesystem::path base;
-    std::array<char, 1024> buf{};
-    const std::size_t n = ::confstr(_CS_DARWIN_USER_TEMP_DIR, buf.data(), buf.size());
-    if (n > 0 && n <= buf.size())
-        base = buf.data();
-    else if (const char* env = std::getenv("TMPDIR"); env != nullptr && *env == '/')
-        base = env;
-    else
-        base = "/tmp";
-    const auto dir = base / "AgentDesk";
+    const auto dir = posix::user_temp_dir() / "AgentDesk";
     if (::mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST)
         posix::throw_errno("mkdir(runtime dir)");
     struct stat st{};
@@ -199,7 +204,7 @@ std::string sha256_file_hex(const std::filesystem::path& file) {
 
 std::string login_path() {
     static const std::string cached = [] {
-        const std::string shell = login_shell();
+        const std::string shell = posix::login_shell();
         if (shell.empty() || !is_launchable_file(shell))
             return std::string();
         ProcessSpec spec;
@@ -242,7 +247,7 @@ std::optional<std::filesystem::path> find_on_login_path(std::string_view name) {
 
 std::vector<ShellCandidate> detect_shells() {
     std::vector<std::string> paths;
-    const std::string login = login_shell();
+    const std::string login = posix::login_shell();
     if (!login.empty())
         paths.push_back(login);
     std::ifstream shells("/etc/shells");

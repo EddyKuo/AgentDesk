@@ -18,6 +18,11 @@ set(_unit_sources
     unit/protocol_test.cpp
     unit/remote_screen_test.cpp
     unit/workspace_test.cpp
+    unit/pane_size_test.cpp
+    unit/float_window_test.cpp
+    unit/posted_notices_test.cpp
+    unit/settings_palette_test.cpp
+    unit/tab_strip_test.cpp
     unit/chrome_logic_test.cpp
     unit/mods_test.cpp
     unit/updates_test.cpp
@@ -42,6 +47,7 @@ set(_unit_sources
     unit/theme_file_test.cpp
     unit/ambient_test.cpp
     unit/layout_styles_test.cpp
+    unit/sheet_test.cpp
     unit/terminals_options_test.cpp
     unit/classic_layout_test.cpp
     unit/window_buttons_test.cpp
@@ -51,7 +57,9 @@ set(_unit_sources
     unit/path_text_test.cpp
     unit/terminal_view_test.cpp
     unit/font_metrics_test.cpp
-    unit/profiles_test.cpp)
+    unit/profiles_test.cpp
+    unit/resume_report_test.cpp
+    unit/program_resume_test.cpp)
 if(WIN32)
     list(APPEND _unit_sources
         unit/command_line_test.cpp
@@ -108,6 +116,7 @@ if(NOT WIN32)
     # macOS (ADR-30): the POSIX integration tests of the platform layer (real child processes in
     # real ptys), and Session shared with Windows, with vt_probe as the agent.
     agentdesk_executable(posix_integration_tests
+        integration/clean_environment.cpp
         integration/posix/pty_test.cpp
         integration/posix/process_test.cpp
         integration/posix/ipc_test.cpp
@@ -134,6 +143,7 @@ endif()
 
 # Windows integration layer: real child processes in ConPTY + job objects.
 agentdesk_executable(win_integration_tests
+    integration/clean_environment.cpp
     integration/windows/conpty_test.cpp
     integration/windows/conpty_compare_test.cpp
     integration/windows/process_test.cpp
@@ -142,6 +152,7 @@ agentdesk_executable(win_integration_tests
     integration/windows/pipe_test.cpp
     integration/windows/host_test.cpp
     integration/windows/handover_test.cpp
+    integration/windows/program_resume_test.cpp
     integration/windows/use_bundled_conpty.cpp
     integration/windows/updates_test.cpp)
 target_link_libraries(win_integration_tests PRIVATE psapi advapi32 ws2_32 agentdesk::ui

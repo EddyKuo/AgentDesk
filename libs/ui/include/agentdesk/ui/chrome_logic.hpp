@@ -2,7 +2,9 @@
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 // Rules behind the chrome overlays (context menus, the "Go to" picker), kept apart from the
 // drawing so they can be unit-tested.
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "agentdesk/ui/workspace.hpp"
@@ -41,13 +43,22 @@ struct PickerPlan {
     std::vector<int> busy;       // spaces with a status, those that need you first
     std::vector<int> quiet;      // spaces without one
     bool earlier_row = false;    // the "earlier: N quiet spaces" row
-    bool quiet_listed = false;   // the quiet spaces are listed under it
+    bool quiet_listed = false;   // the quiet spaces are listed
 };
 
 // busy = has a status and tabs left; quiet = no status and tabs left;
-// busy sorted with blocked first (stable); the "earlier" row whenever there is a quiet space,
-// its spaces listed when expanded or while filtering.
+// busy sorted with blocked first (stable). Without a filter, quiet spaces fold under the "earlier"
+// row until it is expanded; while filtering they are listed and there is no such row.
 PickerPlan plan_picker(const std::vector<PickerSpace>& spaces, bool filtering, bool show_earlier);
+
+// What was typed into the picker, as lower-case (ASCII) words.
+std::vector<std::string> picker_words(std::string_view typed);
+// Whether a tab matches: every word, in any order, is part of `visible` (what its row and space
+// heading say) or of one of `names` (its panes' and terminals' other names). nullopt: no match.
+// Otherwise the names only the search saw, for the row to show, joined by " · " ("" when what is
+// visible explains the match).
+std::optional<std::string> match_picker(const std::vector<std::string>& words, const std::string& visible,
+                                        const std::vector<std::string>& names);
 
 // The space and index of the tab with id `tab_id` (tabs are closed and renamed by id).
 PaneLoc find_tab(const Workspace& ws, const std::string& tab_id);

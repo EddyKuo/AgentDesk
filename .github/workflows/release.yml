@@ -1,6 +1,6 @@
 # Publishes a GitHub Release when a version tag (v0.2.0) is pushed: builds and tests the Release
 # preset on Windows and macOS, packages both zips, smoke-tests the Windows one, and attaches them
-# with their SHA-256. Versions below 1.0 are marked pre-release. docs/release.md has the steps.
+# with their SHA-256 and the manifest installed copies update from. Versions below 1.0 are marked pre-release. docs/release.md has the steps.
 name: Release
 
 on:
@@ -163,10 +163,22 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      # Installed copies look for updates here (releases/latest/download/latest.json).
+      - name: Write the update manifest
+        run: |
+          scripts/release_manifest.sh dist "$VERSION" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" > dist/latest.json
+          jq -e '.version == env.VERSION and (.targets | length == 2)' dist/latest.json
+          cat dist/latest.json
 
       # The symbols zip is only for reading crash reports; it is not published.
       - name: Write release notes
@@ -201,4 +213,5 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "AgentDesk $VERSION" --notes-file notes.md --generate-notes \
-            "dist/AgentDesk-$VERSION-win-x64.zip" "dist/AgentDesk-$VERSION-macos-arm64.zip"
+            "dist/AgentDesk-$VERSION-win-x64.zip" "dist/AgentDesk-$VERSION-macos-arm64.zip" \
+            dist/latest.json

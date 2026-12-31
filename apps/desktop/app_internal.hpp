@@ -61,16 +61,21 @@
 #include "agentdesk/ui/mods.hpp"
 #include "agentdesk/ui/path_text.hpp"
 #include "agentdesk/ui/stage.hpp"
+#include "agentdesk/ui/tab_strip.hpp"
 #include "agentdesk/ui/telemetry.hpp"
 #include "agentdesk/ui/terminal_view.hpp"
 #include "agentdesk/ui/timeline.hpp"
 #include "agentdesk/ui/theme_file.hpp"
 #include "agentdesk/ui/updates.hpp"
+#include "agentdesk/ui/float_window.hpp"
+#include "agentdesk/ui/pane_size.hpp"
+#include "agentdesk/ui/posted_notices.hpp"
 #include "agentdesk/ui/workspace.hpp"
 #include "agentdesk/ui/window_buttons.hpp"
 #include "agentdesk/ui/layout_tips.hpp"
 #include "pair_layout.hpp"
 #include "style_layouts.hpp"
+#include "system_notices.hpp"
 #include "ui_tokens.hpp"
 
 namespace agentdesk::desktop {
@@ -163,16 +168,19 @@ struct MachineConfig {
 struct Settings {
     std::vector<MachineConfig> machines;
     std::set<std::string> mods_enabled;  // the examples stay off until turned on (Settings > Mods)
-    std::string layout = "workspace";
+    std::string layout{ui::layout::kDefaultLayout};
+    // The default layout this ui.json was last written with; "" from before Sheet became it.
+    std::string layout_default{ui::layout::kDefaultLayout};
     bool close_notice_shown = false;
     std::string last_cwd;
     std::string theme = "midnight";
     float zoom = 1.0f;
     float font_size = 14.0f;
     bool sounds = true;
-    // Read from ui.json and written back, but ignored: the corner note always shows, so Settings
-    // no longer offers it.
-    bool toasts = true;
+    bool toasts = true;  // a note when an agent the person isn't looking at needs them or finishes
+    // Where notes go, those and AgentDesk's own: "in_app" (the window's corner) or "system"
+    // (Windows' or macOS's notifications).
+    std::string notifications = "in_app";
     bool copy_on_select = true;
     float scroll_speed = 1.0f;
     bool sidebar = true;
@@ -194,6 +202,11 @@ struct Settings {
     // "mac": three round buttons at the top left (the layout's traffic_lights); "windows": the usual
     // minimize, maximize and close at the top right.
     std::string window_buttons = "mac";
+    // Translucent window (Settings > Look, where the system can blur behind the window): the
+    // canvas, chrome and terminal backgrounds are drawn at `window_opacity` (0.3..1) over the
+    // blurred desktop; cards, menus and dialogs stay solid.
+    bool translucent = false;
+    float window_opacity = 0.8f;
     std::string theme_dark = "midnight";
     std::string theme_light = "paper";
     // A layout is a look: each keeps its own dark and light theme (layout -> {dark, light}).
@@ -212,6 +225,8 @@ struct Settings {
     Json agents_changed = Json::object();  // session id -> {s: state, at: ms since 1970}
     // On unless the file says "telemetry": false; turning it on again removes the key.
     bool telemetry = true;
+    // How AgentDesk's own updates arrive: "auto" (not written to the file), "notify" or "off".
+    std::string updates = "auto";
     // Focus mode (focus_mode.cpp): on across restarts, and how an agent that needs you is told
     // while it is on ("edge", "edge_sound" or "normal").
     bool focus_on = false;
@@ -741,6 +756,11 @@ struct Remote {
     std::shared_ptr<ui::HostClient> host;  // shared: the panel worker may hold it during a request
 };
 
+namespace detail {
+inline constexpr char kTestNotice[] = "test";  // the tag of the one Settings sends
+void post_system_notice(App::State& s, ui::PostedNotices::Notice notice);
+}
+
 struct App::State {
     AppConfig config;
     std::unique_ptr<ui::HostClient> host;           // this PC
@@ -781,6 +801,10 @@ struct App::State {
     ui::Workspace ws;
     std::set<std::string> hidden;  // sessions the user closed the pane of (still running)
     std::set<std::string> known;   // placed, hidden, or deliberately skipped
+    // Terminals with a pane come back after a restart (session.keep; sync_keep in sessions.cpp):
+    // those that had one a frame ago, and when each one's host was last told.
+    std::set<std::string> with_pane;
+    std::map<std::string, Clock::time_point> keep_told;
     bool doc_loaded = false;
     std::string last_doc;
     Clock::time_point doc_dirty_at{};
@@ -795,6 +819,10 @@ struct App::State {
     // before the next list refresh): kept in the layout for a while.
     std::map<std::string, Clock::time_point> awaiting_list;
     std::deque<Toast> toasts;
+    // System notifications posted by this run, and the reasons already told (each once).
+    ui::PostedNotices posted_notices{
+        "agentdesk-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count())};
+    std::set<std::string> notice_reasons_told;
     std::vector<std::string> agent_order;
     std::string peek;  // sub-agent shown in the floating peek window
     std::unique_ptr<ui::ModHost> mods;
@@ -828,6 +856,7 @@ struct App::State {
     std::map<std::string, ui::SessionView> views_by_id;
     std::map<std::string, std::shared_ptr<ui::RemoteSession>> by_id;
     ui::Rect pane_area{};
+    ui::PaneMetrics pane_metrics;  // of the panes last drawn: what a new terminal's size is worked out from
     bool started_dev = false;
     std::size_t next_dev_command = 0;
     Clock::time_point next_dev_at{};
@@ -903,6 +932,9 @@ struct App::State {
     ImVec2 drag_pane_from{};
     std::map<std::string, ui::Rect> pane_rects;  // panes of the shown tab, this frame
     float tab_scroll = 0;
+    std::vector<std::string> hidden_tabs;  // tab ids the menu of tabs out of view lists
+    ImVec2 hidden_tabs_at{};               // its top corner on the side of its pill
+    bool hidden_tabs_left = false;
     bool show_confirm = false;
     bool show_picker = false;
     char picker_buf[256] = {};
@@ -911,17 +943,54 @@ struct App::State {
     bool picker_earlier = false;
     char help_buf[128] = {};
     std::string settings_section;
-    float settings_row_end = 0;
-    float settings_row_x = 0;
+    bool settings_open = false;
+    // The Settings page being drawn: the open card, whose background is painted under its rows once
+    // its height is known, and the row in progress.
+    struct SettingsLayout {
+        ImDrawListSplitter layers;
+        bool card = false;
+        bool first_row = false;    // of the card: no line above it
+        bool first_group = false;  // of the page: no gap above it
+        ImVec2 card_at{};
+        float card_w = 0;
+        float inset = 0;  // the padding of the block in progress
+        float row_end = 0;
+        float row_x = 0;
+    } settings_layout;
+    // The movable windows (float_window.cpp).
+    struct FloatWindows {
+        struct Shown {
+            int frame = -1;  // the last one it was drawn in
+            float height = 0;
+            bool focused = false;
+            // Focused in the frame before as well: the Esc that closes a dialog over it gives it
+            // the focus at once and must not close it too.
+            bool takes_keys = false;
+        };
+        std::map<std::string, Shown> shown;
+        ui::float_window::Places places;  // where each was dropped
+        bool places_read = false;
+        ui::float_window::Drag drag;
+        std::string raise;    // the one to bring to the front
+        std::string due;      // `raise` as this frame's drawing began
+        ui::float_window::Holders held;  // who had the keyboard
+        ui::float_window::Handback handback;
+        int preview_keys = -1;  // the last frame the file preview had the keyboard (Ctrl+A, Ctrl+C)
+        // The person went to a terminal (an agent, a note, a pane): it gets the keyboard, also
+        // from a window that has it.
+        bool jump = false;
+        bool close_asked = false;  // a "close" shortcut pressed in the window in use
+        std::string current;  // between begin_float and end_float
+    } floats;
     bool show_welcome = false;
+    bool welcome_open = false;
     bool welcome_panels_seen = false;
     bool welcome_copied = false;
-    bool show_notes = false;  // What's new / Send feedback dialog
-    std::string notes_kind;   // "whats_new" or "feedback"
+    bool whats_new_open = false;
+    bool feedback_open = false;
     char feedback_buf[4096] = {};
     std::string feedback_note;
     int welcome_page = 0;
-    ImVec2 welcome_pos{-1.0f, -1.0f};  // top-left once the person dragged it
     bool show_machine_add = false;
     std::vector<std::pair<std::string, std::string>> ssh_hosts;  // alias, what it reaches
     // Add a machine: target -> "adding" or why it could not be added.
@@ -1096,7 +1165,6 @@ struct App::State {
         std::string request;    // a card to open once no other popup is open
         std::string shown_key;  // the card of what is on screen, and since when
         Clock::time_point shown_since{};
-        bool close_settings = false;  // Settings' "Show tips" closes the dialog first
     } layout_tips;
 
     // ---------------------------------------------------------------- helpers
@@ -1158,8 +1226,19 @@ struct App::State {
             return it->second.cwd;
         return settings.last_cwd;
     }
-    // A toast shows 5 s, errors and warnings (needs_you, working colours) 8 s.
+    // Tells the person something, where Settings > Alerts says: a toast in the corner or a system
+    // notification. A click goes to `session`, if any. What is about no terminal ("Layout: ...")
+    // stays in the corner while the person is here to see it.
     void toast(std::string title, std::string body, std::string session, ImU32 color, int seconds = 0) {
+        if (settings.notifications == "system" && !(session.empty() && window_focused))
+            detail::post_system_notice(
+                *this, {std::move(title), std::move(body), std::move(session), color, seconds});
+        else
+            corner_toast(std::move(title), std::move(body), std::move(session), color, seconds);
+    }
+    // A toast shows 5 s, errors and warnings (needs_you, working colours) 8 s.
+    void corner_toast(std::string title, std::string body, std::string session, ImU32 color,
+                      int seconds = 0) {
         if (seconds <= 0)
             seconds = color == g_pal->needs_you || color == g_pal->working ? 8 : 5;
         // No cap: every toast stacks until it times out.
@@ -1182,6 +1261,7 @@ struct App::State {
         }
         ws.focus(id);
         views[id].focus_next = true;
+        floats.jump = true;
         attention.seen(id);
     }
     ui::HostClient* host_for(const std::string& machine) {
@@ -1255,6 +1335,9 @@ void start_remotes(App::State& s);
 
 // ------------------------------------------------------------ sessions.cpp
 void adopt_doc(App::State& s, const Json& doc);
+// "cols" and "rows" for a session.create whose terminal `placement` will put on screen, when they
+// can be told.
+void add_size(const App::State& s, const Placement& placement, Json& params);
 void create_session(App::State& s, const std::string& profile, const std::string& cwd,
                     const std::string& name, Placement placement);
 void sync_sessions(App::State& s);
@@ -1282,6 +1365,10 @@ ImU32 raised_color();
 ImU32 accent_foreground();
 ImU32 avatar_color(const std::string& name);
 void draw_icon(App::State& s, ImDrawList* dl, const char* glyph, float size, ImVec2 center, ImU32 col);
+// The square corner at `at` outside a rounded one of `radius`, and the rounded edge itself as a line;
+// `in` points from the corner into the rectangle, 1 or -1 each way.
+void corner_wedge(ImDrawList* dl, ImVec2 at, float radius, ImVec2 in, ImU32 col);
+void corner_line(ImDrawList* dl, ImVec2 at, float radius, ImVec2 in, ImU32 col, float width);
 bool icon_button(App::State& s, const char* id, const char* glyph, ImVec2 pos, float side, float icon,
                  const char* tip, ImU32 col, bool on = false);
 extern ui::MenuNav g_menu_nav;
@@ -1335,7 +1422,8 @@ void draw_brand_mark(ImDrawList* dl, ImVec2 min, float side);
 std::string avatar_letter(const std::string& title);
 void draw_space_avatar(App::State& s, ImDrawList* dl, ImVec2 min, float side, ImU32 fill, ImU32 ink,
                        const std::string& letter, float font, float radius);
-float draw_spaces(App::State& s, ImVec2 pos, float w, float h, bool rail);
+// `sheet`: as the Sheet layout shows the list (sheet_side.cpp).
+float draw_spaces(App::State& s, ImVec2 pos, float w, float h, bool rail, bool sheet = false);
 bool is_agent(const ui::SessionView& v);
 // A tab is shown by its lead pane: the first agent, else the first pane.
 std::string lead_pane(App::State& s, const std::vector<std::string>& ids);
@@ -1343,7 +1431,7 @@ std::string agent_detail(App::State& s, const std::string& id, const ui::Session
 long long now_ms();
 void refresh_git_facts(App::State& s);
 bool live_agent(App::State& s, const std::string& id, const ui::SessionView& v);
-void draw_agents(App::State& s, ImVec2 pos, float w, float h, bool rail);
+void draw_agents(App::State& s, ImVec2 pos, float w, float h, bool rail, bool sheet = false);
 // The agents the sidebar lists, in its order (this also sets State::agent_order, which
 // agent.next / agent.prev follow), with each one's urgency counting its sub-agents and the live
 // sub-agents by parent. Focus's strip and Stage use it so their agents agree.
@@ -1363,10 +1451,23 @@ void draw_new_menu(App::State& s);
 void draw_window_buttons(App::State& s, float right, float top, float h);
 // The most urgent state of a tab's terminals, and the tab's label.
 Attention tab_attention(App::State& s, const std::vector<std::string>& ids);
-std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids);
+// tab_name is the label without the zoom mark and the mods' additions.
+std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids,
+                      bool zoom_mark = true);
+std::string tab_name(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids);
 // The tab's context menu (popup "##tabctx" on the last item): Rename, New tab, Close. A Close sets
 // `close_tab` to the tab's id for the caller to close after drawing.
 void tab_menu(App::State& s, const ui::Tab& tab, std::string& close_tab);
+// Parts of a strip of tabs, for the layouts that draw their own: the wheel over [a, b] switches tabs;
+// the pill that counts the tabs out of view at one end (its width with its margins, the pill, the
+// menu it opens) and the fade over that end, which spares the active tab.
+void wheel_switch_tabs(App::State& s, ImVec2 a, ImVec2 b);
+float hidden_tabs_width(App::State& s, bool left, int count);
+void draw_hidden_tabs_pill(App::State& s, ImDrawList* dl, const ui::Space& sp, bool left,
+                           const std::vector<int>& hidden, float x, float cy);
+void draw_hidden_tabs_menu(App::State& s, ui::Space& sp);
+void fade_strip_end(ImDrawList* dl, bool left, float x0, float x1, float active0, float active1, float y0,
+                    float y1);
 
 // ------------------------------------------------------------ terminals_layout.cpp
 // ---------------------------------------------------------------- Terminals layout
@@ -1402,15 +1503,21 @@ void draw_status_bar(App::State& s, ImVec2 pos, float width, float height);
 void draw_panes(App::State& s, ImVec2 pos, ImVec2 size, bool connected, const lay::PaneFrame* frame = nullptr);
 std::string panel_folder(App::State& s, std::string* machine = nullptr);
 ImU32 mark_color(char m);
-void panel_header(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char* title, const std::string& right,
-                  bool back, bool* back_clicked);
+void panel_header(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char* title,
+                  const std::string& right, bool back, bool* back_clicked, bool bare = false);
+// A pane's title as the headers show it.
+std::string default_pane_title(App::State& s, const std::string& id, const ui::SessionView& v,
+                               const ui::Program& prog);
+void draw_pane_grip(App::State& s, ImDrawList* dl, const std::string& id, ImVec2 pos, ImVec2 max, float w,
+                    float header_h, float cy);
 
 // ------------------------------------------------------------ code_preview.cpp
 void draw_code_preview(App::State& s, SidePanels& p, ImVec2 size);
 
 // ------------------------------------------------------------ files_changes.cpp
-void draw_side_panel(App::State& s, ImVec2 pos, ImVec2 size);
-void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected);
+void draw_side_panel(App::State& s, ImVec2 pos, ImVec2 size, bool bare = false);
+// `card`: painted as one; without, the caller has painted what it lies on.
+void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected, bool card);
 
 // ------------------------------------------------------------ overlays.cpp
 void push_overlay_style();
@@ -1431,6 +1538,7 @@ void draw_picker(App::State& s);
 
 // ------------------------------------------------------------ notices.cpp
 void draw_toasts(App::State& s);
+void follow_system_notices(App::State& s);
 bool dialog_outside_click();
 void draw_peek(App::State& s);
 
@@ -1449,15 +1557,25 @@ void draw_worktree_open(App::State& s);
 // ------------------------------------------------------------ settings_pages.cpp
 float line_h(float size);
 void settings_gap(float h);
-void settings_wrapped(App::State& s, const char* text, ImU32 color, float size = 12.5f, float lh = 18.0f,
+void settings_wrapped(App::State& s, const char* text, ImU32 color, float size = 12.0f, float lh = 17.0f,
                       ImFont* font = nullptr);
-void settings_section(App::State& s, const char* title);
+float settings_width(const App::State& s);  // left of the cursor's line, inside the block's padding
+// The colours of the Settings window for the theme in use (ui/settings_palette.hpp).
+struct SettingsColors {
+    ImU32 rail, canvas, card, control, control_hover, text, muted, dim, danger, danger_fill;
+    ImU32 border, subtle_border, nav_active, nav_hover, row_hover, switch_off;
+};
+const SettingsColors& settings_colors();
+void settings_heading(App::State& s, const char* title, const char* hint = nullptr);
+void settings_section(App::State& s, const char* title, const char* hint = nullptr);
+void settings_card_end(App::State& s);
+void settings_block_begin(App::State& s);
+void settings_block_end(App::State& s);
 void settings_row(App::State& s, const char* label, const char* note, float control_w, float control_h = -1.0f);
 void settings_row_done(App::State& s);
 
-// A stepper: one bordered group (rounded 7, raised) of 28 x 28 cells with "−" and "+" (15 px
-// dim; the hover colour and foreground under the mouse) around a 54 px value (13 px); 112 x 30
-// with the border. Returns true when the value changed.
+// A stepper: one bordered group (rounded 7) of 28 x 28 cells with "−" and "+" around a 54 px
+// value; 112 x 30 with the border. Returns true when the value changed.
 inline constexpr float kStepperW = 28 + 54 + 28 + 2;
 inline constexpr float kStepperH = 28 + 2;
 bool stepper(App::State& s, const char* id, float& v, float step, float lo, float hi, const char* fmt, float scale = 1.0f);
@@ -1466,14 +1584,22 @@ void apply_terminal_font(App::State& s);
 void apply_ui_font(App::State& s);
 void apply_language(App::State& s);
 bool font_picker(App::State& /*s*/, const char* id, std::string& family, const char* default_label, float width);
-bool segmented(App::State& s, const char* id, std::string& value,
-               std::initializer_list<std::pair<const char*, const char*>> options);
+using Choices = std::initializer_list<std::pair<const char*, const char*>>;  // value, shown name
+ImVec2 segmented_size(App::State& s, Choices options);
+bool segmented(App::State& s, const char* id, std::string& value, Choices options, const char* off = nullptr);
+// A row whose control is segmented().
+bool settings_choice(App::State& s, const char* label, const char* note, const char* id, std::string& value,
+                     Choices options, const char* off = nullptr);
 void layout_preview(ImDrawList* d, const std::string& name, ImVec2 a, ImVec2 size);
 ImVec2 settings_button_size(App::State& s, const char* label, ImFont* font = nullptr);
-bool settings_button(App::State& s, const char* id, const char* label);
+enum class ButtonKind { kSecondary, kPrimary, kDanger, kConfirm };  // kConfirm: does what kDanger asked
+bool settings_button(App::State& s, const char* id, const char* label,
+                     ButtonKind kind = ButtonKind::kSecondary);
 bool settings_toggle(const char* id, bool on);
+// A row with a switch; flips `on` and returns true when clicked.
+bool settings_switch(App::State& s, const char* label, const char* note, const char* id, bool& on);
 void settings_footnote(App::State& s, const char* text);
-bool settings_updates(App::State& s);
+void settings_updates(App::State& s);
 bool settings_privacy(App::State& s);
 bool settings_keyboard(App::State& s);  // macOS only
 
@@ -1556,6 +1682,9 @@ void draw_focus_glow(App::State& s);
 bool focus_animating(const App::State& s);
 // Draws `fn`'s vertices at `alpha` (0..1) of their own opacity.
 void with_alpha(ImDrawList* dl, float alpha, const std::function<void()>& fn);
+// 45-degree stripes over [a, b], `step` apart along x. Areas with the same `origin` continue each
+// other's stripes.
+void stripes(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec2 origin, float step, float width, ImU32 col);
 
 // ------------------------------------------------------------ stage_layout.cpp
 // Stage: one agent's pane big on the stage, every other agent as a live thumbnail in a filmstrip
@@ -1679,6 +1808,11 @@ bool motion_reduced();
 std::optional<std::string> exec_theme_command(App::State& s, const std::string& name, const std::string& arg);
 // Sets g_pal for this frame (and the ImGui style when it changed).
 void update_palette(App::State& s);
+// Settings > Look > Translucent window is on and this window can show it.
+bool window_translucent(const App::State& s);
+// ...and below full opacity: the canvas is left unpainted and the chrome and terminals get one
+// translucent coat each.
+bool window_see_through(const App::State& s);
 // theme_editor.cpp: the editor's draft palette while it is open (`changed`: its colours moved
 // since the last call), whether it is open, opening it on a theme (the person's own in place when
 // `in_place`, else a copy; `from_settings` goes back to Settings when it closes), its commands

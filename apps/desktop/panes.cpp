@@ -25,6 +25,12 @@ PaneStyle pane_style(App::State& s) {
     return styled_panes(st) ? PaneStyle::kStyled : PaneStyle::kDefault;
 }
 
+// The pane is the only one on screen: its tab's only one, or zoomed.
+bool lone_pane(App::State& s) {
+    const auto* tab = s.ws.active_tab();
+    return tab == nullptr || !tab->zoomed.empty() || s.ws.sessions_in(*tab).size() < 2;
+}
+
 void draw_pane_frame(ImDrawList* dl, ImVec2 pos, ImVec2 max, PaneStyle style,
                      const ui::styles::PaneLook& look, bool focused) {
     const bool tm = style == PaneStyle::kTerminals;
@@ -38,6 +44,8 @@ void draw_pane_frame(ImDrawList* dl, ImVec2 pos, ImVec2 max, PaneStyle style,
                          : layout_color(line.color).value_or(focused ? g_pal->focus : g_pal->border);
     dl->AddRect(pos, max, col, radius, 0, line_px(line.width));
 }
+
+}  // namespace
 
 // The default header's title: the start name, else the program name for agents and shells, else
 // the live terminal title, else the program name, else "shell".
@@ -65,7 +73,8 @@ void draw_pane_grip(App::State& s, ImDrawList* dl, const std::string& id, ImVec2
     const auto* tab = s.ws.active_tab();
     const bool can_drag = tab != nullptr && tab->zoomed.empty() && s.ws.sessions_in(*tab).size() >= 2 &&
                           !s.settings.focus_on;  // Focus shows one pane: nowhere to drop it
-    const bool header_hov = ImGui::IsMouseHoveringRect(pos, ImVec2(max.x, pos.y + header_h), false);
+    const bool header_hov = ImGui::IsMouseHoveringRect(pos, ImVec2(max.x, pos.y + header_h), false) &&
+                            !ui::adapter::pointer_elsewhere();
     if (!can_drag || !(header_hov || s.drag_pane == id))
         return;
     const ImVec2 g(pos.x + w * 0.5f - px(14), cy - px(9));
@@ -86,6 +95,7 @@ void draw_pane_grip(App::State& s, ImDrawList* dl, const std::string& id, ImVec2
                                 px(1), gh ? g_pal->text : g_pal->faint);
 }
 
+namespace {
 // The default pane header (30 px): program icon, title (12 px medium), the status, the folder
 // (~ for home, 12 px faint) and, while the header is hovered, split right, split down, zoom and
 // close with no tooltips. A press elsewhere on the header focuses the pane.
@@ -246,10 +256,57 @@ bool pane_menu_rows(App::State& s, const std::string& id, const std::string& par
     return false;
 }
 
+// What a pane's frame, header and padding leave of its rectangle, for the size new terminals start
+// with. The banner is not counted: a new terminal has none.
+void note_chrome(App::State& s, ui::Rect pane, float body_w, float body_h) {
+    s.pane_metrics.chrome_w = pane.w - body_w;
+    s.pane_metrics.chrome_h = pane.h - body_h;
+}
+
+// A pane from under its header to its frame: the terminal with its padding.
+struct PaneArea {
+    ImVec2 min, max;
+    float radius = 0.0f;  // of the bottom corners
+};
+
+// Another window decides this terminal's size and its grid is smaller than the pane: a line where
+// the grid ends and stripes over the rest, so the empty part does not look like terminal.
+void draw_unused(App::State& s, ImDrawList* dl, const PaneArea& area, const ui::RemoteSession& session,
+                 ImVec2 body_min, ImVec2 body_size) {
+    const auto snap = session.snapshot();
+    if (!snap)
+        return;
+    // Inside the frame's line and clear of its rounded corners.
+    const float in = std::max(1.0f, area.radius * 0.3f);
+    const ImVec2 amin(area.min.x + in, area.min.y);
+    const ImVec2 amax(area.max.x - in, area.max.y - in);
+    const ui::CellSize cell = ui::cell_size(s.fonts, s.settings.cell_width, s.settings.line_height);
+    const ui::UnusedArea u = ui::unused_area({amin.x, amin.y, amax.x - amin.x, amax.y - amin.y},
+                                             {body_min.x, body_min.y, body_size.x, body_size.y},
+                                             {snap->rows, snap->cols}, cell.w, cell.h);
+    const ImU32 col = alpha(g_pal->border, 107);  // 42 %
+    const auto strip = [&](const ui::Rect& r) {
+        stripes(dl, ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), amin, px(10), std::max(1.0f, px(0.75f)),
+                col);
+    };
+    const float line = std::max(1.0f, std::round(px(1)));
+    if (u.right) {
+        strip(*u.right);
+        dl->AddRectFilled(ImVec2(u.right->x, u.right->y), ImVec2(u.right->x + line, u.right->y + u.right->h),
+                          g_pal->border);
+    }
+    if (u.below) {
+        strip(*u.below);
+        const float end = u.right ? u.right->x + line : u.below->x + u.below->w;
+        dl->AddRectFilled(ImVec2(u.below->x, u.below->y), ImVec2(end, u.below->y + line), g_pal->border);
+    }
+}
+
 // The terminal itself, in a child window. Settings and theme are handed to the view each frame;
-// commands it asks for run with this pane focused.
+// commands it asks for run with this pane focused. `veil`: how much the pane fades (0 to 1).
 void draw_pane_body(App::State& s, const std::string& id, const ui::SessionView& v,
-                    ui::RemoteSession& session, ImVec2 body_min, ImVec2 body_size) {
+                    ui::RemoteSession& session, ImVec2 body_min, ImVec2 body_size, const PaneArea& area,
+                    float veil) {
     auto& vs = s.views[id];
     ImGui::SetCursorScreenPos(body_min);
     ImGui::BeginChild(
@@ -265,6 +322,8 @@ void draw_pane_body(App::State& s, const std::string& id, const ui::SessionView&
         !v.parent.empty() && s.views_by_id.count(v.parent) ? s.pane_title(v.parent) : std::string();
     vs.view.cell_width = s.settings.cell_width;
     vs.view.theme.default_bg = g_pal->term_bg;
+    // Every layout paints term_bg under the body already; a translucent one must not get a second coat.
+    vs.view.theme.fill_background = !window_see_through(s) && !style_paints_terminals(s);
     vs.view.theme.default_fg = g_pal->term_fg;
     vs.view.theme.cursor = g_pal->cursor;
     vs.view.theme.selection = g_pal->selection;
@@ -283,7 +342,24 @@ void draw_pane_body(App::State& s, const std::string& id, const ui::SessionView&
         run_command(s, cmd);
     }
     style_terminal_overlay(s, body_min, body_size);
+    // In the terminal's own window, over what it drew, and out into the padding around it.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(area.min, area.max, false);
+    if (!v.is_controller && !v.lost && v.process_state == "Running" && s.host->connected())
+        draw_unused(s, dl, area, session, body_min, body_size);
+    // The background colour without its alpha: a see-through terminal fades as well. It is only
+    // drawn, so clicks go to the terminal under it.
+    if (veil > 0.0f)
+        dl->AddRectFilled(area.min, area.max, alpha(g_pal->term_bg, static_cast<int>(veil * 255.0f + 0.5f)),
+                          area.radius, ImDrawFlags_RoundCornersBottom);
+    dl->PopClipRect();
     ImGui::EndChild();
+}
+
+// Padding around the terminal, both sides together: default 14 px sides, 2 px top, 12 px bottom;
+// Terminals 10 px sides and 6 px top and bottom.
+ImVec2 body_inset(bool terminals) {
+    return terminals ? ImVec2(px(20), px(12)) : ImVec2(px(28), px(2) + px(12));
 }
 
 void draw_pane(App::State& s, const std::string& id, ui::Rect r, bool connected,
@@ -300,21 +376,38 @@ void draw_pane(App::State& s, const std::string& id, ui::Rect r, bool connected,
     const ImVec2 pos(r.x, r.y);
     const ImVec2 max(r.x + r.w, r.y + r.h);
     const PaneStyle style = pane_style(s);
+    const bool lone = lone_pane(s);
+    const bool lit = focused && (look.focus_lone || !lone);
+    const float veil = focused || lone ? 0.0f : look.veil;
     if (style == PaneStyle::kStyled) {
         // The style draws its frame and header and says where the body goes; the banner and the
         // terminal are the same in every style.
         ImGui::PushID(id.c_str());
-        const StyledPane sp = draw_styled_pane(s, id, v, pos, max, look, focused, connected);
+        const StyledPane sp = draw_styled_pane(s, id, v, pos, max, look, lit, connected);
+        if (const auto chrome = style_pane_chrome(s, look))
+            note_chrome(s, r, r.w - chrome->x, r.h - chrome->y);
+        else
+            note_chrome(s, r, sp.body_max.x - sp.body_min.x, sp.body_max.y - sp.body_min.y);
         const float top = draw_pane_banner(s, dl, id, v, *sit->second, pos, max, sp.body_min.y, connected);
-        const ImVec2 body_min(sp.body_min.x, top);
-        const ImVec2 body_size(sp.body_max.x - sp.body_min.x, sp.body_max.y - top);
+        const ImVec2 area_min(sp.body_min.x, top);
+        ImVec2 body_min = area_min;
+        ImVec2 body_size(sp.body_max.x - sp.body_min.x, sp.body_max.y - top);
+        if (const auto grid = style_terminal_grid(s, id, area_min, sp.body_max)) {
+            body_min = ImVec2(grid->x, grid->y);
+            body_size = ImVec2(grid->w, grid->h);
+        }
         if (body_size.x > px(20) && body_size.y > px(10))
-            draw_pane_body(s, id, v, *sit->second, body_min, body_size);
+            draw_pane_body(s, id, v, *sit->second, body_min, body_size, {area_min, sp.body_max}, veil);
         ImGui::PopID();
         return;
     }
     const bool tm = style == PaneStyle::kTerminals;
-    draw_pane_frame(dl, pos, max, style, look, focused);
+    draw_pane_frame(dl, pos, max, style, look, lit);
+    if (look.corners) {
+        const lay::Line& line = lit ? look.focus : look.border;
+        s.styles.pane_edges.push_back(
+            {r, look.corners, layout_color(line.color).value_or(g_pal->border), line_px(line.width)});
+    }
 
     const float header_h = px(look.header);
     ImGui::PushID(id.c_str());
@@ -325,12 +418,16 @@ void draw_pane(App::State& s, const std::string& id, ui::Rect r, bool connected,
 
     const float top = draw_pane_banner(s, dl, id, v, *sit->second, pos, max, pos.y + header_h, connected);
 
-    // Padding around the terminal: default 14 px sides, 2 px top, 14 px bottom; Terminals 10 px
-    // sides and 6 px top and bottom.
+    const ImVec2 inset = body_inset(tm);
     const ImVec2 body_min(pos.x + px(tm ? 10.0f : 14.0f), top + px(tm ? 6.0f : 2.0f));
-    const ImVec2 body_size(r.w - px(tm ? 20.0f : 28.0f), max.y - top - (tm ? px(12) : px(2) + px(12)));
+    const ImVec2 body_size(r.w - inset.x, max.y - top - inset.y);
+    note_chrome(s, r, body_size.x, r.h - header_h - inset.y);
+    // Up to the frame's line, which stays as it is.
+    const float edge = line_px((lit ? look.focus : look.border).width);
+    const PaneArea around{ImVec2(pos.x + edge, top), ImVec2(max.x - edge, max.y - edge),
+                          std::max(0.0f, px(look.radius) - edge)};
     if (body_size.x > px(20) && body_size.y > px(10))
-        draw_pane_body(s, id, v, *sit->second, body_min, body_size);
+        draw_pane_body(s, id, v, *sit->second, body_min, body_size, around, veil);
     ImGui::PopID();
 }
 
@@ -362,8 +459,9 @@ void draw_focus_pane(App::State& s, const std::string& id, ui::Rect r, bool conn
     const float top = draw_pane_banner(s, dl, id, v, *sit->second, pos, max, pos.y + px(8), connected);
     const ImVec2 body_min(pos.x + px(12), top);
     const ImVec2 body_size(r.w - px(24), max.y - top - px(6));
+    note_chrome(s, r, body_size.x, r.h - px(8) - px(6));
     if (body_size.x > px(20) && body_size.y > px(10))
-        draw_pane_body(s, id, v, *sit->second, body_min, body_size);
+        draw_pane_body(s, id, v, *sit->second, body_min, body_size, {ImVec2(pos.x, top), max, 0.0f}, 0.0f);
     if (a > 0.0f) {
         // Its own child window after the body's, so it sits over the terminal and takes the clicks.
         ImGui::SetCursorScreenPos(pos);
@@ -387,7 +485,7 @@ void draw_focus_pane(App::State& s, const std::string& id, ui::Rect r, bool conn
 void draw_no_tab(App::State& s, ImDrawList* dl, ImVec2 pos, ImVec2 size, bool connected) {
     (void)dl;
     StateCard card;
-    card.framed = true;
+    card.framed = !style_paints_terminals(s);  // on Sheet the sheet itself is the card
     card.title_size = ui::tokens::kTitle.size + 3.0f;
     if (!connected) {
         card.kind = CardKind::kLoading;
@@ -456,12 +554,21 @@ void handle_pane_drag(App::State& s) {
 }
 
 // Draggable borders between panes; the one being dragged is highlighted.
-void draw_dividers(ImDrawList* dl, ui::Tab& tab, const ui::Rect& area, float gap) {
+// `grab`: the least a border's handle measures across, where the panes leave it more room than the
+// gap between them.
+void draw_dividers(ImDrawList* dl, ui::Tab& tab, const ui::Rect& area, float gap, float grab) {
     int n = 0;
     for (const auto& d : ui::dividers(tab.root, area, gap)) {
         ImGui::PushID(n++);
-        ImGui::SetCursorScreenPos(ImVec2(d.bar.x, d.bar.y));
-        ImGui::InvisibleButton("##div", ImVec2(std::max(d.bar.w, 2.0f), std::max(d.bar.h, 2.0f)));
+        ImVec2 at(d.bar.x, d.bar.y);
+        ImVec2 handle(std::max(d.bar.w, 2.0f), std::max(d.bar.h, 2.0f));
+        float& across = d.vertical ? handle.y : handle.x;
+        if (across < grab) {
+            (d.vertical ? at.y : at.x) -= std::floor((grab - across) * 0.5f);
+            across = grab;
+        }
+        ImGui::SetCursorScreenPos(at);
+        ImGui::InvisibleButton("##div", handle);
         if (ImGui::IsItemHovered() || ImGui::IsItemActive())
             ImGui::SetMouseCursor(d.vertical ? ImGuiMouseCursor_ResizeNS : ImGuiMouseCursor_ResizeEW);
         if (ImGui::IsItemActive()) {
@@ -483,6 +590,10 @@ void draw_one_pane(App::State& s, const std::string& id, ui::Rect r, bool connec
 
 void draw_panes(App::State& s, ImVec2 pos, ImVec2 size, bool connected, const lay::PaneFrame* frame) {
     s.pane_area = {pos.x, pos.y, size.x, size.y};
+    s.pane_metrics.area = s.pane_area;
+    const ui::CellSize cell = ui::cell_size(s.fonts, s.settings.cell_width, s.settings.line_height);
+    s.pane_metrics.cell_w = cell.w;
+    s.pane_metrics.cell_h = cell.h;
     ui::Tab* tab = s.ws.active_tab();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (s.settings.focus_on) {
@@ -502,19 +613,31 @@ void draw_panes(App::State& s, ImVec2 pos, ImVec2 size, bool connected, const la
             draw_focus_pane(s, id, ui::Rect{pos.x, pos.y, size.x, size.y}, connected);
         return;
     }
+    const ui::styles::PaneLook look = ui::styles::pane_look(s.layout().style, frame);
+    const float gap = px(look.gap);
+    s.pane_metrics.gap = gap;
     if (tab == nullptr) {
+        // No pane on screen to measure: what the default ones and those of Terminals take.
+        const ImVec2 inset = body_inset(pane_style(s) == PaneStyle::kTerminals);
+        const ImVec2 chrome = style_pane_chrome(s, look).value_or(ImVec2(inset.x, px(look.header) + inset.y));
+        s.pane_metrics.chrome_w = chrome.x;
+        s.pane_metrics.chrome_h = chrome.y;
+        style_panes_backdrop(s, {pos.x, pos.y, size.x, size.y}, {});
         if (!draw_styled_no_tab(s, dl, pos, size, connected))
             draw_no_tab(s, dl, pos, size, connected);
         return;
     }
     const ui::Rect area{pos.x, pos.y, size.x, size.y};
-    const ui::styles::PaneLook look = ui::styles::pane_look(s.layout().style, frame);
-    const float gap = px(look.gap);
     if (!tab->zoomed.empty()) {
+        style_panes_backdrop(s, area, {area});
         draw_pane(s, tab->zoomed, area, connected, look);
         return;
     }
     s.pane_rects = ui::layout_tree(tab->root, area, gap);
+    std::vector<ui::Rect> rects;
+    for (const auto& [id, r] : s.pane_rects)
+        rects.push_back(r);
+    style_panes_backdrop(s, area, rects);
     // Terminals without gaps: each pane reaches one pixel into its right and lower neighbour, so
     // two neighbours share one edge line instead of drawing two; the focused pane's edge goes on
     // top afterwards.
@@ -529,7 +652,7 @@ void draw_panes(App::State& s, ImVec2 pos, ImVec2 size, bool connected, const la
         }
         draw_pane(s, id, d, connected, look);
     }
-    if (shared_edges)
+    if (shared_edges && (look.focus_lone || s.pane_rects.size() > 1))
         if (const auto it = s.pane_rects.find(s.ws.focused_session()); it != s.pane_rects.end()) {
             const ui::Rect& r = it->second;
             dl->AddRect(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), terminals_look().pane_focus,
@@ -537,7 +660,7 @@ void draw_panes(App::State& s, ImVec2 pos, ImVec2 size, bool connected, const la
         }
     if (!s.drag_pane.empty())
         handle_pane_drag(s);
-    draw_dividers(dl, *tab, area, gap);
+    draw_dividers(dl, *tab, area, gap, style_paints_terminals(s) ? px(6) : 0.0f);
 }
 
 // The folder the side panels follow: the focused pane's live folder, on the machine that pane runs
@@ -558,9 +681,10 @@ ImU32 mark_color(char m) {
 }
 
 // The side panel's 42 px header: an optional back arrow, the title, and right-aligned faint text.
+// `bare`, a part of the sheet instead of a card: 32 px like the pane headers beside it, no line.
 void panel_header(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char* title,
-                  const std::string& right, bool back, bool* back_clicked) {
-    const float h = px(42);
+                  const std::string& right, bool back, bool* back_clicked, bool bare) {
+    const float h = px(bare ? 32.0f : 42.0f);
     const float cy = a.y + h * 0.5f;
     float x = a.x + px(14);
     if (back) {
@@ -571,16 +695,20 @@ void panel_header(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char* 
                   ImGui::IsItemHovered() ? g_pal->text : g_pal->dim);
         x += px(20) + px(4);
     }
-    const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(13), FLT_MAX, 0, title);
-    dl->AddText(s.fonts.ui_bold, fpx(13), ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
+    ImFont* font = bare ? s.fonts.ui_medium : s.fonts.ui_bold;
+    const float fs = fpx(bare ? 12.5f : 13.0f);
+    const ImVec2 t = font->CalcTextSizeA(fs, FLT_MAX, 0, title);
+    dl->AddText(font, fs, ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
     x += t.x + px(8);
     if (!right.empty()) {
+        const float rs = fpx(bare ? 12.5f : 12.0f);
         const float rw =
-            std::min(s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, right.c_str()).x, a.x + w - px(14) - x);
-        text_clipped(dl, s.fonts.ui, fpx(12), ImVec2(a.x + w - px(14) - rw, cy - fpx(12) * 0.6f),
-                     g_pal->faint, right, rw);
+            std::min(s.fonts.ui->CalcTextSizeA(rs, FLT_MAX, 0, right.c_str()).x, a.x + w - px(14) - x);
+        text_clipped(dl, s.fonts.ui, rs, ImVec2(a.x + w - px(14) - rw, cy - rs * 0.6f), g_pal->faint, right,
+                     rw);
     }
-    dl->AddLine(ImVec2(a.x, a.y + h), ImVec2(a.x + w, a.y + h), g_pal->border);
+    if (!bare)
+        dl->AddLine(ImVec2(a.x, a.y + h), ImVec2(a.x + w, a.y + h), g_pal->border);
 }
 }  // namespace detail
 

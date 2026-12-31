@@ -120,8 +120,21 @@ void read_lists(const Json& j, Settings& s) {
     }
 }
 
-// Throws Json::exception when a key has the wrong type (load_settings catches it).
-Settings load_settings_unchecked() {
+// The two choices about what AgentDesk does on its own (usage reports, updates) are honoured even
+// when the rest of the file can't be used.
+void read_choices(const Json& j, Settings& s) {
+    if (!j.is_object())
+        return;
+    if (const auto it = j.find("telemetry"); it != j.end() && it->is_boolean())
+        s.telemetry = it->get<bool>();
+    if (const auto it = j.find("updates"); it != j.end() && it->is_string())
+        if (const auto mode = ui::updates::mode_from(it->get<std::string>()))
+            s.updates = ui::updates::mode_name(*mode);
+}
+
+// Throws Json::exception when a key has the wrong type (load_settings catches it);
+// `choices` then holds what read_choices found.
+Settings load_settings_unchecked(Settings& choices) {
     Settings s;
     std::ifstream in(data_dir() / L"ui.json", std::ios::binary);
     if (!in) {
@@ -131,9 +144,8 @@ Settings load_settings_unchecked() {
     std::stringstream ss;
     ss << in.rdbuf();
     const auto j = Json::parse(ss.str(), nullptr, false);
-    // The telemetry choice is honoured even when the rest of the file can't be used.
-    if (j.is_object() && j.contains("telemetry") && j["telemetry"].is_boolean())
-        s.telemetry = j["telemetry"].get<bool>();
+    read_choices(j, s);
+    choices = s;
     if (!j.is_object() || j.value("schema_version", 0) != 1)
         return s;
     s.close_notice_shown = j.value("close_notice_shown", false);
@@ -144,11 +156,14 @@ Settings load_settings_unchecked() {
     if (s.language != "auto" && !ui::i18n::from_code(s.language))
         s.language = "auto";
     s.window_buttons = j.value("window_buttons", "mac") == "windows" ? "windows" : "mac";
+    s.translucent = j.value("translucent", false);
+    s.window_opacity = std::clamp(j.value("window_opacity", 0.8f), 0.3f, 1.0f);
     read_themes(j, s);
     s.zoom = std::clamp(j.value("zoom", 1.0f), 0.5f, 3.0f);
     s.font_size = std::clamp(j.value("font_size", 14.0f), 8.0f, 32.0f);  // the stepper's 8-32
     s.sounds = j.value("sounds", true);
     s.toasts = j.value("toasts", true);
+    s.notifications = safe::string_or(j, "notifications", "in_app") == "system" ? "system" : "in_app";
     s.copy_on_select = j.value("copy_on_select", true);
     s.scroll_speed = std::clamp(j.value("scroll_speed", 1.0f), 0.1f, 5.0f);
     s.sidebar = j.value("sidebar", true);
@@ -181,7 +196,9 @@ Settings load_settings_unchecked() {
     if (const auto it = j.find("inbox_answers"); it != j.end())
         s.inbox_answers = ui::inbox::parse_answers(*it, &s.inbox_answer_errors);
     read_lists(j, s);
-    s.layout = j.value("layout", s.layout);
+    // A file from before the default changed may not say the layout: it showed the old default.
+    s.layout_default = safe::string_or(j, "layout_default");
+    s.layout = j.value("layout", s.layout_default.empty() ? std::string("workspace") : s.layout);
     s.layout_return = j.value("layout_return", "");
     s.review_follow = j.value("review_follow", "agent") == "focused" ? "focused" : "agent";
     s.timeline_range = j.value("timeline_range", "1h");
@@ -213,11 +230,12 @@ Settings load_settings_unchecked() {
 }  // namespace
 
 Settings load_settings() {
+    Settings choices;
     try {
-        return load_settings_unchecked();
+        return load_settings_unchecked(choices);
     } catch (const Json::exception&) {
         g_settings_unreadable = true;
-        return Settings{};
+        return choices;
     }
 }
 
@@ -246,7 +264,8 @@ std::string read_text_file(const std::filesystem::path& p, bool* ok) {
 void save_settings(const Settings& s) {
     const auto path = data_dir() / L"ui.json";
     const auto tmp = std::filesystem::path(path).concat(L".tmp");
-    Json ours = Json{
+    Json ours =
+        Json{
             {"schema_version", 1},
             {"close_notice_shown", s.close_notice_shown},
             {"last_cwd", s.last_cwd},
@@ -269,6 +288,8 @@ void save_settings(const Settings& s) {
             {"ambient", s.ambient},
             {"ambient_done", s.ambient_done},
             {"window_buttons", s.window_buttons},
+            {"translucent", s.translucent},
+            {"window_opacity", s.window_opacity},
             {"theme_dark", s.theme_dark},
             {"theme_light", s.theme_light},
             {"layout_themes",
@@ -282,6 +303,7 @@ void save_settings(const Settings& s) {
             {"font_size", s.font_size},
             {"sounds", s.sounds},
             {"toasts", s.toasts},
+            {"notifications", s.notifications},
             {"copy_on_select", s.copy_on_select},
             {"scroll_speed", s.scroll_speed},
             {"sidebar", s.sidebar},
@@ -315,6 +337,7 @@ void save_settings(const Settings& s) {
             {"agents_changed", s.agents_changed},
             {"mods_enabled", std::vector<std::string>(s.mods_enabled.begin(), s.mods_enabled.end())},
             {"layout", s.layout},
+            {"layout_default", s.layout_default},
             {"layout_return", s.layout_return},
             {"review_follow", s.review_follow},
             {"timeline_range", s.timeline_range},
@@ -360,6 +383,10 @@ void save_settings(const Settings& s) {
             doc.erase("telemetry");
         else
             doc["telemetry"] = false;
+        if (s.updates == "auto")
+            doc.erase("updates");
+        else
+            doc["updates"] = s.updates;
         {
             std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
             out << doc.dump(2, ' ', false, Json::error_handler_t::replace) << "\n";

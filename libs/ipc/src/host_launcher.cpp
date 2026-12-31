@@ -25,6 +25,17 @@ void take_hello(HostConnection& out, const protocol::Json& result) {
             out.host_succeeds.push_back(s.get<std::string>());
 }
 
+// Settings of ours a host started from here must share: where its data is, where updates come from,
+// and how to reach the network.
+const std::vector<std::string>& kept_variables() {
+    static const std::vector<std::string> names = {"AGENTDESK_DATA_DIR", "AGENTDESK_RELEASES_URL",
+                                                   "HTTP_PROXY",         "http_proxy",
+                                                   "HTTPS_PROXY",        "https_proxy",
+                                                   "NO_PROXY",           "no_proxy",
+                                                   "SSL_CERT_FILE"};
+    return names;
+}
+
 }  // namespace
 
 std::filesystem::path sibling_executable(std::string_view name) {
@@ -40,7 +51,13 @@ HostConnection connect_or_start_host(const std::filesystem::path& host_exe, cons
         if (pipe_name != default_pipe_name())
             args = {"--pipe", pipe_name};
         try {
-            const auto spawned = platform::spawn_detached(host_exe, args);
+            // Not our environment: agent-host outlives this program and hands its variables to every
+            // terminal it ever opens, so those of the shell or editor we were started in (a virtual
+            // environment, another agent's session) must not come along.
+            const auto env = platform::login_environment(host_exe, kept_variables());
+            if (!env.error.empty())
+                args.insert(args.end(), {"--note", "login environment not read: " + env.error});
+            const auto spawned = platform::spawn_detached_with(host_exe, args, env.vars);
             out.started_host = true;
             out.host_dies_with_launcher = spawned.dies_with_launcher;
         } catch (const std::exception& e) {

@@ -4,6 +4,8 @@
 #include <cctype>
 #include <optional>
 
+#include "plain_text.hpp"
+
 namespace agentdesk::terminal {
 
 namespace {
@@ -18,6 +20,7 @@ int hex(char c) {
     return -1;
 }
 
+// nullopt for what cannot be a folder's name here: control characters, or bytes that are not UTF-8.
 std::optional<std::string> percent_decode(std::string_view s) {
     std::string out;
     out.reserve(s.size());
@@ -31,10 +34,10 @@ std::optional<std::string> percent_decode(std::string_view s) {
             c = static_cast<char>(hi * 16 + lo);
             i += 2;
         }
-        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
-            return std::nullopt;
         out.push_back(c);
     }
+    if (!detail::plain_text(out))
+        return std::nullopt;
     return out;
 }
 

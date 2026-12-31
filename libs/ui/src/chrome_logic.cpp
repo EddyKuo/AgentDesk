@@ -3,6 +3,7 @@
 #include "agentdesk/ui/chrome_logic.hpp"
 
 #include <algorithm>
+#include <sstream>
 
 namespace agentdesk::ui {
 
@@ -50,9 +51,48 @@ PickerPlan plan_picker(const std::vector<PickerSpace>& spaces, bool filtering, b
     std::stable_sort(p.busy.begin(), p.busy.end(), [&](int a, int b) {
         return spaces[static_cast<std::size_t>(a)].blocked && !spaces[static_cast<std::size_t>(b)].blocked;
     });
-    p.earlier_row = !p.quiet.empty();
-    p.quiet_listed = p.earlier_row && (show_earlier || filtering);
+    p.earlier_row = !p.quiet.empty() && !filtering;
+    p.quiet_listed = !p.quiet.empty() && (show_earlier || filtering);
     return p;
+}
+
+namespace {
+std::string lower(std::string_view text) {
+    std::string out(text);
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+}  // namespace
+
+std::vector<std::string> picker_words(std::string_view typed) {
+    std::vector<std::string> words;
+    std::istringstream in(lower(typed));
+    for (std::string word; in >> word;)
+        words.push_back(word);
+    return words;
+}
+
+std::optional<std::string> match_picker(const std::vector<std::string>& words, const std::string& visible,
+                                        const std::vector<std::string>& names) {
+    const std::string text = lower(visible);
+    std::vector<std::string> hidden;
+    for (const auto& word : words) {
+        if (text.find(word) != std::string::npos)
+            continue;
+        const auto it = std::find_if(names.begin(), names.end(), [&](const std::string& name) {
+            return lower(name).find(word) != std::string::npos;
+        });
+        if (it == names.end())
+            return std::nullopt;
+        if (std::find(hidden.begin(), hidden.end(), *it) == hidden.end())
+            hidden.push_back(*it);
+    }
+    std::string out;
+    for (const auto& name : hidden)
+        out += (out.empty() ? "" : " \xC2\xB7 ") + name;
+    return out;
 }
 
 PaneLoc find_tab(const Workspace& ws, const std::string& tab_id) {

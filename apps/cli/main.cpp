@@ -27,6 +27,7 @@
 #include "agentdesk/protocol/messages.hpp"
 #include "agentdesk/ui/updates.hpp"
 #include "cli_os.hpp"
+#include "resume.hpp"
 
 namespace {
 
@@ -210,6 +211,8 @@ int cmd_run(Ctx& ctx) {
         params["parent"] = self;
     if (!ctx.args.labels.empty())
         params["labels"] = labels_json(ctx.args.labels);
+    if (ctx.args.has("--keep"))
+        params["keep"] = true;
     Json r;
     if (const auto e = call(ctx, "session.create", params, r))
         return *e;
@@ -464,6 +467,15 @@ int cmd_report(Ctx& ctx) {
     return kOk;
 }
 
+int cmd_keep(Ctx& ctx) {
+    const bool keep = !ctx.args.has("--off");
+    Json r;
+    if (const auto e = call(ctx, "session.keep", {{"session", session_arg(ctx)}, {"keep", keep}}, r))
+        return *e;
+    print_result(ctx, r, keep ? "comes back when agent-host starts again\n" : "does not come back\n");
+    return kOk;
+}
+
 int cmd_label(Ctx& ctx) {
     const std::string session = session_arg(ctx);
     std::vector<std::string> kv(ctx.args.positional.begin() + 1, ctx.args.positional.end());
@@ -667,16 +679,17 @@ const char* kUsage =
     "  report-state <session> --source S --state STATE --seq N [--kind K] [--message M]\n"
     "  hook      status hook for Codex CLI / Claude Code: reads the event on stdin, prints nothing\n"
     "  shutdown [--stop-sessions]\n"
-    "  run ... [--task TEXT] [--parent ID | --no-parent] [--label k=v]...\n"
+    "  run ... [--task TEXT] [--parent ID | --no-parent] [--label k=v]... [--keep]\n"
     "  wait <session> [--until idle|blocked|exited|change] [--timeout-ms N]\n"
     "  report <text...> [--to SESSION] [--from SESSION]\n"
     "  label <session> k=v...\n"
+    "  keep <session> [--off]   bring the terminal back after agent-host or the computer restarted\n"
     "  timeline [<session>] [--since 15m|1h|4h|24h|<minutes>]   when agent and process states changed\n"
     "  --skill   how agents use agentctl to run helper agents\n"
     "  bridge    relay stdin/stdout to this machine's agent-host (used through ssh)\n"
     "  update [--version V] [--exe PATH]\n"
-    "            update agent-host to its latest release (AGENTDESK_RELEASES_URL), or to the\n"
-    "            agent-host.exe at PATH; terminals keep running\n"
+    "            update agent-host to the agent-host.exe at PATH, or to the latest release on\n"
+    "            the server AGENTDESK_RELEASES_URL names; terminals keep running\n"
     "global: --json  --pipe NAME  --no-start  --timeout-ms N\n";
 
 // report-state runs inside agent hooks: never start a host from there, and inherit the pipe
@@ -695,7 +708,7 @@ int run_command(Ctx& ctx) {
         {"run", cmd_run},           {"list", cmd_list}, {"read", cmd_read},
         {"send", cmd_send},         {"stop", cmd_stop}, {"report-state", cmd_report_state},
         {"shutdown", cmd_shutdown}, {"wait", cmd_wait}, {"report", cmd_report},
-        {"label", cmd_label},       {"timeline", cmd_timeline}};
+        {"label", cmd_label},       {"keep", cmd_keep}, {"timeline", cmd_timeline}};
     const auto& c = ctx.args.command;
     if (const auto it = kCommands.find(c); it != kCommands.end())
         return it->second(ctx);
@@ -707,6 +720,8 @@ int run_command(Ctx& ctx) {
 }  // namespace
 
 int agentdesk::cli::agentctl_main(int argc, wchar_t** argv) {
+    if (argc > 1 && std::wstring_view(argv[1]) == kResumeCommand)
+        return run_resume(argc, argv);
     Ctx ctx;
     try {
         ctx.args = parse_args(argc, argv);

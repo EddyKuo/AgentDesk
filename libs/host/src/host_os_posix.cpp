@@ -1,4 +1,7 @@
-// host_os.hpp on macOS (ADR-30): the terminal environment and the zsh and bash prompt hooks.
+// host_os.hpp on macOS (ADR-30): the terminal environment, the zsh and bash prompt hooks, and a shell
+// running a program to bring back.
+// Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <string_view>
@@ -73,7 +76,68 @@ void add_folder_hook(platform::PtySpawnSpec& spec) {
     }
 }
 
+bool is_plain_shell(const std::filesystem::path& executable, const std::vector<std::string>& args) {
+    return platform::is_shell_name(executable.filename().string()) &&
+           std::all_of(args.begin(), args.end(), [](const std::string& a) {
+               return a == "-l" || a == "-i" || a == "-li" || a == "-il" || a == "--login";
+           });
+}
+
+bool can_run_helper(const std::filesystem::path& executable, const std::vector<std::string>& args) {
+    return is_plain_shell(executable, args);
+}
+
+// The shell starts once as the person's login shell (their PATH), runs the helper and is replaced by a
+// fresh one. Paths and the shell itself are positional parameters, never text of the script.
+void run_helper_in_shell(platform::PtySpawnSpec& spec, const std::filesystem::path& helper,
+                         const std::filesystem::path& file, bool whole_terminal) {
+    const std::string shell = spec.executable.string();
+    const std::string name = spec.executable.filename().string();
+    add_folder_hook(spec);
+    if (name == "fish") {
+        spec.args = {"-lic",
+                     whole_terminal ? "exec \"$argv[1]\" __resume \"$argv[2]\" --first"
+                                    : "\"$argv[1]\" __resume \"$argv[2]\"; exec \"$argv[3]\" -li",
+                     helper.string(), file.string(), shell};
+        return;
+    }
+    if (name != "zsh" && name != "bash" && name != "sh" && name != "dash") {
+        // A shell whose syntax we do not know: sh runs the helper, then starts it as it was.
+        std::vector<std::string> args = {"-c",
+                                         whole_terminal ? "exec \"$1\" __resume \"$2\" --first"
+                                                        : "\"$1\" __resume \"$2\"; shift 2; exec \"$@\"",
+                                         "sh",
+                                         helper.string(),
+                                         file.string(),
+                                         shell};
+        args.insert(args.end(), spec.args.begin(), spec.args.end());
+        spec.executable = "/bin/sh";
+        spec.args = std::move(args);
+        return;
+    }
+    std::string script = "exec \"$1\" __resume \"$2\" --first";
+    std::vector<std::string> parameters = {shell, helper.string(), file.string()};
+    if (!whole_terminal) {
+        script = "\"$1\" __resume \"$2\"; ";
+        // Our zsh hook gave ZDOTDIR back to the person when this shell started: the next one needs it too.
+        if (const auto hook = spec.env_overrides.find("ZDOTDIR");
+            name == "zsh" && hook != spec.env_overrides.end()) {
+            script +=
+                "if [[ -n \"${ZDOTDIR+x}\" ]]; then export AGENTDESK_USER_ZDOTDIR=\"$ZDOTDIR\"; fi; "
+                "export ZDOTDIR=\"$3\"; ";
+            parameters.push_back(hook->second);
+        }
+        script += "exec \"$0\" -li";
+    }
+    spec.args = {"-lic", script};
+    spec.args.insert(spec.args.end(), parameters.begin(), parameters.end());
+}
+
 // The login shell's PATH has what the person installed (git from Homebrew).
+bool follows_folder(const std::filesystem::path& /*executable*/) {
+    return true;
+}
+
 std::optional<std::filesystem::path> find_tool(const std::string& name) {
     return name.find('/') != std::string::npos ? platform::find_executable(name)
                                                : platform::find_on_login_path(name);

@@ -15,7 +15,10 @@ struct ModStyle {
 
 // Every mod name a style's renderer draws, and the style it selects.
 // clang-format off
-constexpr std::array<ModStyle, 24> kModStyles{{
+constexpr std::array<ModStyle, 27> kModStyles{{
+    {"sheet-side", "sheet"},
+    {"sheet-tabs", "sheet"},
+    {"sheet-pane", "sheet"},
     {"mac-menubar", "mac"},
     {"mac-dock", "mac"},
     {"mac-window-title", "mac"},
@@ -73,6 +76,8 @@ std::string display_name(std::string_view layout) {
     using i18n::tr;
     // Looked up on every call so the name follows the interface language. The AgentDesk names
     // are product names and stay as they are.
+    if (layout == "sheet")
+        return "AgentDesk Sheet";
     if (layout == "workspace")
         return "AgentDesk";
     if (layout == "terminals")
@@ -167,6 +172,10 @@ PaneLook pane_look(std::string_view style, const layout::PaneFrame* frame) {
     } else if (style == "classic") {
         l.radius = 0.0f;
         l.header = 20.0f;
+    } else if (style == "sheet") {
+        l.radius = 0.0f;
+        l.header = 32.0f;
+        l.gap = 1.0f;
     }
     if (frame == nullptr)
         return l;
@@ -180,6 +189,10 @@ PaneLook pane_look(std::string_view style, const layout::PaneFrame* frame) {
         l.header = *frame->header->height;
     if (frame->gap)
         l.gap = *frame->gap;
+    l.corners = frame->corners;
+    l.program_background = frame->header && frame->header->program_background;
+    l.focus_lone = frame->focus_lone.value_or(true);
+    l.veil = std::clamp(frame->veil.value_or(0.0f), 0.0f, 1.0f);
     return l;
 }
 

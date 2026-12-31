@@ -3,11 +3,14 @@
 // Exits on host.shutdown, or after handing every session to a newer agent-host (host.update).
 //   agent-host [--pipe PATH] [--data-dir DIR]
 //   agent-host --version                          "agent-host <version>" (agentctl update)
+//   agent-host --print-environment                its environment, NUL-terminated entries
+//                                                 (platform::login_environment)
 //   agent-host --takeover OLD_PID [--pipe PATH] [--data-dir DIR]
 //       started by a running host's host.update with the handover channel as fd 3
 #include <condition_variable>
 #include <csignal>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -18,6 +21,8 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+
+extern char** environ;  // NOLINT(readability-redundant-declaration): not declared by unistd.h on macOS
 
 #include "agentdesk/host/handover.hpp"
 #include "agentdesk/host/session_manager.hpp"
@@ -58,7 +63,9 @@ struct HostArgs {
     std::string pipe_name;
     std::filesystem::path data_dir;
     std::string takeover;  // the old host's pid, when taking over
+    std::string note;      // the launcher's, for host.log
     bool version = false;
+    bool print_environment = false;
 };
 
 HostArgs parse_command_line(int argc, char** argv) {
@@ -71,10 +78,20 @@ HostArgs parse_command_line(int argc, char** argv) {
             a.data_dir = argv[++i];
         else if (arg == "--takeover" && i + 1 < argc)
             a.takeover = argv[++i];
+        else if (arg == "--note" && i + 1 < argc)
+            a.note = argv[++i];
+        else if (arg == "--print-environment")
+            a.print_environment = true;
         else if (arg == "--version")
             a.version = true;
     }
     return a;
+}
+
+int print_environment() {
+    for (char** e = environ; e != nullptr && *e != nullptr; ++e)
+        std::fwrite(*e, 1, std::strlen(*e) + 1, stdout);
+    return std::fflush(stdout) == 0 ? 0 : 1;
 }
 
 // --data-dir, else AGENTDESK_DATA_DIR (tests, portable use), else ~/Library/Application Support.
@@ -140,6 +157,8 @@ int main(int argc, char** argv) {
         std::printf("agent-host %s\n", AGENTDESK_VERSION_STRING);
         return 0;
     }
+    if (args.print_environment)
+        return print_environment();
     // A client that goes away mid-write must not kill the host; sockets also use SO_NOSIGPIPE.
     std::signal(SIGPIPE, SIG_IGN);
     // Started from a terminal (developers): a hang-up there must not end the sessions.
@@ -187,6 +206,13 @@ int main(int argc, char** argv) {
         auto server = serve(pipe_name, handlers_for(manager), taking_over);
         log_line(data_dir, std::string(taking_over ? "took over" : "started") +
                                " instance=" + cfg.host_instance_id + " pty=posix");
+        if (!manager->owns_data())
+            log_line(data_dir,
+                     "another agent-host has this data folder: terminals are neither brought back "
+                     "nor recorded instance=" +
+                         cfg.host_instance_id);
+        if (!args.note.empty())
+            log_line(data_dir, args.note);
         if (taking_over) {
             std::error_code ec;
             std::filesystem::remove(ipc::sibling_executable("agent-host").concat(".old"), ec);

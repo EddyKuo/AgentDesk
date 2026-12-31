@@ -9,6 +9,11 @@ set(_ui_sources
     src/terminal_view.cpp
     src/sprites.cpp
     src/workspace.cpp
+    src/pane_size.cpp
+    src/float_window.cpp
+    src/posted_notices.cpp
+    src/settings_palette.cpp
+    src/tab_strip.cpp
     src/chrome_logic.cpp
     src/keymap.cpp
     src/keyboard.cpp
@@ -20,6 +25,7 @@ set(_ui_sources
     src/host_client.cpp
     src/links.cpp
     src/telemetry.cpp
+    src/update_checker.cpp
     src/updates.cpp
     src/image_cache.cpp
     src/programs.cpp
@@ -39,6 +45,7 @@ set(_ui_sources
     src/theme_file.cpp
     src/ambient.cpp
     src/layout_styles.cpp
+    src/sheet.cpp
     src/terminals_options.cpp
     src/classic_layout.cpp
     src/window_buttons.cpp
@@ -79,6 +86,13 @@ endif()
 agentdesk_library(agentdesk_ui ${_ui_sources})
 add_library(agentdesk::ui ALIAS agentdesk_ui)
 target_include_directories(agentdesk_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# Where installed copies look for updates (written by .github/workflows/release.yml). A fork or a
+# package that is updated some other way sets its own, or none.
+set(AGENTDESK_RELEASE_MANIFEST_URL
+    "https://github.com/EddyKuo/AgentDesk/releases/latest/download/latest.json"
+    CACHE STRING "Address of the release manifest installed copies update from; empty: none")
+set_source_files_properties(src/updates.cpp PROPERTIES COMPILE_DEFINITIONS
+    "AGENTDESK_RELEASE_MANIFEST_URL=\"${AGENTDESK_RELEASE_MANIFEST_URL}\"")
 # host/input.hpp is part of the public interface (TerminalSource::send).
 if(APPLE)
     # fonts.cpp asks FreeType which face of a collection (PingFang.ttc) a font is.
@@ -92,13 +106,14 @@ endif()
 target_link_libraries(agentdesk_ui PUBLIC imgui::imgui agentdesk::terminal agentdesk::host agentdesk::ipc agentdesk::protocol)
 
 # The shipped layout files (kept verbatim), compiled in as text for layout::builtin_text as
-# kPresetMain, kPresetTerminals (herdr-app's, third_party/herdr/layouts) and kPresetMac, kPresetFocus,
+# kPresetMain, kPresetTerminals (herdr-app's, third_party/herdr/layouts) and kPresetSheet, kPresetMac, kPresetFocus,
 # kPresetStage, kPresetInbox, kPresetReview, kPresetPair, kPresetClassic, kPresetGarden (AgentDesk's own,
 # layouts/ here).
 set(_layout_defaults "")
 foreach(_file
         "${PROJECT_SOURCE_DIR}/third_party/herdr/layouts/main.json"
         "${PROJECT_SOURCE_DIR}/third_party/herdr/layouts/terminals.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/layouts/sheet.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/layouts/mac.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/layouts/focus.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/layouts/stage.json"

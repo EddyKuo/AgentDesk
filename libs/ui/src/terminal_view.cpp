@@ -1045,8 +1045,17 @@ void TerminalView::handle_scrollbar_drag(const Frame& f, float track_h, float th
 void TerminalView::start_selection(const Lines& lines, const Frame& f, const terminal::ScreenSnapshot& snap,
                                    CellPos p) {
     const int idx = f.top + p.row;
+    ImGuiIO& io = ImGui::GetIO();
+    const int clicks = io.MouseClickedCount[ImGuiMouseButton_Left];
+    if (io.KeyShift && clicks == 1 && has_selection()) {
+        // Shift+click moves the selection's end here (extend_selection, called next) and keeps its
+        // start. The click is not the first of a double click.
+        selecting_ = true;
+        drag_scrolled_at_ = Clock::now();
+        io.MouseClickedTime[ImGuiMouseButton_Left] = -FLT_MAX;
+        return;
+    }
     clear_selection();
-    const int clicks = ImGui::GetIO().MouseClickedCount[ImGuiMouseButton_Left];
     if (clicks == 2) {
         if (const auto word = word_at(lines.cells(idx), p.col)) {
             sel_a_ = SelPoint{lines.key(idx), word->first};
@@ -1160,6 +1169,48 @@ ImVec2 TerminalView::paint_cursor(ImDrawList* dl, const Frame& f, const terminal
     return caret;
 }
 
+namespace {
+
+// Of the font in use. The width is the real advance, not CalcTextSize (which rounds widths up:
+// 12.09 px became 13 px and the cursor drifted right of the text); the mono font uses PixelSnapH,
+// so it is integral. The multipliers are clamped to 0.8..2.
+CellSize current_cell(float cell_width, float line_height) {
+    CellSize c;
+    c.w = std::max(1.0f, std::round(ImGui::GetFontBaked()->GetCharAdvance(static_cast<ImWchar>('M')) *
+                                    std::clamp(cell_width, 0.8f, 2.0f)));
+    c.h = std::max(1.0f,
+                   std::round(std::round(ImGui::GetTextLineHeight()) * std::clamp(line_height, 0.8f, 2.0f)));
+    return c;
+}
+
+}  // namespace
+
+CellSize cell_size(const FontSet& fonts, float cell_width, float line_height) {
+    ImGui::PushFont(fonts.mono, fonts.mono_size);
+    const CellSize c = current_cell(cell_width, line_height);
+    ImGui::PopFont();
+    return c;
+}
+
+std::vector<std::optional<std::uint32_t>> drawn_backgrounds(const terminal::ScreenSnapshot& screen,
+                                                            const TerminalTheme& theme) {
+    std::vector<std::optional<std::uint32_t>> out;
+    out.reserve(screen.cells.size());
+    for (std::size_t i = 0; i < screen.cells.size(); ++i) {
+        const terminal::Cell& cell = screen.cells[i];
+        if (cell.width == 0 && i > 0) {
+            out.push_back(out.back());
+        } else if (cell.default_bg && (cell.attrs & terminal::kAttrReverse) == 0) {
+            out.emplace_back();
+        } else {
+            const ImU32 c = colors_of(cell, theme).bg;
+            out.emplace_back(((c >> IM_COL32_R_SHIFT & 0xFFu) << 16) |
+                             ((c >> IM_COL32_G_SHIFT & 0xFFu) << 8) | (c >> IM_COL32_B_SHIFT & 0xFFu));
+        }
+    }
+    return out;
+}
+
 bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSet& fonts,
                         bool request_focus) {
     const auto snap_ptr = source.snapshot();
@@ -1168,19 +1219,15 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     const terminal::ScreenSnapshot& snap = *snap_ptr;
 
     ImGui::PushFont(fonts.mono, fonts.mono_size);
-    // The real advance, not CalcTextSize (which rounds widths up: 12.09 px became 13 px and the
-    // cursor drifted right of the text). The mono font uses PixelSnapH, so this is integral.
-    // The cell width and line height multipliers are clamped to 0.8..2; in a taller cell the
-    // text sits centred vertically.
     Frame f;
     f.font = ImGui::GetFont();
     f.font_size = ImGui::GetFontSize();
     f.baked = ImGui::GetFontBaked();
-    f.cell_w = std::max(1.0f, std::round(f.baked->GetCharAdvance(static_cast<ImWchar>('M')) *
-                                         std::clamp(cell_width, 0.8f, 2.0f)));
-    const float text_h = std::round(ImGui::GetTextLineHeight());
-    f.cell_h = std::max(1.0f, std::round(text_h * std::clamp(line_height, 0.8f, 2.0f)));
-    f.text_dy = std::floor((f.cell_h - text_h) * 0.5f);
+    const CellSize cell = current_cell(cell_width, line_height);
+    f.cell_w = cell.w;
+    f.cell_h = cell.h;
+    // In a taller cell the text sits centred vertically.
+    f.text_dy = std::floor((f.cell_h - std::round(ImGui::GetTextLineHeight())) * 0.5f);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     handle_resize(source, grid_for_area(avail.x, avail.y, f.cell_w, f.cell_h), snap);
@@ -1269,7 +1316,8 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     // Paint.
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(f.origin, f.area_max, true);
-    dl->AddRectFilled(f.origin, f.area_max, theme.default_bg);
+    if (theme.fill_background)
+        dl->AddRectFilled(f.origin, f.area_max, theme.default_bg);
     std::string scratch;
     if (hist)
         paint_history_rows(dl, f, snap, *hist, scratch);

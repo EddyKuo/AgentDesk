@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -89,6 +90,9 @@ public:
     // nullptr when held. `taking_over`: the holder is handing over to us; Windows shares the name
     // with it, elsewhere the lock is free once it has exited (nullptr until then).
     static std::unique_ptr<InstanceLock> try_acquire(const std::string& name, bool taking_over = false);
+    // Only one holder of `file` (created when missing, left empty), whoever has it: any sign-in of any
+    // user. nullptr when held; throws std::system_error when the file cannot be locked at all.
+    static std::unique_ptr<InstanceLock> try_acquire_file(const std::filesystem::path& file);
     ~InstanceLock();
     InstanceLock(const InstanceLock&) = delete;
     InstanceLock& operator=(const InstanceLock&) = delete;

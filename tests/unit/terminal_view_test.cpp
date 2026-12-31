@@ -1,13 +1,18 @@
-// TerminalView drawn without a window: what a mouse drag paints.
+// TerminalView drawn without a window: what a mouse drag paints, and which keys reach the program.
 #include "agentdesk/ui/terminal_view.hpp"
 
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <memory>
+#include <string>
+#include <variant>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <imgui.h>
+
+#include "agentdesk/ui/imgui_adapter.hpp"
 
 using namespace agentdesk;
 
@@ -26,9 +31,11 @@ public:
         snap_ = std::make_shared<const terminal::ScreenSnapshot>(e.snapshot());
     }
     [[nodiscard]] std::shared_ptr<const terminal::ScreenSnapshot> snapshot() const override { return snap_; }
-    void send(host::InputEvent /*input*/) override {}
+    void send(host::InputEvent input) override { sent.push_back(std::move(input)); }
     void resize(int /*rows*/, int /*cols*/) override {}
     [[nodiscard]] bool can_input() const override { return true; }
+
+    std::vector<host::InputEvent> sent;
 
 private:
     std::shared_ptr<const terminal::ScreenSnapshot> snap_;
@@ -116,6 +123,53 @@ protected:
     float cell_w_ = 1;
 };
 
+// The keyboard as the Windows shell feeds it: each key-down message is noted, then ImGui's backend
+// queues the key and, for a printable one, its character.
+class TerminalViewKeys : public TerminalViewDrag {
+protected:
+    void SetUp() override {
+        TerminalViewDrag::SetUp();
+        drag(0, 0);  // a click: the terminal takes the keyboard
+        release();
+        source_.sent.clear();
+    }
+    static void message_down(ImGuiKey key, bool repeat, unsigned int character) {
+        ui::adapter::note_key_down(key, repeat);
+        if (key != ImGuiKey_None)
+            ImGui::GetIO().AddKeyEvent(key, true);
+        if (character != 0)
+            ImGui::GetIO().AddInputCharacter(character);
+    }
+    static void message_up(ImGuiKey key) { ImGui::GetIO().AddKeyEvent(key, false); }
+    void frames(int n) {
+        for (int i = 0; i < n; ++i)
+            frame();
+    }
+    // The loop draws nothing while idle: the next frame covers all of that time.
+    void frame_after_idle(float seconds) {
+        ImGui::GetIO().DeltaTime = seconds;
+        frame();
+        ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+    }
+    // Enter goes down and its key-up never arrives.
+    void press_enter_and_lose_the_key_up() {
+        message_down(ImGuiKey_Enter, false, '\r');
+        frames(3);
+        ASSERT_EQ(sent(), "<enter>");
+    }
+    [[nodiscard]] std::string sent() const {
+        std::string out;
+        for (const auto& input : source_.sent) {
+            if (const auto* key = std::get_if<host::KeyInput>(&input))
+                out += key->key == terminal::Key::kEnter ? "<enter>" : "<key>";
+            else if (const auto* text = std::get_if<host::TextInput>(&input))
+                for (const char32_t c : text->text)
+                    out += c < 0x80 ? static_cast<char>(c) : '?';
+        }
+        return out;
+    }
+};
+
 }  // namespace
 
 TEST_F(TerminalViewDrag, WideCharactersArePaintedWholeWhicheverHalfTheDragEndsOn) {
@@ -135,4 +189,100 @@ TEST_F(TerminalViewDrag, WideCharactersArePaintedWholeWhicheverHalfTheDragEndsOn
 TEST_F(TerminalViewDrag, NarrowCharactersArePaintedCellByCell) {
     drag(5, 6);
     EXPECT_EQ(painted(), (std::pair{5, 7}));
+}
+
+TEST_F(TerminalViewDrag, ShiftClickMovesTheSelectionsEnd) {
+    auto shift = [](bool down) { ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, down); };
+    auto press_at = [&](int col) {
+        move_to(static_cast<float>(col) + 0.5f);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frame();
+    };
+    drag(5, 6);
+    release();
+    shift(true);
+    press_at(8);
+    EXPECT_EQ(painted(), (std::pair{5, 9}));
+    release();
+    press_at(0);  // before the start: the selection turns around it
+    EXPECT_EQ(painted(), (std::pair{0, 6}));
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frame();
+    shift(false);
+    press_at(0);  // at once: not a double click, which would select the word
+    EXPECT_EQ(painted(), (std::pair{-1, -1}));
+}
+
+TEST_F(TerminalViewKeys, AStuckEnterIsNotSentWithTheNextCharacter) {
+    press_enter_and_lose_the_key_up();
+    message_down(ImGuiKey_X, false, 'x');
+    frame_after_idle(2.0f);
+    frames(3);
+    EXPECT_EQ(sent(), "<enter>x");
+    EXPECT_FALSE(ImGui::IsKeyDown(ImGuiKey_Enter));  // dialogs' text fields see it released too
+}
+
+TEST_F(TerminalViewKeys, AStuckEnterIsNotSentWithInputMethodText) {
+    press_enter_and_lose_the_key_up();
+    message_down(ImGuiKey_None, false, 0);  // VK_PROCESSKEY: the input method took the key
+    frame_after_idle(2.0f);
+    ImGui::GetIO().AddInputCharacter(0x4E2D);  // the committed character
+    frames(3);
+    EXPECT_EQ(sent(), "<enter>?");
+}
+
+TEST_F(TerminalViewKeys, AStuckEnterIsNotRepeatedByRedraws) {
+    press_enter_and_lose_the_key_up();
+    for (int i = 0; i < 5; ++i)
+        frame_after_idle(0.5f);  // the program's output wakes the window
+    EXPECT_EQ(sent(), "<enter>");
+}
+
+TEST_F(TerminalViewKeys, EnterWorksAgainAfterItsKeyUpWasLost) {
+    press_enter_and_lose_the_key_up();
+    message_down(ImGuiKey_Enter, false, '\r');
+    frame_after_idle(2.0f);
+    frames(3);
+    EXPECT_EQ(sent(), "<enter><enter>");
+}
+
+TEST_F(TerminalViewKeys, AHeldKeyRepeatsWhenTheSystemSaysSo) {
+    message_down(ImGuiKey_Enter, false, '\r');
+    frames(3);
+    for (int i = 0; i < 3; ++i) {
+        message_down(ImGuiKey_Enter, true, '\r');
+        frames(2);
+    }
+    message_up(ImGuiKey_Enter);
+    frames(3);
+    EXPECT_EQ(sent(), "<enter><enter><enter><enter>");
+}
+
+TEST_F(TerminalViewKeys, FastTypingKeepsEveryKeyInOrder) {
+    // Keys overlap (the next goes down before the last is up) and arrive in one go.
+    message_down(ImGuiKey_A, false, 'a');
+    message_down(ImGuiKey_B, false, 'b');
+    message_up(ImGuiKey_A);
+    message_up(ImGuiKey_B);
+    message_down(ImGuiKey_Enter, false, '\r');
+    message_up(ImGuiKey_Enter);
+    message_down(ImGuiKey_C, false, 'c');
+    message_up(ImGuiKey_C);
+    int n = 0;
+    while (ui::adapter::input_pending() && n < 50) {
+        frame();
+        ++n;
+    }
+    EXPECT_LT(n, 50);
+    EXPECT_EQ(sent(), "ab<enter>c");
+}
+
+TEST_F(TerminalViewKeys, HeldModifiersSurviveOtherKeyPresses) {
+    message_down(ImGuiKey_LeftShift, false, 0);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+    message_down(ImGuiKey_X, false, 'X');
+    frames(3);
+    EXPECT_TRUE(ImGui::IsKeyDown(ImGuiKey_LeftShift));
+    EXPECT_TRUE(ImGui::GetIO().KeyShift);
+    EXPECT_EQ(sent(), "X");
 }

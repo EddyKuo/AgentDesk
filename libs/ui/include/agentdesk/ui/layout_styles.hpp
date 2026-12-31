@@ -14,7 +14,7 @@
 namespace agentdesk::ui::styles {
 
 // The style a mod name selects ("mac", "terminals", "classic", "focus", "stage", "inbox",
-// "review", "pair", "garden"), or
+// "review", "pair", "garden", "sheet"), or
 // "" for a mod that selects none (workspace parts, the person's own mods).
 std::string_view style_of_mod(std::string_view mod);
 
@@ -64,6 +64,10 @@ struct PaneLook {
     layout::Line focus{1.0f, "accent"};
     float header = 30.0f;  // header height, design px
     float gap = 8.0f;      // between panes, design px
+    bool focus_lone = true;  // whether the only pane on screen shows the focus line
+    float veil = 0.0f;       // how much the panes that aren't selected fade, 0 to 1
+    std::optional<layout::Corners> corners;  // cut over the pane, terminal included
+    bool program_background = false;         // the header takes a full-screen program's background
 };
 PaneLook pane_look(std::string_view style, const layout::PaneFrame* frame);
 

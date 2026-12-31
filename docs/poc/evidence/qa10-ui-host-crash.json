@@ -1,11 +1,12 @@
 ﻿{
-    "checked_at":  "2026-11-18T07:23:48.5399896Z",
+    "checked_at":  "2026-12-31T02:33:23.7001423Z",
     "ui_exit_code":  0,
     "child_killed_with_host":  true,
     "ui_reconnected":  true,
     "new_host_instance":  true,
-    "session_marked_lost":  true,
-    "session_state":  "Lost",
-    "session_not_controller":  true,
+    "session_marked_lost":  false,
+    "session_state":  "Running",
+    "session_program":  "pwsh",
+    "session_controller":  true,
     "pass":  true
 }

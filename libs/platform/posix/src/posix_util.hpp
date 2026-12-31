@@ -53,6 +53,11 @@ std::pair<UniqueFd, UniqueFd> make_pipe();
 
 // The current environment with overrides applied ("NAME=value"); an empty value removes NAME.
 std::vector<std::string> make_environment(const std::map<std::string, std::string>& overrides);
+// `vars` alone as "NAME=value" strings.
+std::vector<std::string> environment_of(const std::map<std::string, std::string>& vars);
+
+std::string login_shell();              // the account's shell, else $SHELL; "" when neither is known
+std::filesystem::path user_temp_dir();  // the per-user temporary folder
 
 // NULL-terminated char* arrays pointing into strings that must outlive them.
 std::vector<char*> c_string_array(std::vector<std::string>& strings);

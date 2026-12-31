@@ -1,9 +1,32 @@
 // The only file that uses imgui_internal.h; see imgui_adapter.hpp.
 #include "agentdesk/ui/imgui_adapter.hpp"
 
+#include <array>
+
 #include <imgui_internal.h>
 
 namespace agentdesk::ui::adapter {
+
+namespace {
+
+constexpr int kKeyboardKeys = ImGuiKey_GamepadStart - ImGuiKey_NamedKey_BEGIN;
+
+// What the shell's key-down messages say about repeats (note_key_down). UI thread only.
+struct SystemKeys {
+    bool reported = false;                          // this shell calls note_key_down
+    std::array<int, kKeyboardKeys> repeat_frame{};  // the frame that takes the key's last repeat
+} g_system_keys;
+
+// The key's state once everything in ImGui's queue is handled.
+bool down_after_queue(const ImGuiContext& g, ImGuiKey key) {
+    for (int i = g.InputEventsQueue.Size - 1; i >= 0; --i)
+        if (const ImGuiInputEvent& e = g.InputEventsQueue[i];
+            e.Type == ImGuiInputEventType_Key && e.Key.Key == key)
+            return e.Key.Down;
+    return ImGui::IsKeyDown(key);
+}
+
+}  // namespace
 
 GridItem grid_item(const char* str_id, ImVec2 min, ImVec2 max, bool request_focus) {
     GridItem out;
@@ -50,10 +73,37 @@ void set_ime_caret(ImVec2 caret_top_left, float line_height) {
     g.PlatformImeData.ViewportId = ImGui::GetWindowViewport()->ID;
 }
 
+void note_key_down(ImGuiKey key, bool repeat) {
+    g_system_keys.reported = true;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    for (int i = 0; i < kKeyboardKeys; ++i) {
+        const auto k = static_cast<ImGuiKey>(ImGuiKey_NamedKey_BEGIN + i);
+        if (k >= ImGuiKey_LeftCtrl && k <= ImGuiKey_RightSuper)
+            continue;  // modifiers stay held while other keys are pressed
+        if (!down_after_queue(g, k))
+            continue;
+        if (k == key && repeat)
+            g_system_keys.repeat_frame[static_cast<std::size_t>(i)] = g.FrameCount + 1;
+        else
+            ImGui::GetIO().AddKeyEvent(k, false);
+    }
+}
+
+bool input_pending() {
+    return ImGui::GetCurrentContext()->InputEventsQueue.Size > 0;
+}
+
 bool key_pressed_owned(ImGuiKey key, const char* str_id) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const ImGuiID id = window->GetID(str_id);
-    return ImGui::IsKeyPressed(key, ImGuiInputFlags_Repeat, id);
+    if (!g_system_keys.reported)
+        return ImGui::IsKeyPressed(key, ImGuiInputFlags_Repeat, id);
+    if (ImGui::IsKeyPressed(key, ImGuiInputFlags_None, id))
+        return true;
+    const int i = key - ImGuiKey_NamedKey_BEGIN;
+    return i >= 0 && i < kKeyboardKeys &&
+           g_system_keys.repeat_frame[static_cast<std::size_t>(i)] == ImGui::GetFrameCount() &&
+           ImGui::IsKeyDown(key) && ImGui::TestKeyOwner(key, id);
 }
 
 void release_keyboard() {
@@ -77,6 +127,24 @@ bool topmost_modal(WindowBox& out) {
     out.max = ImVec2(w->Pos.x + w->Size.x, w->Pos.y + w->Size.y);
     out.rounding = w->WindowRounding;
     out.draw_list = w->DrawList;
+    return true;
+}
+
+bool pointer_elsewhere() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiWindow* here = ImGui::GetCurrentWindowRead();
+    return g.HoveredWindow != nullptr && here != nullptr && g.HoveredWindow->RootWindow != here->RootWindow;
+}
+
+void keep_window_on_top() {
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+}
+
+bool close_popups_here() {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.OpenPopupStack.Size <= g.BeginPopupStack.Size)
+        return false;
+    ImGui::ClosePopupToLevel(g.BeginPopupStack.Size, true);
     return true;
 }
 

@@ -167,10 +167,12 @@ struct ProcessSpec {
     std::vector<std::string> args;
     std::filesystem::path cwd;  // empty: inherit
     std::map<std::string, std::string> env_overrides;
+    bool clean_environment = false;  // env_overrides is the whole environment
     bool pipe_stdin = false;
     bool pipe_stdout = true;
     bool merge_stderr = false;
     bool end_with_parent = true;  // Windows: kill-on-close job; macOS: own process group, killed in ~Process
+    bool own_session = false;     // macOS: setsid, away from the launcher's terminal
 };
 
 // A child that is not a terminal. Never inherits anything except the pipes it asked for.
@@ -209,6 +211,9 @@ struct DetachedResult {
     bool dies_with_launcher = false;  // Windows only: breakaway denied inside a kill-on-close job
 };
 DetachedResult spawn_detached(const std::filesystem::path& exe, const std::vector<std::string>& args);
+// The same, with `environment` as its whole environment (agent-host gets login_environment()).
+DetachedResult spawn_detached_with(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                                   const std::map<std::string, std::string>& environment);
 
 // PATH lookup without running anything (Windows: SearchPathW + app execution aliases).
 std::optional<std::filesystem::path> find_executable(std::string_view name);

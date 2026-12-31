@@ -35,10 +35,34 @@ COORD to_coord(PtySize size) {
 
 }  // namespace
 
-std::wstring make_environment_block(const std::map<std::wstring, std::wstring>& overrides) {
-    // Case-insensitive keys, as Windows treats environment variable names.
-    std::map<std::wstring, std::pair<std::wstring, std::wstring>> vars;  // lower(name) -> (name, value)
+namespace {
 
+// Case-insensitive keys, as Windows treats environment variable names: lower(name) -> (name, value).
+using Variables = std::map<std::wstring, std::pair<std::wstring, std::wstring>>;
+
+void apply(Variables& vars, const std::map<std::wstring, std::wstring>& changes) {
+    for (const auto& [name, value] : changes) {
+        if (value.empty())
+            vars.erase(lower(name));
+        else
+            vars[lower(name)] = {name, value};
+    }
+}
+
+std::wstring to_block(const Variables& vars) {
+    std::wstring block;
+    for (const auto& [key, entry] : vars)
+        block.append(entry.first).append(L"=").append(entry.second).push_back(L'\0');
+    if (block.empty())
+        block.push_back(L'\0');  // an empty block is two terminators
+    block.push_back(L'\0');
+    return block;
+}
+
+}  // namespace
+
+std::wstring make_environment_block(const std::map<std::wstring, std::wstring>& overrides) {
+    Variables vars;
     LPWCH current = ::GetEnvironmentStringsW();
     if (current == nullptr) {
         throw_last_error("GetEnvironmentStringsW");
@@ -55,20 +79,14 @@ std::wstring make_environment_block(const std::map<std::wstring, std::wstring>& 
     }
     ::FreeEnvironmentStringsW(current);
 
-    for (const auto& [name, value] : overrides) {
-        if (value.empty()) {
-            vars.erase(lower(name));
-        } else {
-            vars[lower(name)] = {name, value};
-        }
-    }
+    apply(vars, overrides);
+    return to_block(vars);
+}
 
-    std::wstring block;
-    for (const auto& [key, entry] : vars) {
-        block.append(entry.first).append(L"=").append(entry.second).push_back(L'\0');
-    }
-    block.push_back(L'\0');
-    return block;
+std::wstring environment_block_of(const std::map<std::wstring, std::wstring>& wanted) {
+    Variables vars;
+    apply(vars, wanted);
+    return to_block(vars);
 }
 
 PtyProcess::PtyProcess(const ConPtyApi& api, PtyOutputSink on_output)

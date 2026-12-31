@@ -5,9 +5,11 @@ agentdesk_library(agentdesk_platform
     src/text.cpp
     src/pty_posix.cpp
     src/proc_info_macos.cpp
+    src/resume_macos.cpp
     src/process_posix.cpp
     src/ipc_unix.cpp
     src/system_macos.cpp
+    src/login_environment_posix.cpp
     src/dynamic_library_posix.cpp)
 add_library(agentdesk::platform ALIAS agentdesk_platform)
 target_include_directories(agentdesk_platform PUBLIC

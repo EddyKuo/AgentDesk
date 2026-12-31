@@ -25,6 +25,7 @@
 #include "agentdesk/platform/win/command_line.hpp"
 #include "agentdesk/platform/win/error.hpp"
 #include "agentdesk/platform/win/job.hpp"
+#include "agentdesk/ui/update_checker.hpp"
 #include "agentdesk/ui/updates.hpp"
 
 namespace fs = std::filesystem;
@@ -158,17 +159,15 @@ std::string make_zip(const fs::path& work, const std::string& version) {
 TEST(Updates, FailedCheckClearsSuccessAndRecoveryRecordsANewTime) {
     Server server({{"/app/latest.json", R"({"version":"0.1.0"})"}}, "/app/latest.json");
     const fs::path home = temp_dir(L"agentdesk-offline-check");
-    auto checked = up::checked_at(true, 100);
-    EXPECT_EQ(checked, 100u);
-    const auto failed = up::check_from(home, server.url(), "0.1.0");
-    EXPECT_FALSE(failed.ok) << "a dropped connection must fail";
-    checked = up::checked_at(failed.ok, 200);
-    EXPECT_FALSE(checked.has_value());
-    const auto recovered = up::check_from(home, server.url(), "0.1.0");
-    EXPECT_TRUE(recovered.ok) << recovered.error;
-    EXPECT_FALSE(recovered.version.has_value());
-    checked = up::checked_at(recovered.ok, 300);
-    EXPECT_EQ(checked, 300u);
+    up::Checker checker;
+    checker.start({home, server.url() + "/app/latest.json", "0.1.0", {}, {}});
+    EXPECT_EQ(checker.check(false), up::kRetry) << "a dropped connection must fail";
+    EXPECT_FALSE(checker.view().checked.has_value());
+    EXPECT_TRUE(checker.view().check_failed);
+    EXPECT_EQ(checker.check(false), up::kEvery);
+    EXPECT_TRUE(checker.view().checked.has_value());
+    EXPECT_FALSE(checker.view().check_failed);
+    EXPECT_FALSE(checker.view().available.has_value()) << "the same version";
     ASSERT_GE(server.requests.size(), 2u);
     EXPECT_EQ(server.requests[0], "/app/latest.json");
 }
@@ -212,14 +211,17 @@ TEST(Updates, ANewerReleaseIsStagedThenSwapped) {
                                  archive.url() + R"(/app/0.2.0/AgentDesk-0.2.0-win-x64.zip","sha256":")" +
                                  up::sha256(zip) + R"("}}})";
     Server release({{"/app/latest.json", manifest}});
-    const auto found = up::check_from(root, release.url(), "0.1.0");
-    ASSERT_TRUE(found.ok) << found.error;
-    EXPECT_EQ(found.version, std::optional<std::string>("0.2.0"));
+    up::Checker checker;
+    checker.start({root, release.url() + "/app/latest.json", "0.1.0", {}, {}});
+    EXPECT_EQ(checker.check(false), up::kEvery) << checker.view().error.value_or("");
+    EXPECT_EQ(checker.view().ready, std::optional<std::string>("0.2.0"));
+    EXPECT_FALSE(checker.view().available.has_value()) << "it is ready, so no longer offered";
     EXPECT_EQ(read(up::beside(root, L".new.json")), R"({"version":"0.2.0"})");
     EXPECT_FALSE(fs::exists(up::beside(root, L".download")));
     // Found again: the stage is used, nothing is downloaded.
-    const auto again = up::check_from(root, release.url(), "0.1.0");
-    EXPECT_EQ(again.version, std::optional<std::string>("0.2.0"));
+    checker.check(false);
+    EXPECT_EQ(checker.view().ready, std::optional<std::string>("0.2.0"));
+    EXPECT_EQ(archive.requests.size(), 1u);
     std::string error;
     ASSERT_TRUE(up::swap(root, &error)) << error;
     EXPECT_EQ(read(root / L"fake-version.txt"), "0.2.0");
@@ -241,9 +243,71 @@ TEST(Updates, AChecksumMismatchStagesNothing) {
     const std::string manifest = R"({"version":"0.2.0","targets":{"windows-x86_64":{"url":")" +
                                  archive.url() + R"(/a.zip","sha256":")" + std::string(64, '0') + R"("}}})";
     Server release({{"/app/latest.json", manifest}});
-    const auto found = up::check_from(root, release.url(), "0.1.0");
-    EXPECT_FALSE(found.ok);
-    EXPECT_EQ(found.error, "the download is damaged (checksum mismatch)");
+    up::Checker checker;
+    checker.start({root, release.url() + "/app/latest.json", "0.1.0", {}, {}});
+    EXPECT_EQ(checker.check(false), up::kRetry);
+    EXPECT_EQ(checker.view().error,
+              std::optional<std::string>("the download is damaged (checksum mismatch)"));
+    EXPECT_EQ(checker.view().available, std::optional<std::string>("0.2.0")) << "Try again is offered";
+    EXPECT_FALSE(fs::exists(up::beside(root, L".new")));
+    EXPECT_FALSE(fs::exists(up::beside(root, L".download")));
+    fs::remove_all(work);
+}
+
+// Notify only: a new version is offered, and nothing is downloaded until Download is pressed.
+// Off: not even the look happens unless someone asks for it.
+TEST(Updates, NotifyAndOffLeaveTheDownloadToThePerson) {
+    const fs::path work = temp_dir(L"agentdesk-update-notify");
+    fs::remove_all(work);
+    fs::create_directories(work);
+    const std::string zip = make_zip(work, "0.2.0");
+    const fs::path root = work / L"AgentDesk-0.1.0-win-x64";
+    put_fake_ui(root, "0.1.0");
+    Server archive({{"/a.zip", zip}});
+    const std::string manifest = R"({"version":"0.2.0","targets":{"windows-x86_64":{"url":")" +
+                                 archive.url() + R"(/a.zip","sha256":")" + up::sha256(zip) + R"("}}})";
+    Server release({{"/app/latest.json", manifest}});
+    up::Checker checker;
+    checker.set_mode(up::Mode::kOff);
+    checker.start({root, release.url() + "/app/latest.json", "0.1.0", {}, {}});
+    checker.check(false);
+    EXPECT_TRUE(release.requests.empty());
+    EXPECT_FALSE(checker.view().checked.has_value());
+    checker.check(true);  // Check now
+    EXPECT_EQ(checker.view().available, std::optional<std::string>("0.2.0"));
+
+    checker.set_mode(up::Mode::kNotify);
+    checker.check(false);
+    EXPECT_EQ(checker.view().to_announce(), std::optional<std::string>("0.2.0"));
+    EXPECT_FALSE(checker.view().ready.has_value());
+    EXPECT_TRUE(archive.requests.empty());
+    EXPECT_FALSE(fs::exists(up::beside(root, L".new")));
+
+    ASSERT_EQ(checker.download(), up::Checker::Answer::kStarted);
+    EXPECT_TRUE(checker.view().downloading);
+    const auto next = checker.next_action(std::chrono::steady_clock::now() + std::chrono::hours(1));
+    ASSERT_TRUE(next.download.has_value());
+    std::string error;
+    ASSERT_TRUE(checker.stage(*next.download, true, &error)) << error;
+    EXPECT_EQ(checker.view().ready, std::optional<std::string>("0.2.0"));
+    EXPECT_FALSE(checker.view().downloading);
+    EXPECT_EQ(checker.download(), up::Checker::Answer::kNothing) << "already here";
+    fs::remove_all(work);
+}
+
+// Automatic, switched off while the download runs: what arrives is thrown away.
+TEST(Updates, ADownloadNobodyAskedForStopsWithTheMode) {
+    const fs::path work = temp_dir(L"agentdesk-update-stopped");
+    fs::remove_all(work);
+    fs::create_directories(work);
+    const std::string zip = make_zip(work, "0.2.0");
+    const fs::path root = work / L"AgentDesk-0.1.0-win-x64";
+    put_fake_ui(root, "0.1.0");
+    Server archive({{"/a.zip", zip}});
+    const up::Release found{"0.2.0", archive.url() + "/a.zip", up::sha256(zip)};
+    std::string error;
+    EXPECT_TRUE(up::stage_release(root, found, [] { return false; }, &error)) << error;
+    EXPECT_EQ(archive.requests.size(), 1u);
     EXPECT_FALSE(fs::exists(up::beside(root, L".new")));
     EXPECT_FALSE(fs::exists(up::beside(root, L".download")));
     fs::remove_all(work);

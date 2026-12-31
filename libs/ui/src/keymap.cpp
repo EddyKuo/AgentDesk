@@ -128,7 +128,11 @@ void for_each_default(F&& f) {
 
 const std::map<ImGuiKeyChord, std::string>& Keymap::layout_map() const {
     static const std::map<ImGuiKeyChord, std::string> kNone;
-    const auto s = sections_.find("layout:" + layout_);
+    auto s = sections_.find("layout:" + layout_);
+    // Sheet took over from the workspace layout as the default: the keys someone bound for that one
+    // go on working until Sheet has a section of its own.
+    if (s == sections_.end() && layout_ == "sheet")
+        s = sections_.find("layout:workspace");
     return s == sections_.end() ? kNone : s->second;
 }
 
@@ -311,10 +315,9 @@ const char* Keymap::help_group(std::string_view action) {
 }
 
 std::optional<std::string> Keymap::global(ImGuiKeyChord chord) const {
-    if (const auto s = sections_.find("layout:" + layout_); s != sections_.end()) {
-        if (const auto it = s->second.find(chord); it != s->second.end())
-            return it->second == "terminal" ? std::nullopt : std::optional(it->second);
-    }
+    const auto& own = layout_map();
+    if (const auto it = own.find(chord); it != own.end())
+        return it->second == "terminal" ? std::nullopt : std::optional(it->second);
     const auto it = global_.find(chord);
     return it == global_.end() ? std::nullopt : std::optional(it->second);
 }

@@ -113,6 +113,30 @@ TEST(Layout, TabBlocksSayHowTheirPanesAreFramed) {
     EXPECT_EQ(round_trip(n), n);
 }
 
+TEST(Layout, PaneFramesReadAndKeepVeilAndFocusLone) {
+    const auto frame = [](const std::string& pane) {
+        const std::string text =
+            R"({ "id": "main", "type": "block", "content": { "tab": "active", "pane": )" + pane + "} }";
+        return node(text.c_str());
+    };
+    const Node set = frame(R"({ "veil": 0.4, "focus_lone": false })");
+    EXPECT_EQ(set.content.pane->veil, 0.4f);
+    EXPECT_EQ(set.content.pane->focus_lone, false);
+    EXPECT_EQ(round_trip(set), set);
+    const Node unset = frame(R"({ "gap": 8 })");
+    EXPECT_FALSE(unset.content.pane->veil.has_value());
+    EXPECT_FALSE(unset.content.pane->focus_lone.has_value());
+    const std::string text = text_of(unset);
+    EXPECT_EQ(text.find("veil"), std::string::npos);
+    EXPECT_EQ(text.find("focus_lone"), std::string::npos);
+
+    std::string error;
+    EXPECT_FALSE(parse_text(R"({ "id": "main", "type": "block", "content": { "tab": "active",
+      "pane": { "veil": "a lot" } } })",
+                            &error));
+    EXPECT_FALSE(error.empty());
+}
+
 TEST(Layout, DocumentsParseWithTypesSizesAndLooks) {
     const Node n = node(
         R"({ "id": "root", "type": "row", "divider": {"width": 1, "color": "border"}, "window_blur": true,
@@ -246,12 +270,15 @@ TEST(Layout, ShippedLayoutsParseAndNameEveryNode) {
         std::erase(file, '\r');  // a checkout may have CRLF; the compiled-in text is LF
         EXPECT_EQ(file, builtin_text(name)) << name;
     }
+    EXPECT_EQ(kDefaultLayout, "sheet");
     const Node main = builtin("workspace");
     EXPECT_EQ(main.find("sidebar")->size, Span::pixels(268));
     EXPECT_TRUE(main.find("panel")->hidden);
     EXPECT_EQ(main.find("panel-body")->active, "files");
-    EXPECT_EQ(builtin_names(), (std::vector<std::string>{"workspace", "terminals", "stage", "inbox", "review",
-                                                         "pair", "mac", "classic", "garden"}));
+    EXPECT_EQ(main.find("main")->content.pane->veil, kWorkspaceVeil);
+    EXPECT_FALSE(builtin("terminals").find("main")->content.pane->veil.has_value());
+    EXPECT_EQ(builtin_names(), (std::vector<std::string>{"sheet", "workspace", "terminals", "stage", "inbox",
+                                                         "review", "pair", "mac", "classic", "garden"}));
     EXPECT_EQ(builtin("tiling"), main);  // removed layouts fall back to the workspace's tree
     EXPECT_EQ(builtin("cockpit"), main);
     EXPECT_EQ(builtin("mission"), main);  // Stage replaced Mission Control (settings say so)

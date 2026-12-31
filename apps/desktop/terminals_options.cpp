@@ -150,22 +150,20 @@ bool terminals_gapless(const App::State& s) {
 bool look_terminals_options(App::State& s) {
     bool changed = false;
     auto& st = s.settings.styles;
-    settings_row(s, tr("terminals.square.label"), tr("terminals.square.note"), px(36), px(20));
-    if (settings_toggle("##tm-square", st.terminals_square)) {
-        st.terminals_square = !st.terminals_square;
-        changed = true;
-    }
-    settings_row_done(s);
+    changed |= settings_switch(s, tr("terminals.square.label"), tr("terminals.square.note"), "##tm-square",
+                               st.terminals_square);
     const std::string chord = style_chord_for(s, "terminals.gaps");
     const std::string note =
         chord.empty() ? std::string(tr("terminals.gaps.note")) : trf("terminals.gaps.note_key", {chord});
     settings_row(s, tr("terminals.gaps.label"), note.c_str(), px(36) + tok::gap_m() + px(kStepperW),
                  px(kStepperH));
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + (px(kStepperH) - px(20)) * 0.5f));
     if (settings_toggle("##tm-gaps-on", st.terminals_gaps_on)) {
         st.terminals_gaps_on = !st.terminals_gaps_on;
         changed = true;
     }
-    ImGui::SameLine(0, tok::gap_m());
+    ImGui::SetCursorScreenPos(ImVec2(at.x + px(36) + tok::gap_m(), at.y));
     ImGui::BeginDisabled(!st.terminals_gaps_on);
     if (stepper(s, "tm-gaps", st.terminals_gaps, 2.0f, 0.0f, 24.0f, "%.0f px"))
         changed = true;

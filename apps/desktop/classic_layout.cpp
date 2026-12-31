@@ -916,19 +916,13 @@ void classic_layout_preview(ImDrawList* d, ImVec2 a, ImVec2 size) {
 bool look_classic_options(App::State& s) {
     bool changed = false;
     auto& st = s.settings.styles;
-    settings_row(s, tr("classic.settings.effects"), tr("classic.settings.effects.note"), px(240), px(32));
-    if (segmented(s, "##classic-effects", st.classic_effects,
-                  {{"off", tr("common.off")},
-                   {"light", tr("classic.settings.effects.light")},
-                   {"full", tr("classic.settings.effects.full")}}))
-        changed = true;
-    settings_row_done(s);
-    settings_row(s, tr("classic.settings.mono"), tr("classic.settings.mono.note"), px(36), px(20));
-    if (settings_toggle("##classic-mono", st.classic_mono_terminal)) {
-        st.classic_mono_terminal = !st.classic_mono_terminal;
-        changed = true;
-    }
-    settings_row_done(s);
+    changed |= settings_choice(s, tr("classic.settings.effects"), tr("classic.settings.effects.note"),
+                               "##classic-effects", st.classic_effects,
+                               {{"off", tr("common.off")},
+                                {"light", tr("classic.settings.effects.light")},
+                                {"full", tr("classic.settings.effects.full")}});
+    changed |= settings_switch(s, tr("classic.settings.mono"), tr("classic.settings.mono.note"),
+                               "##classic-mono", st.classic_mono_terminal);
     return changed;
 }
 

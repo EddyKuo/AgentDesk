@@ -104,6 +104,8 @@ void update_view_from_json(SessionView& v, const Json& j) {
         v.agent_app = p->get<std::string>();
     if (const auto p = j.find("parent"); p != j.end() && p->is_string())
         v.parent = p->get<std::string>();
+    if (const auto k = j.find("keep"); k != j.end() && k->is_boolean())
+        v.keep = k->get<bool>();
     if (const auto l = j.find("labels"); l != j.end() && l->is_object()) {
         v.labels.clear();
         for (const auto& [k, val] : l->items())
@@ -499,19 +501,19 @@ bool HostClient::try_connect(bool allow_start) {
     });
     {
         std::lock_guard lock(mutex_);
-        // New host instance: sessions we knew were owned by the old one and are Lost now.
-        // Never re-run anything automatically (design doc 4.3). Unless the new host took them
-        // over in a self-update (design doc 7.4 OQ-09): the host restarts but its programs keep
-        // running, so the sessions are the same ones and are reattached.
+        // New host instance: the programs of the sessions we knew ended with the old one. The new
+        // one's list says which terminals it brought back (design doc 7.12); the others are Lost,
+        // and nothing is re-run from here (4.3). Unless the new host took them over in a self-update
+        // (design doc 7.4 OQ-09): the host restarts but its programs keep running, so the sessions
+        // are the same ones and are reattached.
         const bool took_over = std::find(conn.host_succeeds.begin(), conn.host_succeeds.end(),
                                          instance_id_) != conn.host_succeeds.end();
         if (!instance_id_.empty() && instance_id_ != conn.host_instance_id && !took_over) {
             for (auto& [id, s] : sessions_) {
                 std::lock_guard sl(s->mutex_);
-                s->view_.lost = true;
-                s->view_.process_state = "Lost";
+                s->unsettled_ = true;
                 s->view_.is_controller = false;
-                s->attached_ = false;
+                s->history_.reset();
             }
         }
         for (auto& [id, s] : sessions_) {
@@ -575,6 +577,8 @@ void HostClient::refresh_sessions(ipc::PipeClient& c) {
             if (!s)
                 s = std::make_shared<RemoteSession>(*this, id);
             std::lock_guard sl(s->mutex_);
+            if (std::exchange(s->unsettled_, false))
+                s->view_.lost = false;
             try {
                 update_view_from_json(s->view_, j);
             } catch (const nlohmann::json::exception&) {
@@ -582,6 +586,13 @@ void HostClient::refresh_sessions(ipc::PipeClient& c) {
             }
             if (!s->attached_ && !s->view_.lost)
                 to_attach.push_back(s);
+        }
+        for (const auto& [id, s] : sessions_) {
+            std::lock_guard sl(s->mutex_);
+            if (std::exchange(s->unsettled_, false)) {  // this host never heard of it
+                s->view_.lost = true;
+                s->view_.process_state = "Lost";
+            }
         }
     }
     for (const auto& s : to_attach) {

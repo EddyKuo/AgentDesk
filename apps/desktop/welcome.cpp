@@ -1,5 +1,6 @@
 // The welcome dialog shown on first run: four pages with dots, Back and Next.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
+#include "float_window.hpp"
 #include "overlay_kit.hpp"
 
 namespace agentdesk::desktop {
@@ -103,14 +104,6 @@ bool welcome_header(App::State& s, float w, float h) {
                           px(7));
     draw_icon(s, hd, ui::icon::kClose, fpx(14), ImVec2(close_x + px(13), cy),
               close_hov ? g_pal->text : g_pal->dim);
-    ImGui::SetCursorScreenPos(wp);
-    ImGui::InvisibleButton("##w-drag", ImVec2(std::max(1.0f, close_x - px(4) - wp.x), hh));
-    if (ImGui::IsItemHovered() || ImGui::IsItemActive())
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
-        s.welcome_pos.x += ImGui::GetIO().MouseDelta.x;
-        s.welcome_pos.y += ImGui::GetIO().MouseDelta.y;
-    }
     hd->AddLine(ImVec2(wp.x, wp.y + hh), ImVec2(wp.x + w, wp.y + hh), g_pal->border);
     hd->AddLine(ImVec2(wp.x, wp.y + h - px(kFooterH)), ImVec2(wp.x + w, wp.y + h - px(kFooterH)),
                 g_pal->border);
@@ -396,7 +389,8 @@ bool welcome_footer(App::State& s, float w, float h) {
     primary_button_style(true);
     bool fwd = ImGui::Button(next, ImVec2(px(108), px(30)));
     primary_button_style(false);
-    const bool typing = ImGui::GetIO().WantTextInput;
+    // The keys belong to the welcome only while it is the window in use.
+    const bool typing = ImGui::GetIO().WantTextInput || !float_takes_keys(s);
     if (!typing && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                     (ImGui::IsKeyPressed(ImGuiKey_RightArrow) && page < kPages - 1)))
         fwd = true;
@@ -411,7 +405,7 @@ bool welcome_footer(App::State& s, float w, float h) {
         return false;
     }
     s.settings.welcomed = "finished";
-    ImGui::CloseCurrentPopup();
+    s.welcome_open = false;
     if (s.ws.spaces.empty())
         run_command(s, "space.new");
     return true;
@@ -419,37 +413,21 @@ bool welcome_footer(App::State& s, float w, float h) {
 
 }  // namespace
 
-// Esc or the close button skips the welcome.
+// Esc or the close button skips the welcome. A click beside it doesn't: each page changes what is
+// behind it, which stays in use.
 void draw_welcome(App::State& s) {
-    if (s.show_welcome) {
-        ImGui::OpenPopup("##welcome");
-        s.show_welcome = false;
+    if (std::exchange(s.show_welcome, false)) {
+        s.welcome_open = true;
         s.welcome_page = 0;
-        s.welcome_pos = ImVec2(-1.0f, -1.0f);
+        s.floats.places.erase("welcome");
+        raise_float(s, "welcome");
     }
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (!s.welcome_open)
+        return;
     const ImVec2 size = dialog_size(px(660), px(600));
     const float w = size.x;
     const float h = size.y;
-    if (s.welcome_pos.x < 0.0f)
-        s.welcome_pos =
-            ImVec2(vp->WorkPos.x + (vp->WorkSize.x - w) * 0.5f, vp->WorkPos.y + (vp->WorkSize.y - h) * 0.5f);
-    // Keep the header reachable when the window shrinks.
-    s.welcome_pos.x =
-        std::clamp(s.welcome_pos.x, vp->WorkPos.x - w + px(80), vp->WorkPos.x + vp->WorkSize.x - px(80));
-    s.welcome_pos.y =
-        std::clamp(s.welcome_pos.y, vp->WorkPos.y, vp->WorkPos.y + vp->WorkSize.y - px(kHeaderH));
-    ImGui::SetNextWindowPos(s.welcome_pos);
-    ImGui::SetNextWindowSize(size);
-    push_overlay_style();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(32), px(28)));
-    const bool open = ImGui::BeginPopupModal("##welcome", nullptr,
-                                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar);
-    ImGui::PopStyleVar();
-    pop_overlay_style();
-    if (!open)
-        return;
+    begin_float(s, {.key = "welcome", .size = size, .padding = ImVec2(px(32), px(28))});
     const bool skip = welcome_header(s, w, h);
     bool changed = false;
     switch (s.welcome_page) {
@@ -469,14 +447,16 @@ void draw_welcome(App::State& s) {
     ImGui::Dummy(ImVec2(0, px(20)));
     ImGui::EndChild();
     changed |= welcome_footer(s, w, h);
-    if (skip || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (skip || float_escape(s)) {
         s.settings.welcomed = "skipped";
         changed = true;
-        ImGui::CloseCurrentPopup();
+        s.welcome_open = false;
     }
     if (changed)
         save_settings(s.settings);
-    ImGui::EndPopup();
+    end_float(s);
+    if (!s.welcome_open)
+        float_closed(s, "welcome");
 }
 }  // namespace detail
 

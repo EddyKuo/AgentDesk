@@ -32,10 +32,26 @@ struct TerminalTheme {
     const std::array<ImU32, 16>* ansi = nullptr;
     // Every colour put on one ramp (the Classic layout's monochrome terminal); none: as they are.
     std::optional<classic::MonoRamp> mono;
+    // Whether the view paints default_bg under the grid. False when the pane has painted it
+    // already: with a translucent default_bg, a second coat would make it nearly opaque.
+    bool fill_background = true;
 };
 
 // Most history lines a view fetches for scrolling and search (paged, 200 per request).
 inline constexpr int kMaxScrollback = 5000;
+
+// One character cell in pixels, for the TerminalView multipliers of the same names. Call it inside an
+// ImGui frame.
+struct CellSize {
+    float w = 0.0f;
+    float h = 0.0f;
+};
+CellSize cell_size(const FontSet& fonts, float cell_width, float line_height);
+
+// The background every cell of the screen is drawn with (0xRRGGBB, row by row); nullopt where the
+// terminal's own shows. The right half of a wide character has its left half's.
+std::vector<std::optional<std::uint32_t>> drawn_backgrounds(const terminal::ScreenSnapshot& screen,
+                                                            const TerminalTheme& theme);
 
 // Draws one terminal snapshot as a character grid and turns keyboard/mouse/IME/clipboard input
 // into abstract input events. Owns no session state beyond view concerns (selection, scroll,

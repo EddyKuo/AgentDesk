@@ -3,6 +3,7 @@
 // answers, a reply field, Open and Snooze; agents that finished sit in a quieter list below. The
 // agent opened from a card shows in the pane area beside the queue.
 #include "app_internal.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -836,8 +837,9 @@ float draw_section(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char*
 void queue_keys(App::State& s, const std::vector<const Card*>& items) {
     auto& in = s.inbox;
     const ImGuiIO& io = ImGui::GetIO();
-    if (!in.queue_focus || items.empty() || io.WantTextInput || ImGui::IsAnyItemActive() || io.KeyCtrl ||
-        io.KeyAlt || io.KeySuper || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+    if (!in.queue_focus || float_focused(s) || items.empty() || io.WantTextInput ||
+        ImGui::IsAnyItemActive() || io.KeyCtrl || io.KeyAlt || io.KeySuper ||
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
         return;
     int cur = -1;
     for (std::size_t i = 0; i < items.size(); ++i)
@@ -984,7 +986,8 @@ void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
         in.take_keyboard = false;
     }
     // Who has the keys: a click in the queue gives them to it, a click anywhere else takes them.
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ui::adapter::pointer_elsewhere() &&
+        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         const bool inside = ImGui::IsMouseHoveringRect(pos, end, false);
         in.queue_focus = inside;
         if (inside)

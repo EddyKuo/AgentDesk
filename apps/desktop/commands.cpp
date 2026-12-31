@@ -2,6 +2,7 @@
 // clicks) and the layout commands.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "overlay_kit.hpp"
+#include "float_window.hpp"
 
 #include "agentdesk/ui/command_names.hpp"
 
@@ -490,8 +491,10 @@ Outcome exec_pane_command(App::State& s, const Command& c) {
     } else if (c.name == "pane.zoom") {
         s.ws.toggle_zoom();
     } else if (c.name == "pane.go") {
-        if (s.ws.focus_dir(parse_dir(c.arg), s.pane_area))
+        if (s.ws.focus_dir(parse_dir(c.arg), s.pane_area)) {
             s.focus_view(s.ws.focused_session());
+            s.floats.jump = true;
+        }
     } else if (c.name == "pane.swap") {
         s.ws.swap_dir(parse_dir(c.arg), s.pane_area);
     } else if (c.name == "pane.resize") {
@@ -674,6 +677,10 @@ Outcome exec_agent_command(App::State& s, const Command& c) {
             i = c.name == "agent.next" ? (i + 1) % n : (i <= 0 ? n - 1 : i - 1);
             s.focus(s.agent_order[static_cast<std::size_t>(i)]);
         }
+    } else if (c.name == "agent.select") {
+        // The agent at a place in that same order, 1 = first; a place without one changes nothing.
+        if (const int n = std::atoi(c.arg.c_str()); n >= 1 && n <= static_cast<int>(s.agent_order.size()))
+            s.focus(s.agent_order[static_cast<std::size_t>(n - 1)]);
     } else if (c.name == "agent.focus" || c.name == "session.focus") {
         s.focus(c.arg);
     } else if (c.name == "agent.peek") {
@@ -807,7 +814,7 @@ Outcome exec_worktree_command(App::State& s, const Command& c) {
     return kDone;
 }
 
-// The escape hatch: keys.json set aside, the workspace layout with its sidebar as shipped.
+// The escape hatch: keys.json set aside, the default layout with its sidebar as shipped.
 void reset_to_default_screen(App::State& s) {
     const auto keys = data_dir() / L"keys.json";
     std::error_code ec;
@@ -815,7 +822,7 @@ void reset_to_default_screen(App::State& s) {
         std::filesystem::rename(keys, std::filesystem::path(keys).concat(L".aside"), ec);
     s.keymap = ui::Keymap::defaults();
     s.keymap_errors.clear();
-    s.settings.layout = "workspace";
+    s.settings.layout = lay::kDefaultLayout;
     save_settings(s.settings);
     if (lay::Node* side = s.layout().tree.find("sidebar")) {
         const lay::Node* shipped = s.layout().file.find("sidebar");
@@ -943,20 +950,37 @@ Outcome exec_app_command(App::State& s, const Command& c) {
         s.settings.layout_themes[s.settings.layout] = pair;
         s.settings.theme = p->id;
         save_settings(s.settings);
-    } else if (name == "app.check_updates") {
-        ui::updates::check_now();
+    } else if (name == "app.check_updates" || name == "app.download_update") {
+        // Both work in every update mode.
+        switch (name == "app.check_updates" ? ui::updates::check_now() : ui::updates::download()) {
+            case ui::updates::Answer::kStarted:
+                break;
+            case ui::updates::Answer::kDisabled:
+                return tr("command.error.updates_disabled");
+            case ui::updates::Answer::kNoChecks:
+                return tr("command.error.no_update_checks");
+            case ui::updates::Answer::kNothing:
+                return tr("command.error.no_download");
+        }
+    } else if (name == "app.test_notification") {
+        // Whatever Settings says: the person is here to answer when the system asks for permission.
+        system_notices::post({kTestNotice, tr("notice.system.test.title"), tr("notice.system.test.body")});
     } else if (name == "app.update_core") {
         // `agentctl update` in the background when a new agent-host is waiting or the last try
         // failed. agent-host hands its terminals to the new one; they keep running (design doc
         // 7.4 OQ-09).
+        if (ui::updates::disabled_by_env())
+            return tr("command.error.updates_disabled");
         const auto core = ui::updates::core();
         if (!core.ready && !core.error)
             return tr("command.error.host_up_to_date");
         ui::updates::update_core();
     } else if (name == "app.update") {
         // Puts the downloaded AgentDesk in place and starts it.
+        if (ui::updates::disabled_by_env())
+            return tr("command.error.updates_disabled");
         std::string error;
-        if (!ui::updates::apply(&error)) {
+        if (!ui::updates::apply(ui::updates::Apply::kExplicit, &error)) {
             if (error.empty())
                 return tr("command.error.no_update");
             return trf("command.error.update_replace", {error});
@@ -964,8 +988,9 @@ Outcome exec_app_command(App::State& s, const Command& c) {
         ui::updates::relaunch();
         s.exit_now = true;
     } else if (name == "app.whats_new" || name == "app.feedback") {
-        s.show_notes = true;
-        s.notes_kind = name == "app.whats_new" ? "whats_new" : "feedback";
+        const bool feedback = name == "app.feedback";
+        (feedback ? s.feedback_open : s.whats_new_open) = true;
+        raise_float(s, feedback ? "feedback" : "whats-new");
         s.feedback_note.clear();
         if (name == "app.feedback" && !arg.empty() && s.feedback_buf[0] == '\0')
             std::snprintf(s.feedback_buf, sizeof s.feedback_buf, "%s", arg.c_str());
@@ -1056,7 +1081,7 @@ std::string reset_layout(App::State& s, const std::string& arg) {
     s.layouts = load_layouts(s.settings);
     if (std::none_of(s.layouts.begin(), s.layouts.end(),
                      [&](const LayoutSpec& l) { return l.name == s.settings.layout; }))
-        run_command(s, "layout:workspace");
+        run_command(s, "layout:" + std::string(lay::kDefaultLayout));
     s.toast(trf("command.layout.reset", {which}), aside > 0 ? tr("command.layout.reset.kept") : "", "",
             g_pal->info);
     return {};

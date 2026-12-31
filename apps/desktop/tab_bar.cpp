@@ -193,9 +193,8 @@ Attention tab_attention(App::State& s, const std::vector<std::string>& ids) {
     return ui::most_urgent(atts);
 }
 
-// A tab's label: its name; unnamed, its lead agent's live title, else the pane title, else its
-// number. " Z" marks a zoomed tab; a mod may append a decoration.
-std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids) {
+// Its name; unnamed, its lead agent's live title, else the pane title, else its number.
+std::string tab_name(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids) {
     std::string label = tab.name;
     if (label.empty() && !ids.empty()) {
         const std::string shown_id = lead_pane(s, ids);
@@ -206,7 +205,14 @@ std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vecto
     }
     if (label.empty())
         label = std::to_string(i + 1);
-    if (!tab.zoomed.empty())
+    return label;
+}
+
+// The name, " Z" on a zoomed tab, and what a mod appends.
+std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids,
+                      bool zoom_mark) {
+    std::string label = tab_name(s, tab, i, ids);
+    if (zoom_mark && !tab.zoomed.empty())
         label += " Z";
     if (const auto deco = s.mods->decorate("tab", {{"title", label}, {"sessions", ids}}); !deco.empty())
         label += "  \xC2\xB7 " + deco;
@@ -240,27 +246,6 @@ std::vector<TabItem> measure_tabs(App::State& s, ui::Space& sp) {
         items.push_back({i, w, std::move(label)});
     }
     return items;
-}
-
-// Keeps the active tab in view: clamps the strip's scroll offset and moves it just enough to
-// show the active tab.
-void scroll_to_active_tab(App::State& s, const std::vector<TabItem>& items, int active_tab, float visible) {
-    float total = 0;
-    for (const auto& it : items)
-        total += it.w + px(3);
-    float active_end = 0, active_start = 0, acc = 0;
-    for (const auto& it : items) {
-        if (it.i == active_tab) {
-            active_start = acc;
-            active_end = acc + it.w;
-        }
-        acc += it.w + px(3);
-    }
-    s.tab_scroll = std::clamp(s.tab_scroll, 0.0f, std::max(0.0f, total - visible));
-    if (active_end - s.tab_scroll > visible)
-        s.tab_scroll = active_end - visible;
-    if (active_start < s.tab_scroll)
-        s.tab_scroll = active_start;
 }
 
 }  // namespace
@@ -349,12 +334,15 @@ void draw_tab(App::State& s, ImDrawList* dl, ui::Space& sp, const TabItem& it, I
     ImGui::PopID();
 }
 
+}  // namespace
+
 // The wheel over the strip switches tabs. A mouse notch (|wheel| >= 1) moves one tab; touchpad
 // deltas, in 120ths of a notch, accumulate: the first switch needs 20, later ones 60, at most one
 // switch per 100 ms; a pause of 250 ms or a change of direction starts over.
 void wheel_switch_tabs(App::State& s, ImVec2 a, ImVec2 b) {
     const float wheel = ImGui::GetIO().MouseWheel;
-    if (!ImGui::IsMouseHoveringRect(a, b) || wheel == 0 || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+    if (!ImGui::IsMouseHoveringRect(a, b) || wheel == 0 || ui::adapter::pointer_elsewhere() ||
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
         return;
     const auto now = Clock::now();
     auto& w = s.tab_wheel;
@@ -382,16 +370,165 @@ void wheel_switch_tabs(App::State& s, ImVec2 a, ImVec2 b) {
     }
 }
 
-// The scrolling strip of tabs between x and tabs_right, with drag-to-reorder.
+namespace {
+// ---- tabs out of view
+constexpr const char* kHiddenTabs = "##hiddentabs";
+
+std::string hidden_tabs_label(bool left, int count) {
+    const std::string n = std::to_string(count);
+    return left ? "\xE2\x80\xB9 " + n : n + " \xE2\x80\xBA";  // single angle quotes
+}
+
+}  // namespace
+
+// 7 px either side of the count; 4 px from the tabs, 6 px from what follows on the right.
+float hidden_tabs_width(App::State& s, bool left, int count) {
+    const std::string label = hidden_tabs_label(left, count);
+    return px(14) + s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, label.c_str()).x +
+           (left ? px(4) : px(4) + px(6));
+}
+
+// The pill at one end of the strip: how many tabs are out of view there. A click lists them.
+void draw_hidden_tabs_pill(App::State& s, ImDrawList* dl, const ui::Space& sp, bool left,
+                           const std::vector<int>& hidden, float x, float cy) {
+    const int count = static_cast<int>(hidden.size());
+    const std::string label = hidden_tabs_label(left, count);
+    const ImVec2 size(hidden_tabs_width(s, left, count) - (left ? px(4) : px(10)), px(22));
+    const ImVec2 a(x, cy - size.y * 0.5f);
+    const ImVec2 b(a.x + size.x, a.y + size.y);
+    ImGui::SetCursorScreenPos(a);
+    const bool clicked = ImGui::InvisibleButton(left ? "##more-left" : "##more-right", size);
+    const bool hov = ImGui::IsItemHovered();
+    dl->AddRectFilled(a, b, hov ? g_pal->hover : raised_color(), px(11));
+    const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, label.c_str());
+    dl->AddText(s.fonts.ui_medium, fpx(11.5f), ImVec2(a.x + (size.x - t.x) * 0.5f, cy - t.y * 0.5f),
+                hov ? g_pal->text : g_pal->dim, label.c_str());
+    if (hov)
+        ImGui::SetTooltip("%s", trf("tabbar.hidden_tabs", {std::to_string(count)}).c_str());
+    if (clicked) {
+        s.hidden_tabs.clear();
+        for (const int i : hidden)
+            s.hidden_tabs.push_back(sp.tabs[static_cast<std::size_t>(i)].id);
+        ImGui::OpenPopup(kHiddenTabs);
+        s.hidden_tabs_at = ImVec2(left ? a.x : b.x, b.y + px(4));
+        s.hidden_tabs_left = left;
+    }
+}
+
+namespace {
+// One row of that list: the program's icon, the tab's name and its state. True when picked.
+bool hidden_tab_row(App::State& s, const ui::Tab& tab, int i) {
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const ImVec2 size(ImGui::GetContentRegionAvail().x, px(31));
+    const ImVec2 b(a.x + size.x, a.y + size.y);
+    bool picked = ImGui::InvisibleButton(tab.id.c_str(), size);
+    const bool hov = ImGui::IsItemHovered();
+    bool run = false;
+    const bool on = g_menu_nav.row(false, &run);
+    picked = picked || run;
+    if (on && (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)))
+        ImGui::SetScrollHereY(0.5f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (hov || on)
+        dl->AddRectFilled(a, b, hov ? g_pal->hover : g_pal->selected, px(7));
+    const float cy = a.y + size.y * 0.5f;
+    const auto ids = s.ws.sessions_in(tab);
+    if (const auto v = s.views_by_id.find(ids.empty() ? std::string() : lead_pane(s, ids));
+        v != s.views_by_id.end())
+        program_icon(dl, program_of(v->second), ImVec2(a.x + px(8), cy - px(7)), px(14), g_pal->dim);
+    const Attention att = tab_attention(s, ids);
+    const bool mark = att == Attention::kWorking || att == Attention::kBlocked || att == Attention::kDone;
+    const float text_x = a.x + px(8) + px(14) + px(9);
+    text_clipped(dl, s.fonts.ui, fpx(12.8f), ImVec2(text_x, cy - fpx(12.8f) * 0.6f), g_pal->text,
+                 tab_name(s, tab, i, ids), b.x - px(8) - (mark ? px(12) + px(9) : 0.0f) - text_x);
+    if (att == Attention::kWorking)
+        status_mark(s, dl, b.x - px(8) - px(12), cy, att, true);
+    else if (mark)
+        dl->AddCircleFilled(ImVec2(b.x - px(8) - px(3), cy), px(3),
+                            att == Attention::kBlocked ? g_pal->needs_you : g_pal->done);
+    return picked;
+}
+
+}  // namespace
+
+// The tabs that were out of view when the pill was clicked, in tab order; more than nine scroll.
+void draw_hidden_tabs_menu(App::State& s, ui::Space& sp) {
+    std::vector<int> rows;
+    for (int i = 0; i < static_cast<int>(sp.tabs.size()); ++i)
+        if (std::find(s.hidden_tabs.begin(), s.hidden_tabs.end(), sp.tabs[static_cast<std::size_t>(i)].id) !=
+            s.hidden_tabs.end())
+            rows.push_back(i);
+    const bool scrolls = rows.size() > 9;
+    const float h = scrolls ? px(310) : px(31) * static_cast<float>(rows.size()) + px(10);
+    ImGui::SetNextWindowPos(s.hidden_tabs_at, ImGuiCond_Appearing,
+                            ImVec2(s.hidden_tabs_left ? 0.0f : 1.0f, 0));
+    ImGui::SetNextWindowSize(ImVec2(px(220), h));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(5), px(5)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+    if (ImGui::BeginPopup(kHiddenTabs, scrolls ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoScrollbar)) {
+        menu_keys();
+        int picked = -1;
+        for (const int i : rows)
+            if (hidden_tab_row(s, sp.tabs[static_cast<std::size_t>(i)], i))
+                picked = i;
+        // As a command, which runs after this frame is drawn: the Enter that picked the row must not
+        // reach the terminal it shows.
+        if (picked >= 0)
+            run_command(s, "tab.goto:" + std::to_string(s.ws.active_space) + ":" + std::to_string(picked));
+        if (picked >= 0 || rows.empty())
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(2);
+}
+
+// 36 px over the tabs at an end with more of them, from clear to the bar's colour. The active tab
+// stays clear: its close button may be right there.
+void fade_strip_end(ImDrawList* dl, bool left, float x0, float x1, float active0, float active1, float y0,
+                    float y1) {
+    const ImU32 full = g_pal->sidebar;
+    const ImU32 clear = alpha(full, 0);
+    const float w = px(36);
+    if (left) {
+        const float end = std::min(x0 + w, active0);
+        if (end > x0)
+            dl->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(end, y1), full, clear, clear, full);
+    } else {
+        const float from = std::max(x1 - w, active1);
+        if (from < x1)
+            dl->AddRectFilledMultiColor(ImVec2(from, y0), ImVec2(x1, y1), clear, full, full, clear);
+    }
+}
+
+namespace {
+// The strip of tabs between x and tabs_right, with drag-to-reorder, and at an end with tabs out of
+// view a pill that counts and lists them.
 void draw_tab_strip(App::State& s, ImDrawList* dl, ui::Space& sp, ImVec2 pos, float height, float x,
                     float tabs_right, std::string& close_tab) {
     const float th = px(29);
     const float ty = pos.y + (height - th) * 0.5f;
     const std::vector<TabItem> items = measure_tabs(s, sp);
-    scroll_to_active_tab(s, items, sp.active_tab, tabs_right - x);
+    std::vector<float> widths;
+    for (const auto& it : items)
+        widths.push_back(it.w);
+    const ui::TabStrip strip =
+        ui::place_tabs(widths, px(3), sp.active_tab, tabs_right - x, s.tab_scroll,
+                       [&](bool left, int count) { return hidden_tabs_width(s, left, count); });
+    s.tab_scroll = strip.scroll;
+    const float cy = pos.y + height * 0.5f;
+    const ImVec2 bar_a(x, pos.y);
+    const ImVec2 bar_b(tabs_right, pos.y + height);
+    if (!strip.hidden_left.empty())
+        draw_hidden_tabs_pill(s, dl, sp, true, strip.hidden_left, x, cy);
+    if (!strip.hidden_right.empty())
+        draw_hidden_tabs_pill(s, dl, sp, false, strip.hidden_right, tabs_right - strip.right + px(4), cy);
+    x += strip.left;
+    tabs_right -= strip.right;
     // ImGui::PushClipRect clips hit-testing too: a tab running under "+" must not take its clicks.
     ImGui::PushClipRect(ImVec2(x, pos.y), ImVec2(tabs_right, pos.y + height), true);
     float tx = x - s.tab_scroll;
+    float active0 = tabs_right;
+    float active1 = x;
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     int drop = -1;
     for (const auto& it : items) {
@@ -400,15 +537,25 @@ void draw_tab_strip(App::State& s, ImDrawList* dl, ui::Space& sp, ImVec2 pos, fl
         tx += it.w + px(3);
         if (b.x < x || a.x > tabs_right)
             continue;
+        if (it.i == sp.active_tab) {
+            active0 = a.x;
+            active1 = b.x;
+        }
         draw_tab(s, dl, sp, it, a, b, mouse, drop, close_tab);
     }
+    // The bar's bottom line stays as it is.
+    if (!strip.hidden_left.empty())
+        fade_strip_end(dl, true, x, tabs_right, active0, active1, pos.y, pos.y + height - 1);
+    if (!strip.hidden_right.empty())
+        fade_strip_end(dl, false, x, tabs_right, active0, active1, pos.y, pos.y + height - 1);
     ImGui::PopClipRect();
+    draw_hidden_tabs_menu(s, sp);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         if (s.drag_tab >= 0 && drop >= 0)
             s.ws.move_tab(s.ws.active_space, s.drag_tab, drop);
         s.drag_tab = -1;
     }
-    wheel_switch_tabs(s, ImVec2(x, pos.y), ImVec2(tabs_right, pos.y + height));
+    wheel_switch_tabs(s, bar_a, bar_b);
 }
 
 }  // namespace

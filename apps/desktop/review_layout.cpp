@@ -159,7 +159,8 @@ void draw_head_contents(App::State& s, ImVec2 pos, float w, float h) {
         const float pw = pill(s, dl, 0, cy, t, g_pal->working, true);
         if (right - pw > x + px(120)) {
             pill(s, dl, right - pw, cy, t, g_pal->working, false);
-            if (ImGui::IsMouseHoveringRect(ImVec2(right - pw, cy - px(11)), ImVec2(right, cy + px(11))))
+            if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+                ImGui::IsMouseHoveringRect(ImVec2(right - pw, cy - px(11)), ImVec2(right, cy + px(11))))
                 ImGui::SetTooltip("%s", tr("review.shared_checkout.tip"));
             right -= pw + px(8);
         }
@@ -625,7 +626,8 @@ void draw_commit(App::State& s, ImVec2 pos, ImVec2 size) {
         const auto nl = note.find_first_of("\r\n");
         const std::string line = nl == std::string::npos ? note : note.substr(0, nl) + " \xE2\x80\xA6";
         const float nw = text_clipped(dl, s.fonts.ui, fpx(12), na, col, line, size.x - pad * 2);
-        if (ImGui::IsMouseHoveringRect(na, ImVec2(na.x + nw, na.y + fpx(12) * 1.3f)) && line != note)
+        if (line != note && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+            ImGui::IsMouseHoveringRect(na, ImVec2(na.x + nw, na.y + fpx(12) * 1.3f)))
             ImGui::SetTooltip("%s", note.c_str());
     }
     lock.unlock();

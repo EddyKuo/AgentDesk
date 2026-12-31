@@ -493,8 +493,8 @@ void Workspace::remove(const std::string& session) {
     }
     remove_leaf(tab.root, session);
     std::erase(tab.focus_history, session);
-    if (tab.zoomed == session)
-        tab.zoomed.clear();
+    if (tab.zoomed == session || tab.root.leaf())
+        tab.zoomed.clear();  // one pane left has nothing to be zoomed over
     if (tab.focused == session) {
         // Back to the pane focused before it, else the first.
         const auto rest = sessions_in(tab);
@@ -844,7 +844,8 @@ Workspace Workspace::from_json(const Json& j) {
             tab.name = str_field(t, "name");
             tab.root = node_from_json(field(t, "root"));
             tab.focused = str_field(t, "focused");
-            tab.zoomed = str_field(t, "zoomed");
+            if (!tab.root.leaf())
+                tab.zoomed = str_field(t, "zoomed");
             tab.settled = bool_field(t, "settled");
             if (const Json& pn = field(t, "pane_names"); pn.is_object())
                 for (const auto& [pane, name] : pn.items())

@@ -2,6 +2,7 @@
 // frame, before_new_frame).
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "app_internal.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -80,14 +81,19 @@ void draw_layout_block(App::State& s, const LayoutSpec& l, const lay::Node& n, c
         case lay::Content::Type::kTab: {
             if (l.style == "mac" && s.ws.active_tab() == nullptr)
                 return;  // the desktop says how to start instead (draw_mac_backdrop)
-            // The details pane sits beside the panes when it is on (not in styled layouts).
-            const bool details = l.style.empty() && l.details.value_or(s.settings.details);
-            const float gap = px(8);
+            // The details pane sits beside the panes when it is on (in the layouts with a sidebar like
+            // the workspace one's, not in the other styled ones).
+            const bool sheet = l.style == "sheet";
+            const bool details = (l.style.empty() || sheet) && l.details.value_or(s.settings.details);
+            const float gap = sheet ? sheet_details_gap(s) : px(8);
             const float details_w = details ? std::min(px(320), (r.w + 2 * gap) * 0.3f) : 0.0f;
             const ImVec2 panes(size.x - (details_w > 0 ? details_w + gap : 0.0f), size.y);
             draw_panes(s, pos, panes, connected, n.content.pane ? &*n.content.pane : nullptr);
+            if (details_w > 0 && sheet)
+                sheet_details_backdrop(s, pos.x + panes.x, pos, size);
             if (details_w > 0)
-                draw_details(s, ImVec2(pos.x + panes.x + gap, pos.y), ImVec2(details_w, size.y), connected);
+                draw_details(s, ImVec2(pos.x + panes.x + gap, pos.y), ImVec2(details_w, size.y), connected,
+                             !sheet);
             return;
         }
         case lay::Content::Type::kMod:
@@ -115,7 +121,7 @@ void draw_layout_block(App::State& s, const LayoutSpec& l, const lay::Node& n, c
     } else if (m == "workspace-status") {
         draw_status_bar(s, pos, size.x, size.y);
     } else if (m == "files" || m == "changes") {
-        draw_side_panel(s, pos, size);
+        draw_side_panel(s, pos, size, safe::bool_or(props, "bare", false));
     } else if (draw_style_block(s, n, pos, size)) {
         // a Classic block
     } else if (m == "mac-menubar") {
@@ -153,13 +159,16 @@ void draw_layout_block(App::State& s, const LayoutSpec& l, const lay::Node& n, c
 // (or left to right for angles near 90 / 270). `tree` is the one placed this frame.
 void draw_layout_backgrounds(App::State& s, const LayoutSpec& l, const lay::Node& tree) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool see_through = window_see_through(s);  // the canvas is the blurred desktop
     for (const auto& id : s.placed.order) {
         const lay::Node* n = tree.find(id);
         const lay::Placed& p = s.placed.nodes.at(id);
         const ImVec2 a(p.outer.x, p.outer.y);
         const ImVec2 b(p.outer.right(), p.outer.bottom());
         const float radius = n->radius ? px(*n->radius) : 0.0f;
-        if (l.look_applies && n->background.is_string()) {
+        if (see_through && n->background.is_string() && n->background.get<std::string>() == "canvas") {
+            // nothing: see the root window's background in frame()
+        } else if (l.look_applies && n->background.is_string()) {
             if (const auto c = layout_color(n->background.get<std::string>()))
                 dl->AddRectFilled(a, b, *c, radius);
         } else if (const auto g = l.look_applies ? safe::gradient(n->background) : std::nullopt) {
@@ -184,15 +193,45 @@ void draw_layout_backgrounds(App::State& s, const LayoutSpec& l, const lay::Node
 
 // Separators: the divider line down the middle of each, and a drag handle where the container
 // is resizable (the new sizes are saved when the drag ends).
-void draw_layout_separators(App::State& s, LayoutSpec& l) {
+// `tree`: the layout as shown, with the style's options on it; dragging changes the layout's own.
+void draw_layout_separators(App::State& s, LayoutSpec& l, const lay::Node& tree) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     for (const auto& sep : s.placed.separators) {
-        const lay::Node* c = l.tree.find(sep.container);
+        const lay::Node* c = tree.find(sep.container);
         const bool row = sep.axis == lay::Axis::kRow;
+        const bool drags = sep.resizable && sep.hit.w > 0 && sep.hit.h > 0;
+        bool hovered = false;
+        bool active = false;
+        bool dropped = false;
+        ImGui::PushID(("##sep-" + sep.container + "/" + std::to_string(sep.index)).c_str());
+        if (drags) {
+            ImGui::SetCursorScreenPos(ImVec2(sep.hit.x, sep.hit.y));
+            // Sheet's lines are thinner than their handle, and a panel's own window beside one would
+            // take the half that lies on it: there the handle is a window over both sides.
+            const bool over = l.style == "sheet";
+            if (over) {
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+                ImGui::BeginChild("##grab", ImVec2(sep.hit.w, sep.hit.h), ImGuiChildFlags_None,
+                                  ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav |
+                                      ImGuiWindowFlags_NoSavedSettings);
+                ImGui::PopStyleVar();
+            }
+            ImGui::InvisibleButton("##h", ImVec2(sep.hit.w, sep.hit.h));
+            hovered = ImGui::IsItemHovered();
+            active = ImGui::IsItemActive();
+            dropped = ImGui::IsItemDeactivated();
+            if (over)
+                ImGui::EndChild();
+        }
         if (c != nullptr && c->divider) {
-            if (const auto col = layout_color(c->divider->color)) {
+            if (const auto col = layout_color(c->divider->color_for(hovered, active))) {
                 const float lw = px(c->divider->width);
-                if (row) {
+                if (l.style == "sheet") {
+                    // The panes' own edges touch the line on both sides: it fills its strip exactly.
+                    dl->AddRectFilled(ImVec2(sep.box.x, sep.box.y), ImVec2(sep.box.right(), sep.box.bottom()),
+                                      *col);
+                } else if (row) {
                     const float x = sep.box.x + (sep.box.w - lw) * 0.5f;
                     dl->AddLine(ImVec2(x, sep.box.y), ImVec2(x, sep.box.bottom()), *col, lw);
                 } else {
@@ -201,25 +240,71 @@ void draw_layout_separators(App::State& s, LayoutSpec& l) {
                 }
             }
         }
-        if (!sep.resizable || sep.hit.w <= 0 || sep.hit.h <= 0)
-            continue;
-        ImGui::SetCursorScreenPos(ImVec2(sep.hit.x, sep.hit.y));
-        ImGui::PushID(("##sep-" + sep.container + "/" + std::to_string(sep.index)).c_str());
-        ImGui::InvisibleButton("##h", ImVec2(sep.hit.w, sep.hit.h));
-        const bool active = ImGui::IsItemActive();
-        if (ImGui::IsItemHovered() || active)
+        if (hovered || active)
             ImGui::SetMouseCursor(row ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
         if (active) {
             const ImVec2 m = ImGui::GetIO().MousePos;
             lay::drag(l.tree, sep.container, sep.index, sep.axis, s.placed, row ? m.x : m.y, g_scale);
         }
-        if (ImGui::IsItemDeactivated())
+        if (dropped)
             save_layout_state(l);
         ImGui::PopID();
     }
 }
 
+// Rounded corners of nodes and panes, over everything in them: the colour outside painted over the
+// square ones, then the edge line of the pane that reaches the corner led around the curve. A
+// see-through window keeps them square: a second coat outside would show.
+void draw_layout_corners(App::State& s, const LayoutSpec& l, const lay::Node& tree) {
+    struct Cut {
+        lay::Rect r;
+        const lay::Corners* corners;
+    };
+    std::vector<Cut> cuts;
+    const std::vector<StyleUi::PaneEdge>& panes = s.styles.pane_edges;
+    for (const auto& id : s.placed.order)
+        if (const lay::Node* n = tree.find(id); n->corners)
+            cuts.push_back({s.placed.nodes.at(id).outer, &*n->corners});
+    for (const auto& p : panes)
+        if (p.corners)
+            cuts.push_back({{p.rect.x, p.rect.y, p.rect.w, p.rect.h}, &*p.corners});
+    if (cuts.empty() || !l.look_applies || window_see_through(s))
+        return;
+    const lay::Rect& all = s.placed.nodes.at(tree.id).outer;
+    ImGui::SetCursorScreenPos(ImVec2(all.x, all.y));
+    ImGui::BeginChild("##corners", ImVec2(all.w, all.h), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground |
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (const Cut& cut : cuts) {
+        const auto outside = layout_color(cut.corners->outside);
+        if (!outside)
+            continue;
+        const lay::Rect& r = cut.r;
+        for (int i = 0; i < 4; ++i) {  // top left, top right, bottom right, bottom left
+            const bool right = i == 1 || i == 2;
+            const bool below = i >= 2;
+            const ImVec2 at(right ? r.right() : r.x, below ? r.bottom() : r.y);
+            const ImVec2 in(right ? -1.0f : 1.0f, below ? -1.0f : 1.0f);
+            const float radius =
+                std::min(px(std::min(cut.corners->radii[static_cast<std::size_t>(i)], 13.0f)),
+                         std::floor(std::min(r.w, r.h) * 0.5f));
+            if (radius <= 0.0f)
+                continue;
+            corner_wedge(dl, at, radius, in, *outside);
+            for (const auto& p : panes) {
+                const ImVec2 corner(right ? p.rect.x + p.rect.w : p.rect.x,
+                                    below ? p.rect.y + p.rect.h : p.rect.y);
+                if (p.width > 0.0f && std::abs(corner.x - at.x) < 1.0f && std::abs(corner.y - at.y) < 1.0f)
+                    corner_line(dl, at, radius, in, p.line, p.width);
+            }
+        }
+    }
+    ImGui::EndChild();
+}
+
 void draw_layout(App::State& s, ImVec2 origin, ImVec2 full, bool connected) {
+    s.styles.pane_edges.clear();
     // Focus mode puts its own tree in place of the shown layout's (which keeps its theme).
     LayoutSpec& l = s.settings.focus_on ? focus_layout(s) : s.layout();
     sync_panel(s, l);
@@ -242,7 +327,8 @@ void draw_layout(App::State& s, ImVec2 origin, ImVec2 full, bool connected) {
         draw_mac_backdrop(s, tree);
     else
         draw_style_backdrop(s, tree);
-    draw_layout_backgrounds(s, l, tree);
+    if (!draw_style_backgrounds(s, tree))
+        draw_layout_backgrounds(s, l, tree);
     for (const auto& id : s.placed.order) {  // the blocks, in tree order
         const lay::Node* n = tree.find(id);
         if (n->is_block())
@@ -253,7 +339,8 @@ void draw_layout(App::State& s, ImVec2 origin, ImVec2 full, bool connected) {
         if (n != nullptr && n->header && n->header->content.is_string())
             draw_stack_tabs(s, *n, r);
     }
-    draw_layout_separators(s, l);
+    draw_layout_separators(s, l, tree);
+    draw_layout_corners(s, l, tree);
     draw_style_overlay(s);
 }
 
@@ -462,9 +549,20 @@ void run_global_shortcuts(App::State& s) {
     // Run at the start of the next frame: a command that brings up a terminal (stage.toggle back
     // to a layout with a focused pane) must not let that terminal see the same key press again.
     for (const ImGuiKeyChord chord : chords) {
-        if (ImGui::IsKeyChordPressed(chord))
-            if (const auto cmd = s.keymap.global(chord))
-                s.chord_commands.push_back(*cmd);
+        if (!ImGui::IsKeyChordPressed(chord))
+            continue;
+        const auto cmd = s.keymap.global(chord);
+        if (!cmd)
+            continue;
+        // In Settings and the like the shortcuts that close something close that window, not a
+        // terminal behind it.
+        static constexpr std::string_view kClosing[] = {"pane.close", "tab.close", "space.close",
+                                                        "terminal.kill"};
+        if (float_focused(s) &&
+            std::ranges::find(kClosing, cmd->substr(0, cmd->find(':'))) != std::end(kClosing))
+            s.floats.close_asked = true;
+        else
+            s.chord_commands.push_back(*cmd);
     }
 }
 
@@ -482,6 +580,7 @@ void draw_dialogs(App::State& s) {
     draw_machine_add(s);
     draw_confirm(s);
     draw_notes(s);
+    floats_drawn(s);
     draw_worktree_open(s);
     draw_close_notice(s);
     draw_layout_tips(s);
@@ -575,6 +674,7 @@ void App::tick() {
         create_session(s, s.config.start_profile, s.launch_cwd, "", p);
     }
     update_attention(s);
+    follow_system_notices(s);
     style_tick(s);
     // What is open, for usage data: every 10 s.
     if (Clock::now() - s.observed_at >= std::chrono::seconds(10)) {
@@ -616,16 +716,21 @@ void App::frame() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    // A translucent window paints no canvas: the blurred desktop is the canvas, and the chrome and
+    // terminals each lay their one translucent coat over it (update_palette).
+    const bool see_through = window_see_through(s);
     ImGui::Begin("##root", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav |
-                     ImGuiWindowFlags_NoScrollWithMouse);
+                     ImGuiWindowFlags_NoScrollWithMouse | (see_through ? ImGuiWindowFlags_NoBackground : 0));
     ImGui::PopStyleVar(3);
     const ImVec2 origin = vp->WorkPos;
     const ImVec2 full = vp->WorkSize;
-    ImGui::GetWindowDrawList()->AddRectFilled(origin, ImVec2(origin.x + full.x, origin.y + full.y),
-                                              g_pal->bg);
+    if (!see_through)
+        ImGui::GetWindowDrawList()->AddRectFilled(origin, ImVec2(origin.x + full.x, origin.y + full.y),
+                                                  g_pal->bg);
     // Commands raised while the layout draws wait for the end of it (State::deferred_commands).
+    settle_keyboard(s);
     traffic_lights_input(s, origin);
     s.defer_commands = true;
     s.drawn_sessions.clear();
@@ -634,6 +739,7 @@ void App::frame() {
     run_deferred_commands(s);
     traffic_lights_paint(s);
     draw_focus_glow(s);
+    keyboard_after_click(s);
     ImGui::End();
     draw_dialogs(s);
     // The dialog on top is raised like the other floating surfaces (drawn outside its edges only).

@@ -53,11 +53,10 @@ struct SpawnSetup {
 };
 
 pid_t do_spawn(const std::filesystem::path& exe, const std::vector<std::string>& args,
-               const std::map<std::string, std::string>& env_overrides, SpawnSetup& setup) {
+               std::vector<std::string> env_strings, SpawnSetup& setup) {
     std::vector<std::string> argv_strings;
     argv_strings.push_back(exe.string());
     argv_strings.insert(argv_strings.end(), args.begin(), args.end());
-    std::vector<std::string> env_strings = posix::make_environment(env_overrides);
     std::vector<char*> argv = posix::c_string_array(argv_strings);
     std::vector<char*> envp = posix::c_string_array(env_strings);
     pid_t pid = -1;
@@ -73,6 +72,19 @@ void reap_in_background(pid_t pid) {
         while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
         }
     }).detach();
+}
+
+pid_t spawn_background(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                       std::vector<std::string> env_strings) {
+    posix::check_launchable(exe);
+    SpawnSetup setup;
+    setup.set_flags(POSIX_SPAWN_SETSID);
+    posix_spawn_file_actions_addopen(&setup.actions, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&setup.actions, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&setup.actions, 2, "/dev/null", O_WRONLY, 0);
+    const pid_t pid = do_spawn(exe, args, std::move(env_strings), setup);
+    reap_in_background(pid);  // no zombie while the launcher keeps running
+    return pid;
 }
 
 }  // namespace
@@ -123,8 +135,9 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
     posix::check_launchable(spec.executable);
     auto impl = std::make_unique<Impl>();
     SpawnSetup setup;
-    setup.set_flags(spec.end_with_parent ? POSIX_SPAWN_SETPGROUP : 0);
-    if (spec.end_with_parent)
+    // A session of its own is a process group of its own too, so the group can be ended either way.
+    setup.set_flags(spec.own_session ? POSIX_SPAWN_SETSID : spec.end_with_parent ? POSIX_SPAWN_SETPGROUP : 0);
+    if (spec.end_with_parent && !spec.own_session)
         posix_spawnattr_setpgroup(&setup.attr, 0);
 
     UniqueFd child_in;
@@ -159,7 +172,10 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
     if (!spec.cwd.empty())
         posix_spawn_file_actions_addchdir_np(&setup.actions, spec.cwd.c_str());
 
-    impl->pid = do_spawn(spec.executable, spec.args, spec.env_overrides, setup);
+    impl->pid = do_spawn(spec.executable, spec.args,
+                         spec.clean_environment ? posix::environment_of(spec.env_overrides)
+                                                : posix::make_environment(spec.env_overrides),
+                         setup);
     impl->own_group = spec.end_with_parent;
     return std::unique_ptr<Process>(new Process(std::move(impl)));
 }
@@ -280,16 +296,15 @@ RunResult run_capture(const ProcessSpec& spec, std::chrono::milliseconds timeout
 
 DetachedResult spawn_detached(const std::filesystem::path& exe, const std::vector<std::string>& args,
                               const std::map<std::string, std::string>& env_overrides) {
-    posix::check_launchable(exe);
-    SpawnSetup setup;
-    setup.set_flags(POSIX_SPAWN_SETSID);
-    posix_spawn_file_actions_addopen(&setup.actions, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&setup.actions, 1, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addopen(&setup.actions, 2, "/dev/null", O_WRONLY, 0);
-    const pid_t pid = do_spawn(exe, args, env_overrides, setup);
-    reap_in_background(pid);  // no zombie while the launcher keeps running
     DetachedResult r;
-    r.pid = static_cast<std::uint32_t>(pid);
+    r.pid = static_cast<std::uint32_t>(spawn_background(exe, args, posix::make_environment(env_overrides)));
+    return r;
+}
+
+DetachedResult spawn_detached_with(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                                   const std::map<std::string, std::string>& environment) {
+    DetachedResult r;
+    r.pid = static_cast<std::uint32_t>(spawn_background(exe, args, posix::environment_of(environment)));
     return r;
 }
 

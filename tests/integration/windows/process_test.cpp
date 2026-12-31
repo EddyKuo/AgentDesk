@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include "agentdesk/platform/system.hpp"
+
 using namespace std::chrono_literals;
 namespace ap = agentdesk::platform;
 
@@ -50,6 +52,16 @@ TEST(Process, RunCaptureCollectsOutputAndExitCode) {
     EXPECT_FALSE(r.timed_out);
     EXPECT_EQ(r.exit_code, 3);
     EXPECT_EQ(r.out, "hello\r\n");
+}
+
+TEST(Process, ACleanEnvironmentHoldsOnlyWhatWasGiven) {
+    ::SetEnvironmentVariableW(L"AGENTDESK_PROCESS_TEST", L"ours");
+    auto s = cmd("echo [%AGENTDESK_PROCESS_TEST%] [%GIVEN%]");
+    s.env_overrides = {{"GIVEN", "yes"}, {"SystemRoot", ap::env_var("SystemRoot").value()}};
+    EXPECT_EQ(ap::run_capture(s, 10s).out, "[ours] [yes]\r\n");
+    s.clean_environment = true;
+    EXPECT_EQ(ap::run_capture(s, 10s).out, "[%AGENTDESK_PROCESS_TEST%] [yes]\r\n");
+    ap::unset_env_var("AGENTDESK_PROCESS_TEST");
 }
 
 TEST(Process, RunCaptureEndsTheTreeAfterTheTimeout) {

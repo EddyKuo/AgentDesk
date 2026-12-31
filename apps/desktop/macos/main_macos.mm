@@ -338,6 +338,19 @@ void window_set_title(NativeWindow w, const std::string& utf8) {
 
 bool window_draws_own_buttons() { return false; }
 
+// Not yet on macOS: the Metal layer and the window stay opaque, so Settings does not offer it.
+bool window_offers_translucency() { return false; }
+bool window_supports_translucency() { return false; }
+
+void window_set_translucent(NativeWindow /*w*/, bool /*on*/) {}
+
+void window_bring_to_front(NativeWindow /*w*/) {
+    [NSApp activateIgnoringOtherApps:YES];
+    if (g_shell.window.miniaturized)
+        [g_shell.window deminiaturize:nil];
+    [g_shell.window makeKeyAndOrderFront:nil];
+}
+
 void app_hide(bool others) {
     if (others)
         [NSApp hideOtherApplications:nil];
@@ -606,6 +619,7 @@ int main(int argc, char** argv) {
     ui::updates::configure({AGENTDESK_VERSION_STRING, agentdesk::platform::executable_path(),
                             agentdesk::desktop::data_folder(), [] { schedule_pump(2); }});
     ui::updates::leave_install_folder();
+    agentdesk::desktop::apply_saved_update_mode();
     if (ui::updates::apply_on_startup())
         return 0;
     ui::telemetry::clock();

@@ -456,7 +456,7 @@ void draw_strip_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w) {
     float left = right;
     const int sz =
         segments(s, dl, "##stage-size", right, cy, {"S", "M", "L"}, {0, 0, 0}, static_cast<int>(size), &left);
-    if (size != wanted_size(s) &&
+    if (size != wanted_size(s) && !ui::adapter::pointer_elsewhere() &&
         ImGui::IsMouseHoveringRect(ImVec2(left, cy - px(14)), ImVec2(right, cy + px(14))))
         ImGui::SetTooltip("%s", wanted_size(s) == st::Size::kLarge ? tr("stage.too_short.large")
                                                                    : tr("stage.too_short.medium"));
@@ -864,25 +864,15 @@ std::optional<std::string> stage_command(App::State& s, const std::string& name,
 
 bool look_stage_options(App::State& s) {
     bool changed = false;
-    settings_row(s, tr("stage.settings.size"), tr("stage.settings.size.note"), px(78) * 3 + px(4), px(32));
-    if (segmented(s, "##stage-size-set", s.settings.stage_size,
-                  {{"s", tr("stage.settings.size.small")},
-                   {"m", tr("stage.settings.size.medium")},
-                   {"l", tr("stage.settings.size.large")}}))
-        changed = true;
-    settings_row_done(s);
-    settings_row(s, tr("stage.settings.shells"), tr("stage.settings.shells.note"), px(36), px(20));
-    if (settings_toggle("##stage-shells", s.settings.stage_shells)) {
-        s.settings.stage_shells = !s.settings.stage_shells;
-        changed = true;
-    }
-    settings_row_done(s);
-    settings_row(s, tr("stage.settings.auto"), tr("stage.settings.auto.note"), px(36), px(20));
-    if (settings_toggle("##stage-auto", s.settings.stage_auto_switch)) {
-        s.settings.stage_auto_switch = !s.settings.stage_auto_switch;
-        changed = true;
-    }
-    settings_row_done(s);
+    changed |= settings_choice(s, tr("stage.settings.size"), tr("stage.settings.size.note"),
+                               "##stage-size-set", s.settings.stage_size,
+                               {{"s", tr("stage.settings.size.small")},
+                                {"m", tr("stage.settings.size.medium")},
+                                {"l", tr("stage.settings.size.large")}});
+    changed |= settings_switch(s, tr("stage.settings.shells"), tr("stage.settings.shells.note"),
+                               "##stage-shells", s.settings.stage_shells);
+    changed |= settings_switch(s, tr("stage.settings.auto"), tr("stage.settings.auto.note"), "##stage-auto",
+                               s.settings.stage_auto_switch);
     return changed;
 }
 

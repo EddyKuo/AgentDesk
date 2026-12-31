@@ -146,3 +146,22 @@ TEST(ProgramStatusStore, AppIsInheritedFromNearestAncestor) {
     store.apply(make(StatusState::kWorking, "build/test"));
     EXPECT_EQ(store.effective_app("build/test"), "cargo");
 }
+
+TEST(ProgramStatusStore, ABlockedChildSpeaksOnlyWhileThereIsNoRoot) {
+    ProgramStatusStore store;
+    EXPECT_EQ(store.active(), nullptr);
+    store.apply(make(StatusState::kError, "sub"));
+    store.apply(make(StatusState::kWorking, "sub/a"));
+    EXPECT_EQ(store.active(), nullptr);  // only a question counts
+
+    store.apply(make(StatusState::kBlocked, "startup/trust"));
+    ASSERT_NE(store.active(), nullptr);
+    EXPECT_EQ(store.active()->report.id, "startup/trust");
+
+    store.apply(make(StatusState::kWorking));
+    ASSERT_NE(store.active(), nullptr);
+    EXPECT_EQ(store.active()->report.state, StatusState::kWorking);  // the root wins from here on
+
+    store.apply(make(StatusState::kClear));
+    EXPECT_EQ(store.active(), nullptr);
+}

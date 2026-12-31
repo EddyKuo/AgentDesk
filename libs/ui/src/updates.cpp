@@ -3,8 +3,6 @@
 #include "agentdesk/ui/updates.hpp"
 
 #include <algorithm>
-#include <atomic>
-#include <condition_variable>
 #include <fstream>
 #include <mutex>
 #include <thread>
@@ -15,6 +13,7 @@
 #include "agentdesk/platform/system.hpp"
 #include "agentdesk/protocol/frame.hpp"
 #include "agentdesk/ui/telemetry.hpp"
+#include "agentdesk/ui/update_checker.hpp"
 #include "system_process.hpp"
 #include "updates_os.hpp"
 
@@ -56,14 +55,8 @@ struct Shared {
     // the UI thread may apply. Recursive: apply() holds it across staged_version() and swap().
     // Taken before `mutex`, never after.
     std::recursive_mutex stage_mutex;
-    std::optional<std::string> ready;  // a staged app version waiting for a restart
+    Checker checker;  // has its own lock, taken after stage_mutex
     CoreInfo core;
-    std::optional<std::uint64_t> checked;
-    std::mutex wake_mutex;
-    std::condition_variable wake_cv;
-    bool woken = false;
-    std::atomic<bool> running{false};
-    std::atomic<bool> checking{false};
     bool cleanup_old = false;  // after_update: .old goes once agent-host is the new one
     std::string pipe;          // set_pipe: the agent-host this window updates
 };
@@ -118,11 +111,25 @@ std::optional<std::string> reported_version(const fs::path& exe, std::string_vie
     return text.substr(prefix.size());
 }
 
-// The release server, only when AGENTDESK_RELEASES_URL names one: AgentDesk has no default server.
-std::optional<std::string> releases() {
+// Where this copy looks for releases.
+std::optional<Source> source() {
+    std::optional<std::string> server;
     if (auto v = detail::env_var(L"AGENTDESK_RELEASES_URL"); v && !v->empty())
-        return detail::to_utf8(*v);
-    return std::nullopt;
+        server = detail::to_utf8(*v);
+    return source_for(server, root().has_value());
+}
+
+bool is_https(const std::string& url) {
+    return detail::lower(url.substr(0, 8)) == "https://";
+}
+
+// curl's arguments for `url`: quiet, a failure on an HTTP error, redirects followed (a GitHub
+// download is one), and from https only to https.
+std::vector<std::wstring> curl_args(const std::string& url, const wchar_t* timeout) {
+    std::vector<std::wstring> args{L"-fsSL", L"--max-time", timeout};
+    if (is_https(url))
+        args.insert(args.end(), {L"--proto", L"=https"});
+    return args;
 }
 
 // The folder inside a release zip (tools/package names it this way).
@@ -149,8 +156,9 @@ bool run(const fs::path& program, const std::vector<std::wstring>& args, std::st
 }
 
 bool curl_text(const std::string& url, std::string* text, std::string* error) {
-    const auto r = detail::run_process(system(L"curl"),
-                                       {L"-fsSL", L"--max-time", kManifestTimeout, detail::to_wide(url)});
+    auto args = curl_args(url, kManifestTimeout);
+    args.push_back(detail::to_wide(url));
+    const auto r = detail::run_process(system(L"curl"), args);
     if (!r.started) {
         *error = "curl: cannot start";
         return false;
@@ -164,8 +172,9 @@ bool curl_text(const std::string& url, std::string* text, std::string* error) {
 }
 
 bool curl_file(const std::string& url, const fs::path& to, std::string* error) {
-    return run(system(L"curl"),
-               {L"-fsSL", L"--max-time", kDownloadTimeout, L"-o", to.wstring(), detail::to_wide(url)}, error);
+    auto args = curl_args(url, kDownloadTimeout);
+    args.insert(args.end(), {L"-o", to.wstring(), detail::to_wide(url)});
+    return run(system(L"curl"), args, error);
 }
 
 // The file's sha256 matches `expected` (any case). False also when it cannot be read.
@@ -208,13 +217,13 @@ struct CoreRelease {
     std::string sha256;
 };
 bool latest_core(CoreRelease* out, std::string* error) {
-    const auto base = releases();
-    if (!base) {
+    const auto from = source();
+    if (!from || !from->core) {
         *error = "no release server";
         return false;
     }
     std::string text;
-    if (!curl_text(*base + "/core/latest.json", &text, error))
+    if (!curl_text(*from->core, &text, error))
         return false;
     const Json j = Json::parse(text, nullptr, false);
     const auto version = string_field(j, "version");
@@ -253,22 +262,16 @@ bool check_core(std::string* error) {
     return true;
 }
 
-// The install folder, when this copy updates itself: installed and pointed at a server.
+// The install folder, when this copy updates itself.
 std::optional<fs::path> checks_app() {
-    if (!releases())
+    if (!source())
         return std::nullopt;
     return root();
 }
 
 bool checks_core() {
-    return releases().has_value();
-}
-
-// Sleeps for `d`, or until check_now() wakes the checker.
-void sleep_for(std::chrono::seconds d) {
-    std::unique_lock lock(g().wake_mutex);
-    g().wake_cv.wait_for(lock, d, [] { return g().woken; });
-    g().woken = false;
+    const auto from = source();
+    return from && from->core;
 }
 
 void wake_ui() {
@@ -284,10 +287,12 @@ bool relaunch_expected(const std::optional<std::string>& expected) {
 
 // Moves a verified download from `unpacked` to <root>.new and writes its receipt.
 bool put_stage(const fs::path& root, const fs::path& unpacked, const std::string& version,
-               std::string* error) {
+               const std::function<bool()>& wanted, std::string* error) {
     // The download (minutes) ran unlocked in .download; only putting it in place as .new waits
     // for an apply() in progress.
     std::lock_guard stage(g().stage_mutex);
+    if (!wanted())
+        return true;  // the mode changed, or another version went in, while it downloaded
     const fs::path staged = beside(root, L".new");
     const fs::path receipt = beside(root, L".new.json");
     std::error_code ec;
@@ -307,29 +312,6 @@ bool put_stage(const fs::path& root, const fs::path& unpacked, const std::string
         return false;
     }
     return true;
-}
-
-// Downloads `url` into <root>.download, checks it and stages it as `version`.
-bool download_and_stage(const fs::path& root, const std::string& url, const std::string& sha,
-                        const std::string& version, std::string* error) {
-    const fs::path work = beside(root, L".download");
-    std::error_code ec;
-    fs::remove_all(work, ec);
-    fs::create_directories(work, ec);
-    if (ec) {
-        *error = u8(work) + ": " + os_error(ec);
-        return false;
-    }
-    fs::path unpacked;
-    bool done = unpack(url, sha, work, version, &unpacked, error);
-    if (done && version_of(unpacked) != version) {
-        *error = "the download doesn't run as " + version;
-        done = false;
-    }
-    if (done)
-        done = put_stage(root, unpacked, version, error);
-    fs::remove_all(work, ec);
-    return done;
 }
 
 // `agentctl update --exe <file>`: an agent-host already on disk (the one the app's zip brought).
@@ -400,10 +382,10 @@ bool replace_host_exe(const fs::path& host_exe, const CoreRelease& latest, CoreS
 // `agentctl update [--version X]`: the latest agent-host from the release server.
 CoreStaged stage_core_from_release(const CoreStageRequest& req) {
     CoreStaged s;
-    if (!releases()) {
-        // A build without a release server looks for no updates.
-        s.error = "no release server";
-        s.hint = "set AGENTDESK_RELEASES_URL";
+    if (!checks_core()) {
+        s.error = "agent-host has no release of its own";
+        s.hint =
+            "updating AgentDesk updates it too; or name a server in AGENTDESK_RELEASES_URL, or pass --exe";
         return s;
     }
     CoreRelease latest;
@@ -566,45 +548,67 @@ fs::path system(std::wstring_view name) {
 
 // ---- steps
 
-Found check_from(const fs::path& root, const std::string& releases_url, const std::string& running) {
-    Found f;
-    const std::string path = "app/latest.json";
+std::optional<Source> source_for(const std::optional<std::string>& server, bool installed) {
+    if (server && !server->empty())
+        return Source{*server + "/app/latest.json", *server + "/core/latest.json"};
+    constexpr std::string_view kProject = AGENTDESK_RELEASE_MANIFEST_URL;
+    if (!installed || kProject.empty())
+        return std::nullopt;
+    return Source{std::string(kProject), std::nullopt};
+}
+
+// What's new ships inside the build, so there are no release notes to fetch.
+bool latest_app(const std::string& manifest_url, const std::string& running, std::optional<Release>* out,
+                std::string* error) {
+    out->reset();
     std::string text;
-    if (!curl_text(releases_url + "/" + path, &text, &f.error))
-        return f;
+    if (!curl_text(manifest_url, &text, error))
+        return false;
     const Json manifest = Json::parse(text, nullptr, false);
     if (manifest.is_discarded()) {
-        f.error = path + ": not JSON";
-        return f;
+        *error = manifest_url + ": not JSON";
+        return false;
     }
     const auto version = string_field(manifest, "version");
     if (!version) {
-        f.error = path + ": no version";
-        return f;
+        *error = manifest_url + ": no version";
+        return false;
     }
-    f.ok = true;
     if (!newer(*version, running))
-        return f;
-    // What's new ships inside the build, so there are no release notes to fetch.
-    {
-        std::lock_guard stage(g().stage_mutex);
-        if (staged_version(root) == *version) {
-            f.version = version;
-            return f;
-        }
-    }
+        return true;
     const Json* entry = target_entry(manifest);
     const auto url = entry != nullptr ? string_field(*entry, "url") : std::nullopt;
     const auto sha = entry != nullptr ? string_field(*entry, "sha256") : std::nullopt;
     if (!url || !sha)
-        return f;  // no build for this machine: nothing to stage
-    if (std::string error; !download_and_stage(root, *url, *sha, *version, &error)) {
-        f.ok = false;
-        f.error = error;
-        return f;
+        return true;  // no build for this machine
+    if (is_https(manifest_url) && !is_https(*url)) {
+        *error = manifest_url + ": its download is not https";
+        return false;
     }
-    f.version = version;
-    return f;
+    *out = Release{*version, *url, *sha};
+    return true;
+}
+
+bool stage_release(const fs::path& root, const Release& release, const std::function<bool()>& wanted,
+                   std::string* error) {
+    const fs::path work = beside(root, L".download");
+    std::error_code ec;
+    fs::remove_all(work, ec);
+    fs::create_directories(work, ec);
+    if (ec) {
+        *error = u8(work) + ": " + os_error(ec);
+        return false;
+    }
+    fs::path unpacked;
+    bool done = unpack(release.url, release.sha256, work, release.version, &unpacked, error);
+    if (done && version_of(unpacked) != release.version) {
+        *error = "the download doesn't run as " + release.version;
+        done = false;
+    }
+    if (done)
+        done = put_stage(root, unpacked, release.version, wanted, error);
+    fs::remove_all(work, ec);
+    return done;
 }
 
 std::optional<std::string> version_of(const fs::path& app) {
@@ -629,6 +633,11 @@ std::optional<std::string> staged_version(const fs::path& root) {
         return std::nullopt;
     }
     return version;
+}
+
+std::optional<std::string> verified_stage(const fs::path& root) {
+    std::lock_guard stage(g().stage_mutex);
+    return staged_version(root);
 }
 
 bool swap(const fs::path& root, std::string* error) {
@@ -656,10 +665,6 @@ bool swap(const fs::path& root, std::string* error) {
         return false;
     }
     fs::remove(beside(root, L".new.json"), ec);
-    {
-        std::lock_guard lock(g().mutex);
-        g().ready.reset();
-    }
     if (!g().config.data_dir.empty())
         std::ofstream(marker(), std::ios::binary | std::ios::trunc);
     return true;
@@ -673,9 +678,35 @@ std::optional<fs::path> root() {
     return r;
 }
 
-std::optional<std::string> ready() {
-    std::lock_guard lock(g().mutex);
-    return g().ready;
+std::optional<Mode> mode_from(std::string_view name) {
+    for (const Mode m : {Mode::kAuto, Mode::kNotify, Mode::kOff})
+        if (name == mode_name(m))
+            return m;
+    return std::nullopt;
+}
+
+std::string_view mode_name(Mode mode) {
+    switch (mode) {
+        case Mode::kNotify:
+            return "notify";
+        case Mode::kOff:
+            return "off";
+        case Mode::kAuto:
+            break;
+    }
+    return "auto";
+}
+
+bool env_disables(const std::optional<std::wstring>& value) {
+    if (!value || value->empty())
+        return false;
+    const std::string v = detail::lower(detail::to_utf8(*value));
+    return v != "0" && v != "false";
+}
+
+bool disabled_by_env() {
+    static const bool off = env_disables(detail::env_var(L"AGENTDESK_NO_UPDATE"));
+    return off;
 }
 
 CoreInfo core() {
@@ -710,71 +741,66 @@ void set_core(std::optional<std::string> version, std::optional<std::string> man
 Status status() {
     Status s;
     s.app_version = g().config.version;
-    s.app_ready = ready();
-    s.app_updates = checks_app().has_value();
+    const Checker::View v = g().checker.view();
+    s.app_ready = v.ready;
+    s.app_available = v.available;
+    s.app_error = v.error;
+    s.downloading = v.downloading;
+    s.off_by_env = disabled_by_env();
+    s.app_updates = !s.off_by_env && checks_app().has_value();
+    s.core_updates = !s.off_by_env && checks_core();
     s.core = core();
-    {
-        std::lock_guard lock(g().mutex);
-        s.checked = g().checked;
-    }
-    s.checks = g().running.load();
-    s.checking = g().checking.load();
+    s.mode = v.mode;
+    s.checked = v.checked;
+    s.check_failed = v.check_failed;
+    s.checks = v.checks;
+    s.checking = v.checking;
     return s;
 }
 
-void check_now() {
-    if (g().running.load())
-        g().checking.store(true);
-    {
-        std::lock_guard lock(g().wake_mutex);
-        g().woken = true;
-    }
-    g().wake_cv.notify_all();
+void set_mode(Mode mode) {
+    g().checker.set_mode(mode);
 }
 
+namespace {
+Answer answer(Checker::Answer a) {
+    switch (a) {
+        case Checker::Answer::kStarted:
+            return Answer::kStarted;
+        case Checker::Answer::kNothing:
+            return Answer::kNothing;
+        case Checker::Answer::kNoChecks:
+            break;
+    }
+    return Answer::kNoChecks;
+}
+}  // namespace
+
+Answer check_now() {
+    return disabled_by_env() ? Answer::kDisabled : answer(g().checker.check_now());
+}
+
+Answer download() {
+    return disabled_by_env() ? Answer::kDisabled : answer(g().checker.download());
+}
+
+// The thread runs in Mode::kOff too: it then waits for Check now or another mode.
 void start() {
+    if (disabled_by_env())
+        return;
     const auto app = checks_app();
     const bool core_too = checks_core();
     if (!app && !core_too)
         return;  // a build from source: no updates
-    g().running.store(true);
-    g().checking.store(true);
-    std::thread([app, core_too] {
-        // The first look waits 10 s, so it never competes with the window opening.
-        sleep_for(std::chrono::seconds(10));
-        for (;;) {
-            g().checking.store(true);
-            wake_ui();
-            auto wait = kEvery;
-            bool succeeded = true;
-            const auto base = releases();
-            if (app && base) {
-                const Found found = check_from(*app, *base, g().config.version);
-                if (found.ok) {
-                    if (found.version) {
-                        std::lock_guard lock(g().mutex);
-                        g().ready = found.version;
-                    }
-                } else {
-                    telemetry::count("app_update_failed");
-                    wait = kRetry;
-                    succeeded = false;
-                }
-            }
+    Checker::Setup setup{app, source()->app, g().config.version, {}, [] { wake_ui(); }};
+    if (core_too)
+        setup.check_core = [] {
             std::string error;
-            if (core_too && !check_core(&error)) {
-                wait = kRetry;
-                succeeded = false;
-            }
-            {
-                std::lock_guard lock(g().mutex);
-                g().checked = checked_at(succeeded, detail::unix_now());
-            }
-            g().checking.store(false);
-            wake_ui();
-            sleep_for(wait);
-        }
-    }).detach();
+            return check_core(&error);
+        };
+    g().checker.start(std::move(setup));
+    // The first look waits 10 s, so it never competes with the window opening.
+    std::thread([] { g().checker.run(std::chrono::seconds(10)); }).detach();
 }
 
 void leave_install_folder() {
@@ -806,6 +832,8 @@ bool apply_on_startup() {
         detail::unset_env_var(L"AGENTDESK_UPDATE_EXPECTED");
         return false;  // relaunched as this version, or not: never retried
     }
+    if (disabled_by_env() || g().checker.view().mode != Mode::kAuto)
+        return false;  // the person restarts into it
     const auto r = checks_app();
     if (!r)
         return false;
@@ -824,15 +852,21 @@ bool apply_on_startup() {
     return relaunch_expected(version);
 }
 
-bool apply(std::string* error) {
+bool apply(Apply how, std::string* error) {
+    const Checker::View v = g().checker.view();
+    if (disabled_by_env() || !v.ready || (how == Apply::kAutomatic && v.mode != Mode::kAuto))
+        return false;
     const auto r = root();
     if (!r)
         return false;
     std::lock_guard stage(g().stage_mutex);
-    const auto staged = staged_version(*r);
-    if (ready() != staged || !staged || !newer(*staged, g().config.version))
+    const auto staged = g().checker.refresh_ready();
+    if (v.ready != staged || !newer(*staged, g().config.version))
         return false;
-    return swap(*r, error);
+    if (!swap(*r, error))
+        return false;
+    g().checker.set_applied();
+    return true;
 }
 
 void relaunch() {
@@ -922,6 +956,8 @@ bool run_core_update(const std::vector<std::wstring>& extra, std::string* now, s
 }
 
 void update_core() {
+    if (disabled_by_env())
+        return;
     {
         std::lock_guard lock(g().mutex);
         auto& c = g().core;
