@@ -42,6 +42,34 @@ TEST(System, EnvironmentVariables) {
     EXPECT_FALSE(ap::env_var("AGENTDESK_SYSTEM_TEST").has_value());
 }
 
+// What agent-host is started with: the person's own settings, not those of the shell it was started in.
+TEST(System, LoginEnvironmentLeavesTheLaunchersVariablesBehind) {
+    const auto path = ap::env_var("PATH").value();
+    ::SetEnvironmentVariableW(L"AGENTDESK_SYSTEM_TEST", L"of the launcher");
+    ::SetEnvironmentVariableW(L"AGENTDESK_DATA_DIR", L"C:\\kept");
+    ::SetEnvironmentVariableW(L"PATH", L"C:\\only\\in\\this\\shell");
+    const auto env = ap::login_environment({}, {"AGENTDESK_DATA_DIR", "AGENTDESK_NOT_SET"});
+    ::SetEnvironmentVariableW(L"PATH", ap::to_wide(path).c_str());
+    ap::unset_env_var("AGENTDESK_DATA_DIR");
+    ap::unset_env_var("AGENTDESK_SYSTEM_TEST");
+
+    EXPECT_EQ(env.error, "");
+    const auto value = [&](const char* name) {
+        for (const auto& [n, v] : env.vars)
+            if (::_stricmp(n.c_str(), name) == 0)
+                return v;
+        return std::string();
+    };
+    EXPECT_EQ(value("AGENTDESK_SYSTEM_TEST"), "");
+    EXPECT_FALSE(env.vars.contains("AGENTDESK_NOT_SET"));
+    EXPECT_EQ(value("AGENTDESK_DATA_DIR"), "C:\\kept");
+    EXPECT_EQ(value("PATH").find("only\\in\\this"), std::string::npos);
+    EXPECT_NE(ap::to_wide(value("PATH")).find(L"\\"), std::wstring::npos);
+    EXPECT_EQ(value("PATH").find('%'), std::string::npos) << "references are expanded";
+    for (const char* name : {"USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemRoot", "ComSpec", "TEMP"})
+        EXPECT_NE(value(name), "") << name;
+}
+
 TEST(System, FoldersAndNames) {
     EXPECT_TRUE(ap::home_dir().is_absolute());
     EXPECT_TRUE(fs::is_regular_file(ap::executable_path()));

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <span>
@@ -18,6 +19,18 @@ namespace agentdesk::platform {
 // An environment variable (UTF-8); nullopt when unset.
 std::optional<std::string> env_var(std::string_view name);
 void unset_env_var(std::string_view name);
+
+// The environment of a program started afresh from the person's login, whatever this process
+// inherited from the terminal, editor or script it was started in.
+struct LoginEnvironment {
+    std::map<std::string, std::string> vars;
+    std::string error;  // why the login's own settings could not be read; `vars` is then the basics
+};
+// Windows: the person's and the system's variables as they are set now. macOS: what the login shell
+// exports (its profile runs, for at most 5 seconds), with the folders of our PATH it lacks added at
+// the end; `printer --print-environment` must write its environment as NUL-terminated NAME=value
+// entries. The variables named in `keep` are ours.
+LoginEnvironment login_environment(const std::filesystem::path& printer, const std::vector<std::string>& keep);
 
 // AGENTDESK_DATA_DIR when set, else the per-user application data folder (Windows:
 // %LOCALAPPDATA%\AgentDesk; macOS: ~/Library/Application Support/AgentDesk). Created when missing.

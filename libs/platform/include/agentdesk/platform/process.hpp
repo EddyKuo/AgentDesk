@@ -20,6 +20,7 @@ struct ProcessSpec {
     std::vector<std::string> args;                     // UTF-8, argv[1..]
     std::filesystem::path cwd;                         // empty: inherit
     std::map<std::string, std::string> env_overrides;  // empty value removes the variable
+    bool clean_environment = false;  // env_overrides is the whole environment: nothing of ours
     bool pipe_stdin = false;
     bool pipe_stdout = true;
     bool pipe_stderr = false;   // stderr in a pipe of its own (ssh, git explain failures there)
@@ -27,6 +28,9 @@ struct ProcessSpec {
     // ~Process ends it and what it started, and so does our own end (Windows: a kill-on-close job;
     // macOS: its own process group, ended by ~Process only). false: it may outlive us.
     bool end_with_parent = true;
+    // Away from the terminal we were started in, so nothing it runs can prompt there or be stopped
+    // by it (macOS: a session of its own; Windows children never share our console).
+    bool own_session = false;
 };
 
 // A child with optional pipes. It inherits nothing but the pipes it asked for.
@@ -76,6 +80,9 @@ struct DetachedResult {
 // `env_overrides` change its environment only (an empty value removes a variable), never ours.
 DetachedResult spawn_detached(const std::filesystem::path& exe, const std::vector<std::string>& args,
                               const std::map<std::string, std::string>& env_overrides = {});
+// The same with `environment` as the program's whole environment.
+DetachedResult spawn_detached_with(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                                   const std::map<std::string, std::string>& environment);
 
 // PATH lookup without running anything (Windows: SearchPathW, ".exe" added to a bare name). A name
 // with a slash is checked as a path.

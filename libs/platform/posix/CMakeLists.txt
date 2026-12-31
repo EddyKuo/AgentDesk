@@ -8,6 +8,7 @@ agentdesk_library(agentdesk_platform
     src/process_posix.cpp
     src/ipc_unix.cpp
     src/system_macos.cpp
+    src/login_environment_posix.cpp
     src/dynamic_library_posix.cpp)
 add_library(agentdesk::platform ALIAS agentdesk_platform)
 target_include_directories(agentdesk_platform PUBLIC

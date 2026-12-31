@@ -58,6 +58,7 @@ struct HostArgs {
     std::string pipe_name;
     std::filesystem::path data_dir;
     std::wstring takeover;  // "IN,OUT,OLD" handle values from the old host, or empty
+    std::string note;       // the launcher's, for host.log
     bool version = false;
 };
 
@@ -73,6 +74,8 @@ HostArgs parse_command_line() {
             a.data_dir = argv[++i];
         else if (arg == L"--takeover" && i + 1 < argc)
             a.takeover = argv[++i];
+        else if (arg == L"--note" && i + 1 < argc)
+            a.note = win::to_utf8(argv[++i]);
         else if (arg == L"--version")
             a.version = true;
     }
@@ -182,6 +185,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         auto server = serve(pipe_name, handlers_for(manager), taking_over);
         log_line(data_dir, std::string(taking_over ? "took over" : "started") + " instance=" +
                                cfg.host_instance_id + " conpty=" + (bundled_conpty ? "bundled" : "inbox"));
+        if (!args.note.empty())
+            log_line(data_dir, args.note);
         if (old_host)
             remove_old_exe_after(std::move(old_host));
         ::WaitForSingleObject(shutdown.get(), INFINITE);

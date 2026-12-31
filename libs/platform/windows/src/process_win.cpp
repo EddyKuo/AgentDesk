@@ -55,11 +55,11 @@ std::vector<std::wstring> wide_args(const std::vector<std::string>& args) {
     return out;
 }
 
-std::wstring environment_block(const std::map<std::string, std::string>& overrides) {
+std::map<std::wstring, std::wstring> wide_map(const std::map<std::string, std::string>& vars) {
     std::map<std::wstring, std::wstring> wide;
-    for (const auto& [name, value] : overrides)
+    for (const auto& [name, value] : vars)
         wide[to_wide(name)] = to_wide(value);
-    return win::make_environment_block(wide);
+    return wide;
 }
 
 std::optional<std::string> read_pipe(HANDLE pipe, std::size_t max) {
@@ -153,8 +153,10 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
     }
     std::wstring cmdline = win::build_command_line(spec.executable.native(), wide_args(spec.args));
     std::wstring env;
-    if (!spec.env_overrides.empty())
-        env = environment_block(spec.env_overrides);
+    if (spec.clean_environment)
+        env = win::environment_block_of(wide_map(spec.env_overrides));
+    else if (!spec.env_overrides.empty())
+        env = win::make_environment_block(wide_map(spec.env_overrides));
     PROCESS_INFORMATION pi{};
     if (!::CreateProcessW(spec.executable.c_str(), cmdline.data(), nullptr, nullptr, !inherit.empty(), flags,
                           env.empty() ? nullptr : env.data(), spec.cwd.empty() ? nullptr : spec.cwd.c_str(),
@@ -251,8 +253,14 @@ DetachedResult spawn_detached(const std::filesystem::path& exe, const std::vecto
                               const std::map<std::string, std::string>& env_overrides) {
     std::wstring env;
     if (!env_overrides.empty())
-        env = environment_block(env_overrides);
+        env = win::make_environment_block(wide_map(env_overrides));
     const auto r = win::spawn_detached(exe, wide_args(args), std::move(env));
+    return {r.pid, !r.broke_away && r.parent_job_kills_on_close};
+}
+
+DetachedResult spawn_detached_with(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                                   const std::map<std::string, std::string>& environment) {
+    const auto r = win::spawn_detached(exe, wide_args(args), win::environment_block_of(wide_map(environment)));
     return {r.pid, !r.broke_away && r.parent_job_kills_on_close};
 }
 

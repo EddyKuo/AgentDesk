@@ -130,5 +130,7 @@ private:
 // Builds a CREATE_UNICODE_ENVIRONMENT block from the current environment plus overrides,
 // sorted case-insensitively. An override with an empty value removes the variable.
 std::wstring make_environment_block(const std::map<std::wstring, std::wstring>& overrides);
+// The same from `vars` alone. When two names differ only in case, the later one wins.
+std::wstring environment_block_of(const std::map<std::wstring, std::wstring>& vars);
 
 }  // namespace agentdesk::platform::win
