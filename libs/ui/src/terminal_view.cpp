@@ -1045,8 +1045,17 @@ void TerminalView::handle_scrollbar_drag(const Frame& f, float track_h, float th
 void TerminalView::start_selection(const Lines& lines, const Frame& f, const terminal::ScreenSnapshot& snap,
                                    CellPos p) {
     const int idx = f.top + p.row;
+    ImGuiIO& io = ImGui::GetIO();
+    const int clicks = io.MouseClickedCount[ImGuiMouseButton_Left];
+    if (io.KeyShift && clicks == 1 && has_selection()) {
+        // Shift+click moves the selection's end here (extend_selection, called next) and keeps its
+        // start. The click is not the first of a double click.
+        selecting_ = true;
+        drag_scrolled_at_ = Clock::now();
+        io.MouseClickedTime[ImGuiMouseButton_Left] = -FLT_MAX;
+        return;
+    }
     clear_selection();
-    const int clicks = ImGui::GetIO().MouseClickedCount[ImGuiMouseButton_Left];
     if (clicks == 2) {
         if (const auto word = word_at(lines.cells(idx), p.col)) {
             sel_a_ = SelPoint{lines.key(idx), word->first};

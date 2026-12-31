@@ -191,6 +191,28 @@ TEST_F(TerminalViewDrag, NarrowCharactersArePaintedCellByCell) {
     EXPECT_EQ(painted(), (std::pair{5, 7}));
 }
 
+TEST_F(TerminalViewDrag, ShiftClickMovesTheSelectionsEnd) {
+    auto shift = [](bool down) { ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, down); };
+    auto press_at = [&](int col) {
+        move_to(static_cast<float>(col) + 0.5f);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frame();
+    };
+    drag(5, 6);
+    release();
+    shift(true);
+    press_at(8);
+    EXPECT_EQ(painted(), (std::pair{5, 9}));
+    release();
+    press_at(0);  // before the start: the selection turns around it
+    EXPECT_EQ(painted(), (std::pair{0, 6}));
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frame();
+    shift(false);
+    press_at(0);  // at once: not a double click, which would select the word
+    EXPECT_EQ(painted(), (std::pair{-1, -1}));
+}
+
 TEST_F(TerminalViewKeys, AStuckEnterIsNotSentWithTheNextCharacter) {
     press_enter_and_lose_the_key_up();
     message_down(ImGuiKey_X, false, 'x');

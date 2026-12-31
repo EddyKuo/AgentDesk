@@ -52,7 +52,8 @@ TEST(Picker, BusyHasAnyStatusBlockedFirstEarlierAlwaysShown) {
     EXPECT_TRUE(p.earlier_row);
     EXPECT_FALSE(p.quiet_listed);  // collapsed by default
     EXPECT_TRUE(plan_picker(spaces, false, true).quiet_listed);
-    EXPECT_TRUE(plan_picker(spaces, true, false).quiet_listed);  // expanded while filtering
+    EXPECT_TRUE(plan_picker(spaces, true, false).quiet_listed);  // listed while filtering
+    EXPECT_FALSE(plan_picker(spaces, true, false).earlier_row);  // without the row to fold them
 
     // Nothing busy: the row is still there, collapsed.
     std::vector<PickerSpace> calm = {{false, false, 2}, {false, false, 1}};
@@ -61,6 +62,19 @@ TEST(Picker, BusyHasAnyStatusBlockedFirstEarlierAlwaysShown) {
     EXPECT_TRUE(p.earlier_row);
     EXPECT_FALSE(p.quiet_listed);
     EXPECT_FALSE(plan_picker({{true, false, 1}}, false, false).earlier_row);
+}
+
+TEST(Picker, EveryWordMatchesInAnyOrder) {
+    const std::vector<std::string> names = {"Juniper reports", "", "Falcon builds", "falcon tests"};
+    auto match = [&](std::string_view typed) {
+        return match_picker(picker_words(typed), "AgentDesk release Claude Code", names);
+    };
+    EXPECT_EQ(match(""), "");
+    EXPECT_EQ(match("  claude  AGENT "), "");
+    EXPECT_EQ(match("falcon claude"), "Falcon builds");  // the first name with the word
+    EXPECT_EQ(match("reports builds juniper"), "Juniper reports \xC2\xB7 Falcon builds");
+    EXPECT_EQ(match("claude nothing"), std::nullopt);
+    EXPECT_EQ(match_picker(picker_words("\xE6\xB8\xAC"), "\xE6\xB8\xAC\xE8\xA9\xA6", {}), "");
 }
 
 TEST(Picker, FindTabById) {

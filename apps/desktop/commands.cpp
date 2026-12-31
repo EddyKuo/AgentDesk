@@ -674,6 +674,10 @@ Outcome exec_agent_command(App::State& s, const Command& c) {
             i = c.name == "agent.next" ? (i + 1) % n : (i <= 0 ? n - 1 : i - 1);
             s.focus(s.agent_order[static_cast<std::size_t>(i)]);
         }
+    } else if (c.name == "agent.select") {
+        // The agent at a place in that same order, 1 = first; a place without one changes nothing.
+        if (const int n = std::atoi(c.arg.c_str()); n >= 1 && n <= static_cast<int>(s.agent_order.size()))
+            s.focus(s.agent_order[static_cast<std::size_t>(n - 1)]);
     } else if (c.name == "agent.focus" || c.name == "session.focus") {
         s.focus(c.arg);
     } else if (c.name == "agent.peek") {

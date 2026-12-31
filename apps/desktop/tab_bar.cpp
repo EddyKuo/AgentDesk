@@ -193,9 +193,8 @@ Attention tab_attention(App::State& s, const std::vector<std::string>& ids) {
     return ui::most_urgent(atts);
 }
 
-// A tab's label: its name; unnamed, its lead agent's live title, else the pane title, else its
-// number. " Z" marks a zoomed tab; a mod may append a decoration.
-std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids) {
+// Its name; unnamed, its lead agent's live title, else the pane title, else its number.
+std::string tab_name(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids) {
     std::string label = tab.name;
     if (label.empty() && !ids.empty()) {
         const std::string shown_id = lead_pane(s, ids);
@@ -206,6 +205,12 @@ std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vecto
     }
     if (label.empty())
         label = std::to_string(i + 1);
+    return label;
+}
+
+// The name, " Z" on a zoomed tab, and what a mod appends.
+std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids) {
+    std::string label = tab_name(s, tab, i, ids);
     if (!tab.zoomed.empty())
         label += " Z";
     if (const auto deco = s.mods->decorate("tab", {{"title", label}, {"sessions", ids}}); !deco.empty())

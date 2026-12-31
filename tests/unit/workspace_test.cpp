@@ -345,6 +345,23 @@ TEST(Workspace, SplitCloseAndTabRules) {
     EXPECT_EQ(t.spaces[0].tabs[t.spaces[0].active_tab].root.session, "x");
 }
 
+// A zoom ends when its tab is back to one pane, whichever pane closed; one saved that way by an
+// older version is dropped when loading.
+TEST(Workspace, ZoomEndsWithOnePaneLeft) {
+    Workspace w;
+    w.add_space("a");
+    w.split("a", "b", Dir::kRight);
+    w.split("b", "c", Dir::kDown);
+    w.toggle_zoom("a");
+    w.remove("b");
+    EXPECT_EQ(w.active_tab()->zoomed, "a");  // two left
+    w.remove("c");
+    EXPECT_TRUE(w.active_tab()->zoomed.empty());
+
+    w.active_tab()->zoomed = "a";
+    EXPECT_TRUE(Workspace::from_json(w.to_json()).active_tab()->zoomed.empty());
+}
+
 // Focusing another pane of a zoomed tab moves the zoom; pane.go works while zoomed.
 TEST(Workspace, ZoomFollowsFocus) {
     Workspace w;

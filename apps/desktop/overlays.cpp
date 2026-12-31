@@ -620,6 +620,7 @@ struct PickerRow {
     int tab = -1;
     std::string label, detail, cmd;
     Attention att = Attention::kNone;
+    std::string hint;  // a tab found by names its row does not show: those names
 };
 
 // A space's tab rows that pass the filter.
@@ -630,7 +631,7 @@ struct PickerGroup {
 
 // What a tab row says at its right: its agents by program name ("agent" without one) joined by
 // " · ", then "  +N" for the live terminals they started (and those started in turn). `names`
-// gets the agents' program names for the filter.
+// gets the agents' program names, which the row shows, for the filter.
 std::string tab_agents(App::State& s, const std::vector<std::string>& ids, std::string& names) {
     std::string programs;
     std::vector<std::string> mine;
@@ -661,10 +662,33 @@ std::string tab_agents(App::State& s, const std::vector<std::string>& ids, std::
     return programs;
 }
 
-// Each space's tabs matching `q` (a lower-case substring of "<space> <tab> <programs>"), and
-// per space what plan_picker needs. A space counts as busy when any of its tabs has a status,
-// idle included.
-std::vector<PickerGroup> picker_groups(App::State& s, const std::string& q,
+// Names of a tab the row does not show: its own when the label shows something else, its panes'
+// and terminals', and those of the terminals started from them that have no pane of their own.
+std::vector<std::string> picker_names(const App::State& s, const ui::Tab& tab,
+                                      const std::vector<std::string>& ids) {
+    std::vector<std::string> names{tab.name};
+    std::set<std::string> seen(ids.begin(), ids.end());
+    std::vector<std::string> todo = ids;
+    while (!todo.empty()) {
+        const std::string id = todo.back();
+        todo.pop_back();
+        names.push_back(s.pane_title(id));
+        if (const auto it = s.views_by_id.find(id); it != s.views_by_id.end())
+            names.push_back(it->second.name);
+        if (const auto it = s.by_id.find(id); it != s.by_id.end() && it->second != nullptr)
+            if (const auto snap = it->second->snapshot())
+                names.push_back(snap->title);
+        for (const auto& [child, view] : s.views_by_id)
+            if (view.parent == id && view.process_state == "Running" && s.ws.find(child).space < 0 &&
+                seen.insert(child).second)
+                todo.push_back(child);
+    }
+    return names;
+}
+
+// Each space's tabs matching every word of the filter (match_picker), and per space what
+// plan_picker needs. A space counts as busy when any of its tabs has a status, idle included.
+std::vector<PickerGroup> picker_groups(App::State& s, const std::vector<std::string>& words,
                                        const std::map<std::string, std::string>& cwds,
                                        std::vector<ui::PickerSpace>& facts) {
     std::vector<PickerGroup> groups;
@@ -685,10 +709,17 @@ std::vector<PickerGroup> picker_groups(App::State& s, const std::string& q,
                 atts.push_back(s.attention_of(id));
             std::string names;
             const std::string programs = tab_agents(s, ids, names);
-            const std::string tname = ui::Workspace::tab_title(tab, t);  // an unnamed tab shows its number
-            if (!q.empty() && ascii_lower(sname + " " + tname + names).find(q) == std::string::npos)
-                continue;
-            sr.tabs.push_back(PickerRow{PickerRow::kTab, i, t, tname, programs, "", ui::most_urgent(atts)});
+            const std::string tname = tab_name(s, tab, t, ids);  // as the tab bar shows it
+            std::string hint;
+            if (!words.empty()) {
+                const auto match =
+                    ui::match_picker(words, sname + " " + tname + names, picker_names(s, tab, ids));
+                if (!match)
+                    continue;
+                hint = *match;
+            }
+            sr.tabs.push_back(
+                PickerRow{PickerRow::kTab, i, t, tname, programs, "", ui::most_urgent(atts), hint});
         }
         facts.push_back({space_att != Attention::kNone, space_att == Attention::kBlocked,
                          static_cast<int>(sr.tabs.size())});
@@ -698,36 +729,45 @@ std::vector<PickerGroup> picker_groups(App::State& s, const std::string& q,
 }
 
 // The rows in order: busy spaces (blocked first) with their tabs, then the "earlier: N quiet
-// spaces" toggle and, when expanded or while filtering, the quiet spaces; then the "+ new" rows.
+// spaces" toggle and, when expanded, the quiet spaces; then the "+ new" rows. While filtering there
+// is no toggle, and tabs found only by names their rows do not show come after all the others.
 std::vector<PickerRow> picker_rows(App::State& s, const std::string& q) {
+    const std::vector<std::string> words = ui::picker_words(q);
     const auto cwds = s.session_cwds();
     std::vector<ui::PickerSpace> facts;
-    const std::vector<PickerGroup> groups = picker_groups(s, q, cwds, facts);
-    const auto plan = ui::plan_picker(facts, !q.empty(), s.picker_earlier);
+    const std::vector<PickerGroup> groups = picker_groups(s, words, cwds, facts);
+    const auto plan = ui::plan_picker(facts, !words.empty(), s.picker_earlier);
     std::vector<PickerRow> rows;
-    auto put = [&](int g) {
+    auto put = [&](int g, bool hidden) {
         const auto& sr = groups[static_cast<std::size_t>(g)];
-        rows.push_back(
-            {PickerRow::kSpace, sr.index, -1, s.ws.space_title(sr.index, cwds), "", "", Attention::kNone});
-        for (const auto& t : sr.tabs)
+        for (const auto& t : sr.tabs) {
+            if (t.hint.empty() == hidden)
+                continue;
+            if (rows.empty() || rows.back().space != sr.index)
+                rows.push_back({PickerRow::kSpace, sr.index, -1, s.ws.space_title(sr.index, cwds), "", "",
+                                Attention::kNone, ""});
             rows.push_back(t);
+        }
     };
     for (const int g : plan.busy)
-        put(g);
+        put(g, false);
     if (plan.earlier_row) {
         const std::string b = ui::i18n::trnf("picker.earlier", static_cast<long long>(plan.quiet.size()),
                                              {s.picker_earlier ? "\xE2\x96\xB4" : "\xE2\x96\xBE"});
-        rows.push_back({PickerRow::kEarlier, -1, -1, b, "", "", Attention::kNone});
+        rows.push_back({PickerRow::kEarlier, -1, -1, b, "", "", Attention::kNone, ""});
     }
     if (plan.quiet_listed)
         for (const int g : plan.quiet)
-            put(g);
-    rows.push_back({PickerRow::kNew, -1, -1, tr("picker.new_tab"), "", "tab.new", Attention::kNone});
-    rows.push_back({PickerRow::kNew, -1, -1, tr("picker.new_space"), "", "space.new", Attention::kNone});
+            put(g, false);
+    for (const auto* spaces : {&plan.busy, &plan.quiet})
+        for (const int g : *spaces)
+            put(g, true);
+    rows.push_back({PickerRow::kNew, -1, -1, tr("picker.new_tab"), "", "tab.new", Attention::kNone, ""});
+    rows.push_back({PickerRow::kNew, -1, -1, tr("picker.new_space"), "", "space.new", Attention::kNone, ""});
     for (const auto& r : s.remotes)
         if (r.host->connected())
             rows.push_back({PickerRow::kNew, -1, -1, trf("picker.new_space_on", {r.cfg.name}), "",
-                            "space.new_on:" + r.cfg.name, Attention::kNone});
+                            "space.new_on:" + r.cfg.name, Attention::kNone, ""});
     return rows;
 }
 
@@ -760,7 +800,8 @@ void picker_space_heading(App::State& s, ImDrawList* d, const PickerRow& r, floa
 }
 
 // A tab row's content: the status glyph, the name (semibold for the tab on screen) taking the
-// room, then 10 px apart at the row's end "needs you" / "finished" and the agents, both 11 px.
+// room, shared evenly with the hint (11 px) when there is one, then 10 px apart at the row's end
+// "needs you" / "finished" and the agents, both 11 px.
 void picker_tab_content(App::State& s, ImDrawList* d, const PickerRow& r, ImVec2 a, float fw, float cy) {
     const float gx = a.x + px(33);
     attention_glyph(s, d, gx - px(2), gx + px(4), cy, r.att, g_pal->faint);
@@ -783,7 +824,14 @@ void picker_tab_content(App::State& s, ImDrawList* d, const PickerRow& r, ImVec2
     }
     ImFont* nf = here ? s.fonts.ui_bold : s.fonts.ui;
     const float nh = nf->CalcTextSizeA(fpx(13), FLT_MAX, 0, "Ag").y;
-    text_clipped(d, nf, fpx(13), ImVec2(x, cy - nh * 0.5f), g_pal->text, r.label, std::max(0.0f, right - x));
+    float room = std::max(0.0f, right - x);
+    if (!r.hint.empty()) {
+        room = std::max(0.0f, (room - px(10)) * 0.5f);
+        const float hh = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, "Ag").y;
+        text_clipped(d, s.fonts.ui, fpx(11), ImVec2(x + room + px(10), cy - hh * 0.5f), g_pal->faint, r.hint,
+                     room);
+    }
+    text_clipped(d, nf, fpx(13), ImVec2(x, cy - nh * 0.5f), g_pal->text, r.label, room);
 }
 
 // What a picker list pass asked for.
@@ -880,7 +928,7 @@ void picker_select(App::State& s, const std::vector<PickerRow>& rows, const std:
 }  // namespace
 
 // "Go to…" picker: spaces with their tabs, busy ones first, quiet ones folded under "earlier";
-// a substring filter; Enter goes, Ctrl+D closes the selected tab.
+// a filter by words; Enter goes, Ctrl+D closes the selected tab.
 void draw_picker(App::State& s) {
     if (!s.show_picker)
         return;

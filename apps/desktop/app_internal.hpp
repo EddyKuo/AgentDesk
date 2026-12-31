@@ -1368,7 +1368,9 @@ void draw_new_menu(App::State& s);
 void draw_window_buttons(App::State& s, float right, float top, float h);
 // The most urgent state of a tab's terminals, and the tab's label.
 Attention tab_attention(App::State& s, const std::vector<std::string>& ids);
+// tab_name is the label without the zoom mark and the mods' additions.
 std::string tab_label(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids);
+std::string tab_name(App::State& s, const ui::Tab& tab, int i, const std::vector<std::string>& ids);
 // The tab's context menu (popup "##tabctx" on the last item): Rename, New tab, Close. A Close sets
 // `close_tab` to the tab's id for the caller to close after drawing.
 void tab_menu(App::State& s, const ui::Tab& tab, std::string& close_tab);

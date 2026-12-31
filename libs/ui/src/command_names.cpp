@@ -9,7 +9,8 @@ namespace agentdesk::ui {
 bool is_builtin_command(std::string_view name) {
     // clang-format off
     static const std::set<std::string, std::less<>> kNames = {
-        "agent.focus", "agent.keep", "agent.new", "agent.next", "agent.peek", "agent.prev", "app.exit_all",
+        "agent.focus", "agent.keep", "agent.new", "agent.next", "agent.peek", "agent.prev", "agent.select",
+        "app.exit_all",
         "app.feedback", "app.help", "app.keys", "app.palette", "app.picker", "app.reset", "app.settings",
         "app.welcome", "app.whats_new", "app.zoom_in", "app.zoom_out", "app.zoom_reset", "details.toggle",
         "launch", "layout", "layout.clone", "layout.reset", "layout.switch", "layout.toggle", "machine.add",
