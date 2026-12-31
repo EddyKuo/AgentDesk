@@ -198,7 +198,7 @@ std::optional<std::string> exec_tips_command(App::State& s, const std::string& n
     // the AgentDesk card for a layout of the person's own.
     std::string key = arg.empty() ? shown_card_key(s) : arg;
     if (key.empty())
-        key = "workspace";
+        key = ui::layout::kDefaultLayout;
     if (!ui::tips::card(key))
         return trf("tips.none_for", {key});
     s.layout_tips.request = key;

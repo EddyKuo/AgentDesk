@@ -29,6 +29,8 @@ set(_ui_app_sources
     settings_dialog.cpp
     settings_pages.cpp
     settings_store.cpp
+    sheet_layout.cpp
+    sheet_side.cpp
     side_panels.cpp
     sidebar.cpp
     state_card.cpp

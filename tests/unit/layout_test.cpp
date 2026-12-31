@@ -270,14 +270,15 @@ TEST(Layout, ShippedLayoutsParseAndNameEveryNode) {
         std::erase(file, '\r');  // a checkout may have CRLF; the compiled-in text is LF
         EXPECT_EQ(file, builtin_text(name)) << name;
     }
+    EXPECT_EQ(kDefaultLayout, "sheet");
     const Node main = builtin("workspace");
     EXPECT_EQ(main.find("sidebar")->size, Span::pixels(268));
     EXPECT_TRUE(main.find("panel")->hidden);
     EXPECT_EQ(main.find("panel-body")->active, "files");
     EXPECT_EQ(main.find("main")->content.pane->veil, kWorkspaceVeil);
     EXPECT_FALSE(builtin("terminals").find("main")->content.pane->veil.has_value());
-    EXPECT_EQ(builtin_names(), (std::vector<std::string>{"workspace", "terminals", "stage", "inbox", "review",
-                                                         "pair", "mac", "classic", "garden"}));
+    EXPECT_EQ(builtin_names(), (std::vector<std::string>{"sheet", "workspace", "terminals", "stage", "inbox",
+                                                         "review", "pair", "mac", "classic", "garden"}));
     EXPECT_EQ(builtin("tiling"), main);  // removed layouts fall back to the workspace's tree
     EXPECT_EQ(builtin("cockpit"), main);
     EXPECT_EQ(builtin("mission"), main);  // Stage replaced Mission Control (settings say so)

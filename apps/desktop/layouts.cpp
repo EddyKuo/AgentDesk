@@ -226,7 +226,7 @@ std::string toggle_layout(App::State& s, const std::string& style) {
         const std::string& back = s.settings.layout_return;
         const auto it = std::find_if(s.layouts.begin(), s.layouts.end(),
                                      [&](const LayoutSpec& l) { return l.name == back && l.style != style; });
-        s.settings.layout = it != s.layouts.end() ? back : std::string("workspace");
+        s.settings.layout = it != s.layouts.end() ? back : std::string(lay::kDefaultLayout);
     }
     save_settings(s.settings);
     s.focus_view(s.ws.focused_session());

@@ -139,6 +139,7 @@ TEST(ThemeFile, BuiltinSuggestions) {
     EXPECT_EQ(th::builtin_suggestion("mac"), (std::pair<std::string, std::string>{"mac-dusk", "mac-dawn"}));
     EXPECT_EQ(th::builtin_suggestion("workspace"),
               (std::pair<std::string, std::string>{"midnight", "paper"}));
+    EXPECT_EQ(th::builtin_suggestion("sheet"), th::builtin_suggestion("workspace"));
     EXPECT_EQ(th::builtin_suggestion("terminals"),
               (std::pair<std::string, std::string>{"preset-graphite", "preset-paper"}));
     EXPECT_EQ(th::builtin_suggestion("classic"),

@@ -45,6 +45,7 @@ set(_ui_sources
     src/theme_file.cpp
     src/ambient.cpp
     src/layout_styles.cpp
+    src/sheet.cpp
     src/terminals_options.cpp
     src/classic_layout.cpp
     src/window_buttons.cpp
@@ -105,13 +106,14 @@ endif()
 target_link_libraries(agentdesk_ui PUBLIC imgui::imgui agentdesk::terminal agentdesk::host agentdesk::ipc agentdesk::protocol)
 
 # The shipped layout files (kept verbatim), compiled in as text for layout::builtin_text as
-# kPresetMain, kPresetTerminals (herdr-app's, third_party/herdr/layouts) and kPresetMac, kPresetFocus,
+# kPresetMain, kPresetTerminals (herdr-app's, third_party/herdr/layouts) and kPresetSheet, kPresetMac, kPresetFocus,
 # kPresetStage, kPresetInbox, kPresetReview, kPresetPair, kPresetClassic, kPresetGarden (AgentDesk's own,
 # layouts/ here).
 set(_layout_defaults "")
 foreach(_file
         "${PROJECT_SOURCE_DIR}/third_party/herdr/layouts/main.json"
         "${PROJECT_SOURCE_DIR}/third_party/herdr/layouts/terminals.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/layouts/sheet.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/layouts/mac.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/layouts/focus.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/layouts/stage.json"

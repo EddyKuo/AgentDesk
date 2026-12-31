@@ -76,7 +76,7 @@ ui::telemetry::Config telemetry_config(App::State& s) {
     c.data_dir = data_dir();
     c.app_version = AGENTDESK_VERSION_STRING;
     // The layouts and themes AgentDesk ships; any other name counts as the person's own.
-    c.shipped_layouts = {"workspace", "terminals"};
+    c.shipped_layouts = {"sheet", "workspace", "terminals"};
     for (const auto& p : builtin_palettes())
         c.shipped_themes.emplace_back(p.id);
     for (const auto& [name, pal] : preset_palettes())
@@ -240,6 +240,7 @@ App::App(AppConfig config, std::unique_ptr<ui::HostClient> host) : s_(std::make_
     write_example_mods();
     s_->layouts = load_layouts(s_->settings);
     move_sizes_to_layout_state(*s_);
+    take_new_default_layout(*s_);
     s_->panels->remote = remote_call(s_.get());
     s_->git.remote = s_->panels->remote;
     s_->mods = std::make_unique<ui::ModHost>(data_dir() / L"mods");

@@ -2,11 +2,12 @@
 // prints mixed Chinese/ASCII text. Used to check rendering (fonts, CJK widths) without a human.
 //   screenshot_ui --out <png> [--build-dir <dir>] [--profile chinese|claude] [--wait-seconds 6]
 //                 [--run <command>] [--child profile:name] [--remote <machine>] [--mods a,b]
-//                 [--input "<step>;<step>..."] [--layout <file.json>]
+//                 [--input "<step>;<step>..."] [--layout <file.json>] [--data <dir>]
 // --layout copies a layout file into the isolated data folder's layouts\ (show it with
-// --run layout:<name>). --cwd <dir> starts the sessions (the first, SHOT_EXTRA's, --child's) in that
-// folder instead of %TEMP% (a test repository for the Review layout). --appearance light|dark
-// fixes Settings > Look > Appearance (default: follow Windows).
+// --run layout:<name>). --data <dir> starts from a copy of that folder (ui.json, keys.json, layouts\):
+// settings to show, or what an older version left. --cwd <dir> starts the sessions (the first, SHOT_EXTRA's,
+// --child's) in that folder instead of %TEMP% (a test repository for the Review layout). --appearance
+// light|dark fixes Settings > Look > Appearance (default: follow Windows).
 // --input is passed to agent-ui, which feeds the steps to ImGui as a person's mouse and keys
 // (nothing outside its window is touched): click:x,y rclick:x,y mclick:x,y dblclick:x,y
 // press:x,y release:x,y (a left-button drag, with move steps between) move:x,y
@@ -20,7 +21,7 @@
 // The PowerShell spellings (-Out, -WaitSeconds ...) are accepted too. agent-ui writes its
 // --report next to the PNG (same name, .json). Environment: SHOT_CTL_HOST (start the host with
 // agentctl first), SHOT_EXTRA ("profile:name[:subfolder],..." sessions created before the UI starts),
-// SHOT_DEBUG (also save the first session's last lines and host.log next to the PNG),
+// SHOT_DEBUG (also save the first session's last lines, host.log, ui.json and layouts\ next to the PNG),
 // SHOT_APPEARANCE ("light" or "dark" instead of the system's).
 #include <windows.h>
 // wincodec.h needs windows.h first.
@@ -454,6 +455,13 @@ void save_debug_files(const fs::path& ctl, const std::wstring& pipe, const fs::p
     fs::path host_log = out;
     host_log.replace_extension(L".host.log");
     fs::copy_file(data / L"host.log", host_log, fs::copy_options::overwrite_existing);
+    fs::path saved = out;
+    saved.replace_extension(L".data");
+    fs::create_directories(saved);
+    for (const wchar_t* name : {L"ui.json", L"layouts"})
+        if (fs::exists(data / name))
+            fs::copy(data / name, saved / name,
+                     fs::copy_options::recursive | fs::copy_options::overwrite_existing);
 }
 
 // Runs agent-ui, waits, and takes the capture(s). The caller cleans up whatever this leaves.
@@ -515,6 +523,8 @@ int wmain(int argc, wchar_t** argv) {
         const fs::path ctl = dir / L"agentctl.exe";
         const fs::path data = dk::temp_dir() / (L"agentdesk-shot-" + dk::pid_string());
         fs::create_directories(data);
+        if (const auto from = args.get_or(L"data", L""); !from.empty())
+            fs::copy(from, data, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
         const std::wstring temp_cwd =
             o.cwd.empty() ? dk::temp_dir().native() + L"\\" : fs::absolute(o.cwd).native();
 
@@ -526,12 +536,17 @@ int wmain(int argc, wchar_t** argv) {
         }
         ::SetEnvironmentVariableW(L"AGENTDESK_DATA_DIR", data.c_str());
 
-        // ui.json is written only when --remote or --mods needs it.
+        // ui.json is written only when --data brings one or an option below needs it.
         std::optional<Json> ui_doc;
+        if (fs::exists(data / L"ui.json"))
+            ui_doc = Json::parse(dk::read_file(data / L"ui.json"));
         const fs::path remote_data = data.native() + L"-remote";
         const std::wstring remote_pipe = L"\\\\.\\pipe\\AgentDeskShotRemote-" + dk::pid_string();
-        if (!o.remote.empty())
-            ui_doc = start_remote_host(ctl, data, remote_data, remote_pipe, o.remote);
+        if (!o.remote.empty()) {
+            if (!ui_doc)
+                ui_doc = Json::object();
+            ui_doc->update(start_remote_host(ctl, data, remote_data, remote_pipe, o.remote));
+        }
         if (!o.mods.empty()) {
             if (!ui_doc)
                 ui_doc = Json{{"schema_version", 1}};

@@ -197,6 +197,8 @@ void space_menu(App::State& s, int i) {
             run_command(s, "worktree.remove");
         }
     }
+    if (s.layout().style == "sheet")
+        sheet_space_colors(s, i);
     menu_separator();
     if (menu_row(s, ui::icon::kClose, trl("common.close"), s.keymap.chord_for("space.close")))
         confirm_close_space(s, i);
@@ -212,17 +214,20 @@ void remember_space_folders(App::State& s) {
 
 // Header (31 px): "Spaces" and a "+" that opens the shell picker. Picking the shell is AgentDesk's
 // own: a Windows machine has several (PowerShell 7, Windows PowerShell, cmd, WSL).
-void draw_spaces_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w, bool rail) {
+void draw_spaces_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w, bool rail, bool sheet) {
     if (!rail) {
         const char* heading = tr("common.spaces");
         const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, heading);
-        dl->AddText(s.fonts.ui_medium, fpx(11.5f), ImVec2(pos.x + px(16), pos.y + (px(31) - t.y) * 0.5f),
-                    g_pal->faint, heading);
+        dl->AddText(s.fonts.ui_medium, fpx(11.5f),
+                    ImVec2(pos.x + px(16), pos.y + (px(sheet ? 32.0f : 31.0f) - t.y) * 0.5f), g_pal->faint,
+                    heading);
     }
     const float b = px(26);
-    const ImVec2 bp = rail ? ImVec2(pos.x + (w - b) * 0.5f, pos.y + px(2))
-                           : ImVec2(pos.x + w - px(10) - b, pos.y + px(2.5f));
-    if (icon_button(s, "##space-new", ui::icon::kPlus, bp, b, fpx(14), nullptr, g_pal->dim))
+    const ImVec2 bp =
+        rail ? ImVec2(pos.x + (w - b) * 0.5f, pos.y + px(sheet ? 3.0f : 2.0f))
+             : ImVec2(pos.x + w - px(sheet ? 16.0f : 10.0f) - b, pos.y + px(sheet ? 3.0f : 2.5f));
+    if (icon_button(s, "##space-new", ui::icon::kPlus, bp, b, fpx(sheet ? 15.0f : 14.0f),
+                    sheet ? tr("common.new_space") : nullptr, sheet ? g_pal->faint : g_pal->dim))
         ImGui::OpenPopup("##space-shells");
     draw_shell_picker(s, "##space-shells", "space");
 }
@@ -236,6 +241,7 @@ struct SpaceList {
     float rw;   // row width
     ImVec2 mouse;
     const std::map<std::string, std::string>& cwds;
+    bool sheet = false;    // the Sheet layout's marks and quieter names
     int drop_target = -1;  // space a dragged space would land on
     float drop_y = 0;
     int active_at = -1;  // list row of the active space
@@ -369,14 +375,29 @@ float draw_rail_space(SpaceList& L, int ri, int i, ImVec2 a0) {
         s.ws.select_space(i);
         s.focus_view(s.ws.focused_session());
     }
+    const bool hov = ImGui::IsItemHovered();
+    if (L.sheet && begin_menu("##spacectx")) {
+        space_menu(s, i);
+        ImGui::EndPopup();
+    }
     if (active)
         d->AddRectFilled(c, ImVec2(c.x + cw, c.y + ch), tok::selected(g_pal->sidebar), px(6));
-    else if (ImGui::IsItemHovered())
+    else if (hov)
         d->AddRectFilled(c, ImVec2(c.x + cw, c.y + ch), g_pal->hover, px(6));
-    const std::string num = std::to_string(i + 1);
-    const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, num.c_str());
-    d->AddText(s.fonts.ui, fpx(13), ImVec2(c.x + (cw - t.x) * 0.5f, c.y + (ch - t.y) * 0.5f),
-               active ? g_pal->text : g_pal->dim, num.c_str());
+    if (L.sheet) {
+        // The same mark as in the open list, the colour a size up, so a folded space is still
+        // recognised.
+        const std::string title = s.ws.space_title(i, L.cwds);
+        draw_sheet_space_mark(s, d, ImVec2(c.x + cw * 0.5f, c.y + ch * 0.5f), title, sp.color,
+                              active ? 255 : 191, true);
+        if (hov)
+            ImGui::SetTooltip("%s", title.c_str());
+    } else {
+        const std::string num = std::to_string(i + 1);
+        const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, num.c_str());
+        d->AddText(s.fonts.ui, fpx(13), ImVec2(c.x + (cw - t.x) * 0.5f, c.y + (ch - t.y) * 0.5f),
+                   active ? g_pal->text : g_pal->dim, num.c_str());
+    }
     std::vector<std::string> ids;
     for (const auto& tab : sp.tabs)
         for (const auto& id : s.ws.sessions_in(tab))
@@ -401,7 +422,8 @@ ImU32 faded(ImU32 c, ImU32 fade) {
 // The space's name and, right-aligned, its git tail "repo · branch ↑N ↓N". When both don't fit
 // they shrink in proportion, each to at least 48 px.
 void draw_space_name_and_tail(SpaceList& L, const ui::Space& sp, const SpaceRow& row,
-                              const std::string& title, float x, float cy, float right, ImU32 fade) {
+                              const std::string& title, float x, float cy, float right, ImU32 fade,
+                              ImU32 name_col) {
     App::State& s = L.s;
     ImDrawList* d = L.d;
     const GitInfo g = space_git(s, sp);
@@ -415,7 +437,7 @@ void draw_space_name_and_tail(SpaceList& L, const ui::Space& sp, const SpaceRow&
     const float extra = (ahead.empty() ? 0 : tw(ahead) + px(5)) + (behind.empty() ? 0 : tw(behind) + px(5));
     const float avail = right - px(8) - x;
     const float name_w = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, title.c_str()).x;
-    float tail_w = tw(tail.text);
+    float tail_w = L.sheet ? std::min(tw(tail.text), px(110)) : tw(tail.text);
     float name_room = name_w;
     if (name_w + px(9) + tail_w + extra > avail) {
         const float total = name_w + tail_w;
@@ -423,17 +445,19 @@ void draw_space_name_and_tail(SpaceList& L, const ui::Space& sp, const SpaceRow&
         name_room = std::max(px(48), room * name_w / std::max(1.0f, total));
         tail_w = std::max(tail.text.empty() ? 0.0f : px(48), room - name_room);
     }
-    text_clipped(d, s.fonts.ui, fpx(13), ImVec2(x, cy - fpx(13) * 0.6f), faded(g_pal->text, fade), title,
+    text_clipped(d, s.fonts.ui, fpx(13), ImVec2(x, cy - fpx(13) * 0.6f), faded(name_col, fade), title,
                  name_room);
     float rx = right - px(8);
     if (!behind.empty()) {
         rx -= tw(behind);
-        d->AddText(s.fonts.ui, ts, ImVec2(rx, cy - ts * 0.6f), faded(g_pal->needs_you, fade), behind.c_str());
+        d->AddText(s.fonts.ui, ts, ImVec2(rx, cy - ts * 0.6f),
+                   faded(L.sheet ? g_pal->faint : g_pal->needs_you, fade), behind.c_str());
         rx -= px(5);
     }
     if (!ahead.empty()) {
         rx -= tw(ahead);
-        d->AddText(s.fonts.ui, ts, ImVec2(rx, cy - ts * 0.6f), faded(g_pal->done, fade), ahead.c_str());
+        d->AddText(s.fonts.ui, ts, ImVec2(rx, cy - ts * 0.6f),
+                   faded(L.sheet ? g_pal->faint : g_pal->done, fade), ahead.c_str());
         rx -= px(5);
     }
     if (!tail.text.empty()) {
@@ -481,18 +505,27 @@ float draw_space_row(SpaceList& L, int ri, const SpaceRow& row, ImVec2 a) {
         ImGui::EndPopup();
     }
     const bool dragged = s.drag_space == i && ImGui::IsMouseDragging(ImGuiMouseButton_Left, px(4));
+    const float radius = px(L.sheet ? 7.0f : 8.0f);
     if (active)
-        d->AddRectFilled(a, b, tok::selected(g_pal->sidebar), px(8));
+        d->AddRectFilled(a, b, tok::selected(g_pal->sidebar), radius);
     else if (hov)
-        d->AddRectFilled(a, b, g_pal->hover, px(8));
+        d->AddRectFilled(a, b, g_pal->hover, radius);
     const ImU32 fade = dragged ? 128u : 255u;
     const float cy = a.y + rh * 0.5f;
     float x = a.x + px(8);
+    std::string name = title;
     if (row.tree) {
         // A worktree: indented 22 px, a branch icon in place of the avatar.
         x += px(22);
         draw_icon(s, d, ui::icon::kBranch, fpx(13), ImVec2(x + px(6.5f), cy), faded(g_pal->faint, fade));
         x += px(13) + px(9);
+    } else if (L.sheet) {
+        const float mark = px(s.settings.styles.sheet_space_marks == "letter" ? 18.0f : 15.0f);
+        draw_sheet_space_mark(s, d, ImVec2(x + mark * 0.5f, cy), title, sp.color, static_cast<int>(fade),
+                              false);
+        x += mark + px(9);
+        if (std::string rest = ui::sheet::split_emoji(title).second; !rest.empty())
+            name = std::move(rest);  // the emoji is the mark
     } else {
         const float side = px(18);
         const ImVec2 am(x, cy - side * 0.5f);
@@ -500,7 +533,8 @@ float draw_space_row(SpaceList& L, int ri, const SpaceRow& row, ImVec2 a) {
                           faded(IM_COL32(255, 255, 255, 255), fade), avatar_letter(title), fpx(10.5f), px(5));
         x += side + px(9);
     }
-    draw_space_name_and_tail(L, sp, row, title, x, cy, b.x, fade);
+    draw_space_name_and_tail(L, sp, row, name, x, cy, b.x, fade,
+                             L.sheet && !active ? g_pal->dim : g_pal->text);
     return a.y + rh;
 }
 
@@ -547,12 +581,12 @@ void reveal_active_space(const SpaceList& L) {
 
 }  // namespace
 
-float draw_spaces(App::State& s, ImVec2 pos, float w, float h, bool rail) {
+float draw_spaces(App::State& s, ImVec2 pos, float w, float h, bool rail, bool sheet) {
     remember_space_folders(s);
     const auto rows = space_rows(s);
     const auto cwds = s.session_cwds();
     s.ws.assign_colors(&cwds);
-    draw_spaces_header(s, ImGui::GetWindowDrawList(), pos, w, rail);
+    draw_spaces_header(s, ImGui::GetWindowDrawList(), pos, w, rail, sheet);
     const float head = px(31);
     ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + head));
     ImGui::BeginChild("##spaces", ImVec2(w, std::max(px(20), h - head)), ImGuiChildFlags_None,
@@ -564,7 +598,8 @@ float draw_spaces(App::State& s, ImVec2 pos, float w, float h, bool rail) {
                    pad,
                    ImGui::GetContentRegionAvail().x - pad * 2,
                    ImGui::GetIO().MousePos,
-                   cwds};
+                   cwds,
+                   sheet};
     for (std::size_t ri = 0; ri < rows.size(); ++ri) {
         const SpaceRow& row = rows[ri];
         const ImVec2 a0 = ImGui::GetCursorScreenPos();
@@ -710,6 +745,9 @@ void track_agents(App::State& s, const std::vector<std::string>& list) {
         out[it->first] = {{"s", it->second.s}, {"at", it->second.at}};
         ++it;
     }
+    // A fold the person chose outlives its agent only as long as that stamp does.
+    std::erase_if(s.settings.styles.sheet_helper_folds,
+                  [&](const auto& f) { return !listed.contains(f.first) && !s.changed.contains(f.first); });
     s.settings.agents_changed = std::move(out);
     save_settings(s.settings);
 }
@@ -912,23 +950,40 @@ void draw_agents_sort_menu(App::State& s, bool by_priority) {
 
 // Header (41 px: 14 above, 5 below): "Agents" and the sort button, which shows the current sort's
 // icon.
-void draw_agents_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w, bool by_priority) {
-    const float hy = pos.y + px(14);
-    const char* heading = tr("common.agents");
-    const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, heading);
-    dl->AddText(s.fonts.ui_medium, fpx(11.5f), ImVec2(pos.x + px(16), hy + (px(22) - t.y) * 0.5f),
-                g_pal->faint, heading);
+// The Sheet layout's is 36 px (6 above) with the number of agents, and how many need the person
+// when no group of its own says so.
+void draw_agents_header(App::State& s, ImDrawList* dl, ImVec2 pos, float w, bool by_priority, bool sheet,
+                        const std::vector<std::string>& ids) {
+    const float b = px(sheet ? 26.0f : 22.0f);
+    const float hy = pos.y + px(sheet ? 8.0f : 14.0f);
+    float x = pos.x + px(16);
+    const auto text = [&](const std::string& words, ImU32 col) {
+        const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, words.c_str());
+        dl->AddText(s.fonts.ui_medium, fpx(11.5f), ImVec2(x, hy + (b - t.y) * 0.5f), col, words.c_str());
+        x += t.x + px(6);
+    };
+    text(tr("common.agents"), g_pal->faint);
+    if (sheet && !ids.empty())
+        text(std::to_string(ids.size()), alpha(g_pal->faint, 204));
+    if (sheet && !by_priority) {
+        const auto needs = std::count_if(ids.begin(), ids.end(), [&](const std::string& id) {
+            return s.attention_of(id) == Attention::kBlocked;
+        });
+        if (needs > 0)
+            text(trnf("common.n_needs_you", needs), g_pal->needs_you);
+    }
     const std::string tip = trf("sidebar.agents.sort_tip", {by_priority ? tr("sidebar.agents.sort.priority")
                                                                         : tr("sidebar.agents.sort.space")});
     if (icon_button(s, "##agents-sort", by_priority ? ui::icon::kClock : ui::icon::kLayers,
-                    ImVec2(pos.x + w - px(16) - px(22), hy), px(22), fpx(14), tip.c_str(), g_pal->faint))
+                    ImVec2(pos.x + w - px(16) - b, hy), b, fpx(sheet ? 15.0f : 14.0f), tip.c_str(),
+                    g_pal->faint))
         ImGui::OpenPopup("##sortagents");
     draw_agents_sort_menu(s, by_priority);
 }
 
-void draw_no_agents_note(App::State& s, float w) {
-    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x + px(12), ImGui::GetCursorScreenPos().y));
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w - px(36));
+void draw_no_agents_note(App::State& s, float w, float inset) {
+    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x + inset, ImGui::GetCursorScreenPos().y));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w - px(12) - inset * 2.0f);
     ImGui::PushStyleColor(ImGuiCol_Text, v4(g_pal->faint));
     ImGui::PushFont(s.fonts.ui, 12);
     ImGui::TextWrapped("%s", tr("sidebar.agents.empty"));
@@ -948,6 +1003,31 @@ struct AgentRows {
     float rw;           // row width
     std::string shown;  // the focused terminal
     ImVec2 mouse;
+    bool sheet = false;  // the Sheet layout's sizes, and its own rule for folding sub-agents
+
+    // Whether one of an agent's sub-agents needs the person (Sheet then keeps them in sight).
+    [[nodiscard]] bool forced(const std::vector<ui::TreeRow>& subs) const {
+        return sheet && std::any_of(subs.begin(), subs.end(), [&](const ui::TreeRow& r) {
+                   return s.attention_of(r.id) == Attention::kBlocked;
+               });
+    }
+    [[nodiscard]] bool folded(const std::string& id, const std::vector<ui::TreeRow>& subs) const {
+        if (!sheet)
+            return s.folded_agents.contains(id);
+        const StyleSettings& st = s.settings.styles;
+        const auto own = st.sheet_helper_folds.find(id);
+        return ui::sheet::helpers_folded(
+            own == st.sheet_helper_folds.end() ? std::nullopt : std::optional(own->second),
+            st.sheet_helpers == "folded", forced(subs));
+    }
+    void toggle_fold(const std::string& id, const std::vector<ui::TreeRow>& subs) const {
+        if (!sheet) {
+            toggle(s.folded_agents, id);
+        } else if (!forced(subs)) {
+            s.settings.styles.sheet_helper_folds[id] = !folded(id, subs);
+            save_settings(s.settings);
+        }
+    }
 
     [[nodiscard]] bool inside(ImVec2 a, ImVec2 b) const {
         return mouse.x >= a.x && mouse.x < b.x && mouse.y >= a.y && mouse.y < b.y;
@@ -991,11 +1071,12 @@ void draw_sub_agent_row(AgentRows& R, const ui::TreeRow& r, bool compact) {
     const bool hov = ImGui::IsItemHovered();
     const bool on = k == R.shown;
     if (hov)
-        d->AddRectFilled(a, b, g_pal->hover, px(8));
+        d->AddRectFilled(a, b, g_pal->hover, px(R.sheet ? 7.0f : 8.0f));
     else if (on)
-        d->AddRectFilled(a, b, raised_color(), px(8));
+        d->AddRectFilled(a, b, R.sheet ? tok::selected(g_pal->sidebar) : raised_color(),
+                         px(R.sheet ? 7.0f : 8.0f));
     const float cy = a.y + rh * 0.5f;
-    float x = a.x + px(39);
+    float x = a.x + px(R.sheet ? 28.0f : 39.0f);
     draw_tree_lines(d, r.lines, a.y, x);
     program_icon(d, program_of(v), ImVec2(x, cy - px(7)), px(14), g_pal->text);
     x += px(14) + px(8);
@@ -1003,8 +1084,9 @@ void draw_sub_agent_row(AgentRows& R, const ui::TreeRow& r, bool compact) {
     const float mw = std::max(status_mark(s, d, 0, cy, st, compact, true), px(13));
     status_mark(s, d, b.x - px(8) - mw, cy, st, compact);
     const std::string name = !v.name.empty() ? v.name : program_of(v).name;
-    text_clipped(d, s.fonts.ui, fpx(12.5f), ImVec2(x, cy - fpx(12.5f) * 0.6f), on ? g_pal->text : g_pal->dim,
-                 name, b.x - px(8) - mw - x);
+    const float fs = fpx(R.sheet ? 13.0f : 12.5f);
+    text_clipped(d, s.fonts.ui, fs, ImVec2(x, cy - fs * 0.6f), on ? g_pal->text : g_pal->dim, name,
+                 b.x - px(8) - mw - x);
     if (clicked) {
         if (R.list.listed.contains(k) || s.ws.find(k).space >= 0)
             s.focus(k);
@@ -1013,6 +1095,36 @@ void draw_sub_agent_row(AgentRows& R, const ui::TreeRow& r, bool compact) {
     }
     ImGui::SetCursorScreenPos(ImVec2(a0.x, a.y + rh));
     ImGui::PopID();
+}
+
+// The Sheet layout's: a 36x26 cell in the middle of the rail, the program's icon and the status.
+void draw_sheet_rail_agent_row(AgentRows& R, const std::string& id) {
+    App::State& s = R.s;
+    ImDrawList* d = R.d;
+    const ImVec2 a0 = ImGui::GetCursorScreenPos();
+    const ImVec2 size(px(36), px(26));
+    const ImVec2 a(a0.x + (ImGui::GetContentRegionAvail().x - size.x) * 0.5f, a0.y);
+    const ImVec2 b(a.x + size.x, a.y + size.y);
+    ImGui::SetCursorScreenPos(a);
+    if (ImGui::InvisibleButton("##ar", size))
+        s.focus(id);
+    if (id == R.shown)
+        d->AddRectFilled(a, b, tok::selected(g_pal->sidebar), px(6));
+    else if (ImGui::IsItemHovered())
+        d->AddRectFilled(a, b, g_pal->hover, px(6));
+    if (ImGui::IsItemHovered()) {
+        const std::string& space = R.list.space_name[id];
+        const std::string& tab = R.list.label[id];
+        ImGui::SetTooltip("%s", (space.empty() ? tab : space + " \xC2\xB7 " + tab).c_str());
+    }
+    const float cy = a.y + size.y * 0.5f;
+    const Attention att = s.attention_of(id);
+    const float mw = status_mark(s, d, 0, cy, att, true, true);
+    const float right = b.x - px(1);
+    status_mark(s, d, right - mw, cy, att, true);
+    program_icon(d, program_of(s.views_by_id[id]), ImVec2(right - mw - px(3) - px(15), cy - px(7.5f)), px(15),
+                 g_pal->text);
+    ImGui::SetCursorScreenPos(ImVec2(a0.x, b.y));
 }
 
 // An agent in the rail (26 px): its number right-aligned (13 px, foreground when focused) and the
@@ -1057,7 +1169,8 @@ float draw_agent_fold(AgentRows& R, const std::string& id, const std::vector<ui:
                       float cy, bool* on_fold) {
     App::State& s = R.s;
     ImDrawList* d = R.d;
-    const bool open = !s.folded_agents.contains(id);
+    const bool open = !R.folded(id, subs);
+    const bool forced = R.forced(subs);
     Attention top = Attention::kNone;
     for (const auto& r : subs) {
         const Attention ks = ui::kid_status(s.attention_of(r.id));
@@ -1065,10 +1178,14 @@ float draw_agent_fold(AgentRows& R, const std::string& id, const std::vector<ui:
             top = ks;
     }
     const std::string count = std::to_string(subs.size());
-    const float cw = open ? 0.0f : s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, count.c_str()).x + px(3);
+    const float fs = fpx(R.sheet ? 11.5f : 11.0f);
+    const float gap = px(R.sheet ? 2.0f : 3.0f);
+    const float cw = open ? 0.0f : s.fonts.ui->CalcTextSizeA(fs, FLT_MAX, 0, count.c_str()).x + gap;
     const float fw = px(3) + px(11) + cw + px(3);
     const ImVec2 f0(rx - fw, cy - px(9)), f1(rx, cy + px(9));
-    *on_fold = R.inside(f0, f1);
+    *on_fold = !forced && R.inside(f0, f1);
+    if (*on_fold && R.sheet)
+        ImGui::SetTooltip("%s", open ? tr("sheet.helpers.hide") : tr("sheet.helpers.show"));
     if (*on_fold)
         d->AddRectFilled(f0, f1, g_pal->hover, px(4));
     const ImU32 col = *on_fold                          ? g_pal->text
@@ -1077,8 +1194,7 @@ float draw_agent_fold(AgentRows& R, const std::string& id, const std::vector<ui:
     draw_icon(s, d, open ? ui::icon::kChevronDown : ui::icon::kChevronRight, fpx(11),
               ImVec2(f0.x + px(3) + px(5.5f), cy), col);
     if (!open)
-        d->AddText(s.fonts.ui, fpx(11), ImVec2(f0.x + px(3) + px(11) + px(3), cy - fpx(11) * 0.6f), col,
-                   count.c_str());
+        d->AddText(s.fonts.ui, fs, ImVec2(f0.x + px(3) + px(11) + gap, cy - fs * 0.6f), col, count.c_str());
     return fw;
 }
 
@@ -1091,10 +1207,12 @@ AgentRowRight draw_agent_row_right(AgentRows& R, const std::string& id, const st
     const Attention att = s.attention_of(id);
     AgentRowRight out;
     const bool compact = R.by_priority && !pinned;
+    const float gap = px(R.sheet ? 7.0f : 9.0f);
+    const float small = fpx(R.sheet ? 11.5f : 11.0f);
     float rx = right - px(8);
     const float mw = std::max(status_mark(s, d, 0, cy, att, compact, true), px(13));
     status_mark(s, d, rx - mw, cy, att, compact);
-    rx -= mw + px(9);
+    rx -= mw + gap;
     if (hov) {
         const float pb = px(17);
         const ImVec2 p0(rx - pb, cy - pb * 0.5f), p1(rx, cy + pb * 0.5f);
@@ -1105,20 +1223,20 @@ AgentRowRight draw_agent_row_right(AgentRows& R, const std::string& id, const st
                   out.on_pin ? g_pal->text : g_pal->faint);
         if (out.on_pin)
             ImGui::SetTooltip("%s", pinned ? tr("sidebar.agent.unpin") : tr("sidebar.agent.pin"));
-        rx -= pb + px(9);
+        rx -= pb + gap;
     } else if (const long long when = changed_at(s, id); when != 0) {
         const std::string t = ago_ms(now_ms() - when);
-        const float tw = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, t.c_str()).x;
-        d->AddText(s.fonts.ui, fpx(11), ImVec2(rx - tw, cy - fpx(11) * 0.6f), g_pal->faint, t.c_str());
-        rx -= tw + px(9);
+        const float tw = s.fonts.ui->CalcTextSizeA(small, FLT_MAX, 0, t.c_str()).x;
+        d->AddText(s.fonts.ui, small, ImVec2(rx - tw, cy - small * 0.6f), g_pal->faint, t.c_str());
+        rx -= tw + gap;
     }
     if (!subs.empty())
-        rx -= draw_agent_fold(R, id, subs, rx, cy, &out.on_fold) + px(9);
+        rx -= draw_agent_fold(R, id, subs, rx, cy, &out.on_fold) + gap;
     if (const auto mi = s.machine_of.find(id); mi != s.machine_of.end() && !mi->second.empty()) {
         const float mw2 = s.fonts.ui->CalcTextSizeA(fpx(10), FLT_MAX, 0, mi->second.c_str()).x;
         d->AddText(s.fonts.ui, fpx(10), ImVec2(rx - mw2, cy - fpx(10) * 0.6f), g_pal->faint,
                    mi->second.c_str());
-        rx -= mw2 + px(9);
+        rx -= mw2 + gap;
     }
     out.rx = rx;
     return out;
@@ -1153,8 +1271,9 @@ void draw_agent_name(AgentRows& R, const std::string& id, float x, float rx, flo
         name = number ? program_of(v).name : lab;
     const ImU32 name_col = att == Attention::kIdle && !focused ? g_pal->dim : g_pal->text;
     const float fs = fpx(13);
-    const float nw = text_clipped(d, s.fonts.ui, fs, ImVec2(x, cy - fs * 0.6f), name_col, name,
-                                  std::min(full && !more.empty() ? px(120) : px(200), rx - x));
+    const float nw =
+        text_clipped(d, s.fonts.ui, fs, ImVec2(x, cy - fs * 0.6f), name_col, name,
+                     std::min(full && !more.empty() ? px(R.sheet ? 112.0f : 120.0f) : px(200), rx - x));
     if (full && !more.empty())
         text_clipped(d, s.fonts.ui, fs, ImVec2(x + nw + px(5), cy - fs * 0.6f), g_pal->faint,
                      "\xC2\xB7 " + more, rx - x - nw - px(5));
@@ -1175,21 +1294,24 @@ void draw_agent_row(AgentRows& R, const std::string& id, const std::vector<ui::T
     ImGui::SetCursorScreenPos(a);
     const bool clicked = ImGui::InvisibleButton("##agent", ImVec2(R.rw, rh));
     const bool hov = ImGui::IsItemHovered();
+    const float radius = px(R.sheet ? 7.0f : 8.0f);
     if (focused)
-        d->AddRectFilled(a, b, tok::selected(g_pal->sidebar), px(8));
+        d->AddRectFilled(a, b, tok::selected(g_pal->sidebar), radius);
     else if (hov)
-        d->AddRectFilled(a, b, g_pal->hover, px(8));
+        d->AddRectFilled(a, b, g_pal->hover, radius);
     const float cy = a.y + rh * 0.5f;
     const bool pinned = s.ws.pinned.contains(id);
     const float x0 = a.x + px(8);
-    program_icon(d, program_of(v), ImVec2(x0, cy - px(8)), px(16), g_pal->text);
-    const bool on_icon = !subs.empty() && R.inside(ImVec2(x0, cy - px(8)), ImVec2(x0 + px(16), cy + px(8)));
-    const float x = x0 + px(16) + px(9);
+    const float icon = px(R.sheet ? 15.0f : 16.0f);
+    const ImVec2 i0(x0, cy - icon * 0.5f);
+    program_icon(d, program_of(v), i0, icon, g_pal->text);
+    const bool on_icon = !subs.empty() && !R.forced(subs) && R.inside(i0, ImVec2(i0.x + icon, i0.y + icon));
+    const float x = x0 + icon + px(R.sheet ? 7.0f : 9.0f);
     const AgentRowRight right = draw_agent_row_right(R, id, subs, b.x, cy, hov, pinned);
     draw_agent_name(R, id, x, right.rx, cy, pinned);
     if (clicked) {
         if (on_icon || right.on_fold)
-            toggle(s.folded_agents, id);
+            R.toggle_fold(id, subs);
         else if (right.on_pin)
             toggle(s.ws.pinned, id);
         else
@@ -1206,32 +1328,48 @@ bool draw_group_header(AgentRows& R, const std::string& key, const std::string& 
     App::State& s = R.s;
     ImDrawList* d = R.d;
     const float rw = R.rw;
+    const bool sheet = R.sheet;
+    // Sheet folds the idle group until the person opens it, and remembers that.
+    const bool idle = sheet && key == "idle";
+    bool& idle_open = s.settings.styles.sheet_idle_open;
     const ImVec2 a0 = ImGui::GetCursorScreenPos();
-    const ImVec2 a(a0.x + R.pad, a0.y + px(8));
-    const float hh = px(22);
+    const ImVec2 a(a0.x + R.pad, a0.y + px(sheet ? 4.0f : 8.0f));
+    const float hh = px(sheet ? 26.0f : 22.0f);
     ImGui::SetCursorScreenPos(a);
     ImGui::PushID(("g:" + key).c_str());
-    if (ImGui::InvisibleButton("##gh", ImVec2(rw, hh)))
-        toggle(s.folded_groups, key);
+    if (ImGui::InvisibleButton("##gh", ImVec2(rw, hh))) {
+        if (idle) {
+            idle_open = !idle_open;
+            save_settings(s.settings);
+        } else {
+            toggle(s.folded_groups, key);
+        }
+    }
+    if (sheet && ImGui::IsItemHovered())
+        d->AddRectFilled(a, ImVec2(a.x + rw, a.y + hh), g_pal->hover, px(7));
     ImGui::PopID();
-    const bool folded = s.folded_groups.contains(key);
+    const bool folded = idle ? !idle_open : s.folded_groups.contains(key);
     const float cy = a.y + hh * 0.5f;
+    const float fs = fpx(sheet ? 11.5f : 11.0f);
+    const float chevron = sheet ? 13.0f : 11.0f;
     float x = a.x + px(8);
-    const float right = a.x + rw - px(8) - (folded ? px(11) + px(6) + px(20) : 0.0f);
-    x += text_clipped(d, s.fonts.ui_medium, fpx(11), ImVec2(x, cy - fpx(11) * 0.6f), col, text, right - x);
+    const float right = a.x + rw - px(8) - (folded || idle ? px(chevron) + px(6) + px(20) : 0.0f);
+    x += text_clipped(d, s.fonts.ui_medium, fs, ImVec2(x, cy - fs * 0.6f), idle ? g_pal->dim : col, text,
+                      right - x);
     if (R.by_priority || folded) {
         const std::string n = std::to_string(members.size());
-        d->AddText(s.fonts.ui_medium, fpx(11), ImVec2(x + px(6), cy - fpx(11) * 0.6f), g_pal->faint,
-                   n.c_str());
+        d->AddText(sheet ? s.fonts.ui : s.fonts.ui_medium, fs,
+                   ImVec2(x + px(sheet ? 7.0f : 6.0f), cy - fs * 0.6f), g_pal->faint, n.c_str());
     }
-    if (folded) {
-        const float cx = a.x + rw - px(8) - px(11);
-        draw_icon(s, d, ui::icon::kChevronRight, fpx(11), ImVec2(cx + px(5.5f), cy), g_pal->faint);
+    if (folded || idle) {
+        const float cx = a.x + rw - px(8) - px(chevron);
+        draw_icon(s, d, folded ? ui::icon::kChevronRight : ui::icon::kChevronDown, fpx(chevron),
+                  ImVec2(cx + px(chevron * 0.5f), cy), g_pal->faint);
         Attention top = Attention::kNone;
         for (const auto& id : members)
             if (ui::attention_rank(s.attention_of(id)) > ui::attention_rank(top))
                 top = s.attention_of(id);
-        if (!R.by_priority && top != Attention::kNone && top != Attention::kIdle) {
+        if (folded && !R.by_priority && top != Attention::kNone && top != Attention::kIdle) {
             const float mw = status_mark(s, d, 0, cy, top, true, true);
             status_mark(s, d, cx - px(6) - mw, cy, top, true);
         }
@@ -1243,17 +1381,19 @@ bool draw_group_header(AgentRows& R, const std::string& key, const std::string& 
 // An agent's row, then (unless folded) its sub-agents' rows. Sub-rows are compact only with the
 // Priority sort.
 void draw_agent_with_subs(AgentRows& R, const std::string& id, int index) {
-    App::State& s = R.s;
     ImGui::PushID(id.c_str());
     if (R.rail) {
-        draw_rail_agent_row(R, id, index);
+        if (R.sheet)
+            draw_sheet_rail_agent_row(R, id);
+        else
+            draw_rail_agent_row(R, id, index);
         ImGui::PopID();
         return;
     }
     const std::vector<ui::TreeRow> subs = ui::agent_tree(R.list.kids, id);
     draw_agent_row(R, id, subs);
     ImGui::PopID();
-    if (s.folded_agents.contains(id))
+    if (R.folded(id, subs))
         return;
     for (const auto& r : subs)
         draw_sub_agent_row(R, r, R.by_priority);
@@ -1301,6 +1441,8 @@ void draw_rail_expand(App::State& s, ImDrawList* dl, ImVec2 pos, float w, float 
     ImGui::SetCursorScreenPos(a);
     if (ImGui::InvisibleButton("##expand", ImVec2(w, px(28))))
         run_command(s, "sidebar.rail");
+    if (s.layout().style == "sheet" && ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", tr("sheet.sidebar.expand"));
     const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, "\xC2\xBB");
     dl->AddText(s.fonts.ui, fpx(13), ImVec2(a.x + (w - t.x) * 0.5f, a.y + (px(28) - t.y) * 0.5f),
                 ImGui::IsItemHovered() ? g_pal->text : g_pal->faint, "\xC2\xBB");
@@ -1308,18 +1450,19 @@ void draw_rail_expand(App::State& s, ImDrawList* dl, ImVec2 pos, float w, float 
 
 }  // namespace
 
-void draw_agents(App::State& s, ImVec2 pos, float w, float h, bool rail) {
+void draw_agents(App::State& s, ImVec2 pos, float w, float h, bool rail, bool sheet) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddLine(ImVec2(pos.x, pos.y), ImVec2(pos.x + w, pos.y), g_pal->border);
+    if (!sheet)  // Sheet's line is the divider between the two lists
+        dl->AddLine(ImVec2(pos.x, pos.y), ImVec2(pos.x + w, pos.y), g_pal->border);
     const bool by_priority = s.settings.agents_sort != "space";
     AgentList list = collect_agents(s, rail, by_priority);
     label_agents(s, list);
 
     float y = pos.y;
     if (!rail) {
-        draw_agents_header(s, dl, pos, w, by_priority);
-        y += px(41);
-    } else {
+        draw_agents_header(s, dl, pos, w, by_priority, sheet, list.ids);
+        y += px(sheet ? 36.0f : 41.0f);
+    } else if (!sheet) {
         y += px(6);
     }
     ImGui::SetCursorScreenPos(ImVec2(pos.x, y));
@@ -1335,9 +1478,10 @@ void draw_agents(App::State& s, ImVec2 pos, float w, float h, bool rail) {
                    pad,
                    ImGui::GetContentRegionAvail().x - (rail ? px(12) : pad * 2),
                    s.ws.focused_session(),
-                   ImGui::GetIO().MousePos};
+                   ImGui::GetIO().MousePos,
+                   sheet};
     if (list.ids.empty() && !rail)
-        draw_no_agents_note(s, w);
+        draw_no_agents_note(s, w, px(sheet ? 16.0f : 12.0f));
     if (rail) {
         for (std::size_t i = 0; i < list.ids.size(); ++i)
             draw_agent_with_subs(rows, list.ids[i], static_cast<int>(i));

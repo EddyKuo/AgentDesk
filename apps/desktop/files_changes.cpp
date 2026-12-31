@@ -124,7 +124,7 @@ void draw_file_rows(FileTree& t, const std::string& rel, int depth) {
     }
 }
 
-void draw_files_panel(App::State& s, ImVec2 pos, ImVec2 size) {
+void draw_files_panel(App::State& s, ImVec2 pos, ImVec2 size, bool bare) {
     auto& p = *s.panels;
     std::string machine;
     const std::string root = panel_folder(s, &machine);
@@ -134,8 +134,8 @@ void draw_files_panel(App::State& s, ImVec2 pos, ImVec2 size) {
     bool back = false;
     const bool previewing = !p.preview_path.empty();
     panel_header(s, dl, pos, size.x, tr("common.files"), previewing ? p.preview_path : folder_name(root),
-                 previewing, &back);
-    const float top = pos.y + px(42) + 1;
+                 previewing, &back, bare);
+    const float top = pos.y + (bare ? px(32) : px(42) + 1);
     ImGui::SetCursorScreenPos(ImVec2(pos.x + 1, top));
     if (previewing) {
         const ImVec2 area(size.x - 2, pos.y + size.y - top - px(4));
@@ -175,13 +175,17 @@ void draw_files_panel(App::State& s, ImVec2 pos, ImVec2 size) {
 
 // Header (42 px): "Changes", a "<n> files" badge, and +added −deleted at the right; all three
 // show even at zero.
-void draw_changes_header(App::State& s, ImDrawList* dl, const SidePanels& p, ImVec2 pos, ImVec2 size) {
-    const float hh = px(42);
+// `bare`: as in panel_header.
+void draw_changes_header(App::State& s, ImDrawList* dl, const SidePanels& p, ImVec2 pos, ImVec2 size,
+                         bool bare) {
+    const float hh = px(bare ? 32.0f : 42.0f);
     const float cy = pos.y + hh * 0.5f;
     float x = pos.x + px(14);
     const char* title = tr("common.changes");
-    const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(13), FLT_MAX, 0, title);
-    dl->AddText(s.fonts.ui_bold, fpx(13), ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
+    ImFont* font = bare ? s.fonts.ui_medium : s.fonts.ui_bold;
+    const float fs = fpx(bare ? 12.5f : 13.0f);
+    const ImVec2 t = font->CalcTextSizeA(fs, FLT_MAX, 0, title);
+    dl->AddText(font, fs, ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
     x += t.x + px(8);
     int adds = 0, dels = 0;
     for (const auto& c : p.changes) {
@@ -200,7 +204,8 @@ void draw_changes_header(App::State& s, ImDrawList* dl, const SidePanels& p, ImV
     dl->AddText(s.fonts.ui, fpx(11), ImVec2(rx, cy - fpx(11) * 0.6f), g_pal->needs_you, del.c_str());
     rx -= px(6) + s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, add.c_str()).x;
     dl->AddText(s.fonts.ui, fpx(11), ImVec2(rx, cy - fpx(11) * 0.6f), g_pal->done, add.c_str());
-    dl->AddLine(ImVec2(pos.x, pos.y + hh), ImVec2(pos.x + size.x, pos.y + hh), g_pal->border);
+    if (!bare)
+        dl->AddLine(ImVec2(pos.x, pos.y + hh), ImVec2(pos.x + size.x, pos.y + hh), g_pal->border);
 }
 
 // One changed file (28 px): its status letter, the folder (faint) and name, and +added −deleted
@@ -381,15 +386,15 @@ bool draw_commit_footer(App::State& s, ImDrawList* dl, SidePanels& p, ImVec2 pos
 // Top to bottom: header, the list of changed files, an optional "first 1,000" row, the diff of
 // the selected file, the commit footer. The list and the diff split the room evenly; the list is
 // at least 44 px and at most its rows (28 px each plus 12).
-void draw_changes_panel(App::State& s, ImVec2 pos, ImVec2 size) {
+void draw_changes_panel(App::State& s, ImVec2 pos, ImVec2 size, bool bare) {
     auto& p = *s.panels;
     std::string machine;
     const std::string cwd = panel_folder(s, &machine);
     p.track_changes(cwd, machine);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     std::unique_lock lock(p.mutex);
-    draw_changes_header(s, dl, p, pos, size);
-    const float hh = px(42);
+    draw_changes_header(s, dl, p, pos, size, bare);
+    const float hh = bare ? px(32) - 1 : px(42);  // no line under a bare one
     const float footer_h = px(32) + px(16) + (p.commit_note.empty() ? 0.0f : px(18));
     const float body_top = pos.y + hh + 1;
     const float limited_h = p.changes_more ? px(22) : 0.0f;
@@ -416,23 +421,26 @@ void draw_changes_panel(App::State& s, ImVec2 pos, ImVec2 size) {
 
 }  // namespace
 
-// The right panel: one card, Files or Changes (only one shows at a time).
-void draw_side_panel(App::State& s, ImVec2 pos, ImVec2 size) {
+// The right panel: one card, Files or Changes (only one shows at a time). `bare`: no card, just the
+// list on the background already there.
+void draw_side_panel(App::State& s, ImVec2 pos, ImVec2 size, bool bare) {
     auto* sp = s.ws.active();
     if (sp == nullptr || sp->panel.empty())
         return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->card, px(10));
-    dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->border, px(10));
+    if (!bare) {
+        dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->card, px(10));
+        dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->border, px(10));
+    }
     ImGui::SetCursorScreenPos(pos);
     ImGui::PushID(sp->panel.c_str());
     ImGui::BeginChild(
         "##sidepanel", size, ImGuiChildFlags_None,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
     if (sp->panel == "files")
-        draw_files_panel(s, pos, size);
+        draw_files_panel(s, pos, size, bare);
     else
-        draw_changes_panel(s, pos, size);
+        draw_changes_panel(s, pos, size, bare);
     ImGui::EndChild();
     ImGui::PopID();
 }
@@ -547,10 +555,12 @@ void draw_detail_actions(App::State& s, const std::string& id, const ui::Session
 
 }  // namespace
 
-void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->card, px(12));
-    dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->border, px(12));
+void draw_details(App::State& s, ImVec2 pos, ImVec2 size, bool connected, bool card) {
+    if (card) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->card, px(12));
+        dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), g_pal->border, px(12));
+    }
     ImGui::SetCursorScreenPos(ImVec2(pos.x + px(16), pos.y + px(14)));
     ImGui::BeginChild("##details", ImVec2(size.x - px(32), size.y - px(28)), ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar);

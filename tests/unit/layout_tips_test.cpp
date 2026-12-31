@@ -25,8 +25,8 @@ std::string command_name(const std::string& command) {
 // sentence and three to five tips.
 TEST(LayoutTips, EveryLayoutAndFocusHasACard) {
     const auto& keys = tips::card_keys();
-    for (const char* k :
-         {"workspace", "terminals", "stage", "inbox", "review", "pair", "mac", "classic", "garden", "focus"})
+    for (const char* k : {"sheet", "workspace", "terminals", "stage", "inbox", "review", "pair", "mac",
+                          "classic", "garden", "focus"})
         EXPECT_NE(std::find(keys.begin(), keys.end(), k), keys.end()) << k;
     // Removed layouts have no card any more.
     for (const char* k : {"tiling", "cockpit", "mission"}) {
@@ -98,6 +98,7 @@ TEST(LayoutTips, ResolveTakesKeysFromTheKeymap) {
 // Which card goes with what is shown.
 TEST(LayoutTips, CardKeyForTheShownLayout) {
     EXPECT_EQ(tips::card_key("workspace", "", false), "workspace");
+    EXPECT_EQ(tips::card_key("sheet", "sheet", false), "sheet");
     EXPECT_EQ(tips::card_key("stage", "stage", false), "stage");
     EXPECT_EQ(tips::card_key("stage-copy", "stage", false), "stage");
     EXPECT_EQ(tips::card_key("mac", "mac", true), "focus");

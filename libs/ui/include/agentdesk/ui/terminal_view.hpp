@@ -48,6 +48,11 @@ struct CellSize {
 };
 CellSize cell_size(const FontSet& fonts, float cell_width, float line_height);
 
+// The background every cell of the screen is drawn with (0xRRGGBB, row by row); nullopt where the
+// terminal's own shows. The right half of a wide character has its left half's.
+std::vector<std::optional<std::uint32_t>> drawn_backgrounds(const terminal::ScreenSnapshot& screen,
+                                                            const TerminalTheme& theme);
+
 // Draws one terminal snapshot as a character grid and turns keyboard/mouse/IME/clipboard input
 // into abstract input events. Owns no session state beyond view concerns (selection, scroll,
 // search, pending resize, paste confirmation). UI thread only.

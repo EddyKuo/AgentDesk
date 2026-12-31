@@ -55,6 +55,22 @@ void read_style_settings(const nlohmann::json& j, StyleSettings& out) {
     }
     if (is_bool(j, "classic_mono_terminal"))
         out.classic_mono_terminal = j["classic_mono_terminal"].get<bool>();
+    if (is_string(j, "sheet_pane_gaps"))
+        out.sheet_pane_gaps =
+            ui::sheet::pane_gaps_word(ui::sheet::pane_gaps_of(j["sheet_pane_gaps"].get<std::string>()));
+    const auto one_of = [&](const char* k, const char* other, std::string& to) {
+        if (is_string(j, k) && j[k].get<std::string>() == other)
+            to = other;
+    };
+    one_of("sheet_sidebar_button", "hide", out.sheet_sidebar_button);
+    one_of("sheet_space_marks", "letter", out.sheet_space_marks);
+    one_of("sheet_helpers", "folded", out.sheet_helpers);
+    if (is_bool(j, "sheet_idle_open"))
+        out.sheet_idle_open = j["sheet_idle_open"].get<bool>();
+    if (const auto it = j.find("sheet_helper_folds"); it != j.end() && it->is_object())
+        for (const auto& [id, folded] : it->items())
+            if (folded.is_boolean())
+                out.sheet_helper_folds[id] = folded.get<bool>();
 }
 
 void write_style_settings(nlohmann::json& j, const StyleSettings& in) {
@@ -64,6 +80,12 @@ void write_style_settings(nlohmann::json& j, const StyleSettings& in) {
     j["fun_layouts"] = in.fun_layouts;
     j["classic_effects"] = in.classic_effects;
     j["classic_mono_terminal"] = in.classic_mono_terminal;
+    j["sheet_pane_gaps"] = in.sheet_pane_gaps;
+    j["sheet_sidebar_button"] = in.sheet_sidebar_button;
+    j["sheet_space_marks"] = in.sheet_space_marks;
+    j["sheet_helpers"] = in.sheet_helpers;
+    j["sheet_idle_open"] = in.sheet_idle_open;
+    j["sheet_helper_folds"] = in.sheet_helper_folds;
     // Keys of removed layouts leave the file in save_settings (ui::styles::drop_obsolete_settings):
     // `j` holds only what is written, not the file's own keys.
 }
@@ -82,7 +104,7 @@ float line_px(float w) {
 }
 
 bool styled_panes(const std::string& style) {
-    return style == "classic" || style == "pair";
+    return style == "classic" || style == "pair" || style == "sheet";
 }
 
 StyledPane draw_styled_pane(App::State& s, const std::string& id, const ui::SessionView& v, ImVec2 pos,
@@ -91,7 +113,30 @@ StyledPane draw_styled_pane(App::State& s, const std::string& id, const ui::Sess
         return draw_classic_pane(s, id, v, pos, max, look, focused, connected);
     if (style_of(s) == "pair")
         return draw_pair_pane(s, id, v, pos, max, focused);
+    if (style_of(s) == "sheet")
+        return draw_sheet_pane(s, id, v, pos, max, look, focused);
     return {pos, max};
+}
+
+std::optional<ui::Rect> style_terminal_grid(App::State& s, const std::string& id, ImVec2 min, ImVec2 max) {
+    if (style_of(s) == "sheet")
+        return sheet_terminal_grid(s, id, min, max);
+    return std::nullopt;
+}
+
+bool style_paints_terminals(const App::State& s) {
+    return style_of(s) == "sheet";
+}
+
+std::optional<ImVec2> style_pane_chrome(App::State& s, const ui::styles::PaneLook& look) {
+    if (style_of(s) == "sheet")
+        return sheet_pane_chrome(look);
+    return std::nullopt;
+}
+
+void style_panes_backdrop(App::State& s, const ui::Rect& area, const std::vector<ui::Rect>& rects) {
+    if (style_of(s) == "sheet")
+        sheet_panes_backdrop(s, area, rects);
 }
 
 bool draw_styled_no_tab(App::State& s, ImDrawList* dl, ImVec2 pos, ImVec2 size, bool connected) {
@@ -129,6 +174,10 @@ bool draw_style_block(App::State& s, const lay::Node& n, ImVec2 pos, ImVec2 size
         draw_garden_bar(s, pos, size.x, size.y);
     else if (m == "garden-scene")
         draw_garden_scene(s, pos, size);
+    else if (m == "sheet-side")
+        draw_sheet_side(s, safe::string_or(n.content.props, "part", "spaces"), pos, size);
+    else if (m == "sheet-tabs")
+        draw_sheet_tabs(s, pos, size.x, size.y);
     else
         return false;
     return true;
@@ -139,7 +188,13 @@ std::optional<lay::Node> style_layout_tree(const App::State& s, const lay::Node&
         return terminals_layout_tree(s, tree);
     if (style_of(s) == "stage")
         return stage_layout_tree(s, tree);
+    if (style_of(s) == "sheet")
+        return sheet_layout_tree(s, tree);
     return std::nullopt;
+}
+
+bool draw_style_backgrounds(App::State& s, const lay::Node& tree) {
+    return style_of(s) == "sheet" && draw_sheet_backgrounds(s, tree);
 }
 
 void draw_style_backdrop(App::State& s, const lay::Node& tree) {
@@ -174,6 +229,8 @@ bool style_layout_preview(ImDrawList* d, const std::string& name, ImVec2 a, ImVe
         pair_layout_preview(d, a, size);
     else if (name == "garden")
         garden_layout_preview(d, a, size);
+    else if (name == "sheet")
+        sheet_layout_preview(d, a, size);
     else
         return false;
     return true;
@@ -181,8 +238,10 @@ bool style_layout_preview(ImDrawList* d, const std::string& name, ImVec2 a, ImVe
 
 bool look_style_options(App::State& s) {
     const std::string& st = s.layout().style;  // the layout picked, also under Focus mode
-    if (st != "terminals" && st != "classic" && st != "stage")
+    if (st != "terminals" && st != "classic" && st != "stage" && st != "sheet")
         return false;
+    if (st == "sheet")
+        return look_sheet_options(s);
     if (st == "terminals")
         return look_terminals_options(s);
     if (st == "stage")
