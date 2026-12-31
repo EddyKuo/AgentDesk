@@ -797,6 +797,10 @@ struct App::State {
     ui::Workspace ws;
     std::set<std::string> hidden;  // sessions the user closed the pane of (still running)
     std::set<std::string> known;   // placed, hidden, or deliberately skipped
+    // Terminals with a pane come back after a restart (session.keep; sync_keep in sessions.cpp):
+    // those that had one a frame ago, and when each one's host was last told.
+    std::set<std::string> with_pane;
+    std::map<std::string, Clock::time_point> keep_told;
     bool doc_loaded = false;
     std::string last_doc;
     Clock::time_point doc_dirty_at{};

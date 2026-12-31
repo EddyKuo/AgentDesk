@@ -1,5 +1,6 @@
 agentdesk_library(agentdesk_terminal
     src/program_status.cpp
+    src/resume_report.cpp
     src/cwd_uri.cpp
     src/vt_engine.cpp)
 add_library(agentdesk::terminal ALIAS agentdesk_terminal)

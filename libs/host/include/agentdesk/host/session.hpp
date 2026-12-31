@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <variant>
 #include <vector>
@@ -50,6 +51,7 @@ struct AgentStatus {
 struct SessionInfo {
     ProcessState process_state = ProcessState::kStarting;
     std::optional<std::uint32_t> exit_code;
+    std::optional<int> exit_signal;  // the signal that ended the program (macOS), not handed over
     std::uint32_t pid = 0;
     bool stop_requested = false;
     bool still_running_after_interrupt = false;  // grace period elapsed, offer force
@@ -69,6 +71,8 @@ struct SessionInfo {
 struct SessionListener {
     std::function<void(std::shared_ptr<const terminal::ScreenSnapshot>)> on_snapshot;
     std::function<void(const SessionInfo&)> on_info;
+    // Every byte of output in order, before the engine reads it; `root_pid` is the first process.
+    std::function<void(std::uint32_t root_pid, std::string_view bytes)> on_output;
 };
 
 // One managed terminal session: a child in a pseudo terminal + VtEngine, owned by a single actor thread.

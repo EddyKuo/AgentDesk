@@ -1,6 +1,7 @@
 // qa10_ui_host_crash (QA-10, design doc 6.2), UI side: agent-host dies while the UI is open. The
-// UI must show the session as disconnected, then, once a new host is running, as Lost; nothing
-// is re-run. Isolated pipe and data dir. Evidence: docs\poc\evidence\qa10-ui-host-crash.json
+// UI must show the session as disconnected, then, once a new host is running, show a new shell in
+// its pane, under the same id (design doc 7.12); the program is not run again, for it had not reported how
+// (OSC 7577). Isolated pipe and data dir. Evidence: docs\poc\evidence\qa10-ui-host-crash.json
 //   qa10_ui_host_crash [--build-dir <dir>]
 #include <cstdio>
 #include <exception>
@@ -87,9 +88,12 @@ int wmain(int argc, wchar_t** argv) {
         result["new_host_instance"] = after.value("host_instance_id", Json()) != old_instance;
         result["session_marked_lost"] = s.value("lost", false);
         result["session_state"] = dk::field(s, "process_state");
-        result["session_not_controller"] = !s.value("is_controller", false);
+        result["session_program"] = dk::field(s, "program");
+        result["session_controller"] = s.value("is_controller", false);
         result["pass"] = ui_exit == 0 && !child_alive && result["ui_reconnected"] == true &&
-                         result["new_host_instance"] == true && result["session_marked_lost"] == true;
+                         result["new_host_instance"] == true && result["session_marked_lost"] == false &&
+                         result["session_state"] == "Running" && result["session_controller"] == true &&
+                         s.value("program", "vt_probe") != "vt_probe";
         const auto text = dk::ps_json(result);
         // Same bytes as the PowerShell version's Set-Content -Encoding UTF8: BOM, trailing newline.
         dk::write_file(dk::evidence_path(L"qa10-ui-host-crash.json"), text + "\n", true);

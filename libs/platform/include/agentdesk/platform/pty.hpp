@@ -76,6 +76,9 @@ public:
     // False when the root has exited and the system cannot know its code (macOS: a root adopted in
     // a handover is not our child); exit_code() is -1 then.
     [[nodiscard]] bool exit_code_known() const;
+    // POSIX: the signal that ended the root, when it was ended by one instead of exiting. Always
+    // nullopt on Windows.
+    [[nodiscard]] std::optional<int> exit_signal() const;
     // Waits up to `timeout` for the root to exit.
     std::optional<int> wait_exit(std::chrono::milliseconds timeout) const;
     [[nodiscard]] std::uint32_t pid() const noexcept;

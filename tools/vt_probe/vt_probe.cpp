@@ -7,6 +7,11 @@
 //   vt_probe echo    -> echoes stdin lines as "PROBE-ECHO:<hex>" until "quit".
 //   vt_probe mouse   -> turns on SGR click reporting, then behaves like echo.
 //   vt_probe size    -> keeps printing "SIZE <cols> <rows>" of the console it sees.
+//   vt_probe resume [A] [B] -> prints "RESUME <hex A> <hex B> IN <folder name>", then obeys lines:
+//                       "set" reports `vt_probe resume "back again" it's;"$x"` as the command that
+//                       brings it back (OSC 7577), "bad" another one with a wrong mac, "clear" takes it
+//                       back, "token" prints the terminal's token (tests only), "quit" ends. It answers
+//                       each with "DID <line>".
 //   vt_probe crash   -> exits with 0xC0000005 (access violation) after 300 ms.
 //   vt_probe counter -> prints "COUNT n" every 200 ms until killed.
 //   vt_probe flood [seconds=5] [bytes_per_sec=1048576] -> numbered lines, then "FLOOD-DONE <n>".
@@ -16,12 +21,19 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
+#include "agentdesk/platform/system.hpp"
+#include "agentdesk/platform/text.hpp"
+#include "agentdesk/terminal/resume_report.hpp"
 #include "vt_probe_os.hpp"
 
 namespace vt_probe {
+
+namespace platform = agentdesk::platform;
+namespace terminal = agentdesk::terminal;
 
 namespace {
 
@@ -50,6 +62,66 @@ int run_report() {
     write_out("PROBE-DONE\r\n");
     sleep_ms(300);  // give the host a moment to read before the pseudoconsole closes
     return 0;
+}
+
+std::string base64(std::string_view bytes) {
+    static constexpr char kDigits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const auto at = [&](std::size_t k) {
+            return i + k < bytes.size() ? static_cast<unsigned char>(bytes[i + k]) : 0u;
+        };
+        const unsigned v = (at(0) << 16) | (at(1) << 8) | at(2);
+        for (std::size_t k = 0; k < 4; ++k)
+            out += k > bytes.size() - i ? '=' : kDigits[(v >> (18 - 6 * k)) & 63];
+    }
+    return out;
+}
+
+// An OSC 7577 report; `fields` come between the time and the mac.
+void report_resume(const std::string& fields, bool valid) {
+    const std::string token = platform::env_var(terminal::kResumeTokenVariable).value_or("none");
+    const auto now =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch());
+    const std::string body = "pid=" + std::to_string(platform::current_pid()) +
+                             ":time=" + std::to_string(now.count()) + ":" + fields;
+    write_out("\x1b]7577;" + body + ":mac=" +
+              terminal::resume_mac(body, valid ? token : "another token", platform::sha256_hex) + "\x1b\\");
+}
+
+int run_resume(const std::string& a, const std::string& b) {
+    const std::string self = platform::to_utf8(platform::executable_path().native());
+    const auto command = [&](std::string_view arg) {
+        return "argv=" + base64(self) + "," + base64("resume") + "," + base64(arg) + "," +
+               base64("it's;\"$x\"");
+    };
+    write_out("RESUME " + to_hex(a) + " " + to_hex(b) + " IN " +
+              platform::to_utf8(std::filesystem::current_path().filename().native()) + "\r\n");
+    for (;;) {
+        std::string line = read_until(std::chrono::steady_clock::now() + std::chrono::seconds(60), "\r");
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+            line.pop_back();
+        // The terminal's own answers to queries may come before the words.
+        const auto said = [&](const char* word) {
+            if (!line.ends_with(word))
+                return false;
+            line = word;
+            return true;
+        };
+        if (said("set"))
+            report_resume(command("back again"), true);
+        else if (said("bad"))
+            report_resume(command("planted"), false);
+        else if (said("clear"))
+            report_resume("clear=1", true);
+        else if (said("token"))
+            write_out("TOKEN " + platform::env_var(terminal::kResumeTokenVariable).value_or("none") + "\r\n");
+        else if (said("quit"))
+            return 0;
+        else
+            continue;
+        write_out("DID " + line + "\r\n");
+    }
 }
 
 int run_echo() {
@@ -112,6 +184,8 @@ int run(std::string_view mode, const std::string& arg2, const std::string& arg3)
         write_out("\x1b[?1000h\x1b[?1006h");
         return run_echo();
     }
+    if (mode == "resume")
+        return run_resume(arg2, arg3);
     if (mode == "size") {  // QA-04: report the console size the child actually sees
         for (;;) {
             int cols = 0;

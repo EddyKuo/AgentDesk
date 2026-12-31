@@ -54,7 +54,9 @@ set(_unit_sources
     unit/path_text_test.cpp
     unit/terminal_view_test.cpp
     unit/font_metrics_test.cpp
-    unit/profiles_test.cpp)
+    unit/profiles_test.cpp
+    unit/resume_report_test.cpp
+    unit/program_resume_test.cpp)
 if(WIN32)
     list(APPEND _unit_sources
         unit/command_line_test.cpp
@@ -147,6 +149,7 @@ agentdesk_executable(win_integration_tests
     integration/windows/pipe_test.cpp
     integration/windows/host_test.cpp
     integration/windows/handover_test.cpp
+    integration/windows/program_resume_test.cpp
     integration/windows/use_bundled_conpty.cpp
     integration/windows/updates_test.cpp)
 target_link_libraries(win_integration_tests PRIVATE psapi advapi32 ws2_32 agentdesk::ui

@@ -5,6 +5,7 @@ agentdesk_library(agentdesk_platform
     src/text.cpp
     src/pty_posix.cpp
     src/proc_info_macos.cpp
+    src/resume_macos.cpp
     src/process_posix.cpp
     src/ipc_unix.cpp
     src/system_macos.cpp

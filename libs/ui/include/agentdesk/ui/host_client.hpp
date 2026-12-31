@@ -55,6 +55,9 @@ struct SessionView {
     bool history_truncated = false;
     std::uint64_t backpressure_waits = 0;
     bool lost = false;  // owned by a previous host instance
+    // Whether its host brings it back after a restart (session.keep, design doc 7.12); nullopt when the
+    // host cannot (an older agent-host).
+    std::optional<bool> keep;
     bool is_controller = false;
     bool controlled_elsewhere = false;
 };
@@ -85,6 +88,9 @@ private:
     RemoteScreen screen_;
     SessionView view_;
     bool attached_ = false;
+    // Another agent-host answers now, and has not said yet whether it has this session: brought back
+    // under its id, or Lost.
+    bool unsettled_ = false;
     bool resync_requested_ = false;
     std::shared_ptr<const std::vector<HistoryLineText>> history_;
     std::size_t history_requested_ = 0;

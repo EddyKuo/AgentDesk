@@ -387,6 +387,7 @@ void Session::on_root_exit() {
         info_.exit_code.reset();
         if (known)
             info_.exit_code = static_cast<std::uint32_t>(code.value_or(0));
+        info_.exit_signal = process_->exit_signal();
         info_.remaining_processes = static_cast<std::uint32_t>(remaining);
         info_.still_running_after_interrupt = false;
         note_state_locked();
@@ -397,6 +398,8 @@ void Session::on_root_exit() {
 }
 
 void Session::handle(OutputChunk& c) {
+    if (listener_.on_output)
+        listener_.on_output(process_ ? process_->pid() : 0, c.bytes);
     engine_->feed(c.bytes);
     queue_pty_bytes(engine_->take_pty_input());  // query replies, in parse order
     std::lock_guard lock(state_mutex_);

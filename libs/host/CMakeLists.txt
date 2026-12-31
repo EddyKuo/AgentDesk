@@ -4,7 +4,10 @@ set(_host_sources
     src/state_timeline.cpp
     src/session.cpp
     src/store.cpp
+    src/program_resume.cpp
+    src/resume_launch.cpp
     src/session_manager.cpp
+    src/kept_sessions.cpp
     src/handover.cpp
     src/git_tools.cpp)
 if(WIN32)

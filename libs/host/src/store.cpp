@@ -156,15 +156,25 @@ std::optional<std::string> validate_profile(const Profile& p) {
 }
 
 nlohmann::json to_json(const SessionRecord& r) {
-    return {{"id", r.id},
-            {"name", r.name},
-            {"cwd", r.cwd},
-            {"profile_id", r.profile_id},
-            {"created_at", r.created_at},
-            {"process_state", r.process_state},
-            {"exit_code", r.exit_code ? nlohmann::json(*r.exit_code) : nlohmann::json(nullptr)},
-            {"parent", r.parent},
-            {"labels", r.labels}};
+    nlohmann::json j{{"id", r.id},
+                     {"name", r.name},
+                     {"cwd", r.cwd},
+                     {"profile_id", r.profile_id},
+                     {"created_at", r.created_at},
+                     {"process_state", r.process_state},
+                     {"exit_code", r.exit_code ? nlohmann::json(*r.exit_code) : nlohmann::json(nullptr)},
+                     {"parent", r.parent},
+                     {"labels", r.labels},
+                     {"keep", r.keep}};
+    if (!r.shell.empty())
+        j["shell"] = r.shell;
+    if (!r.last_cwd.empty())
+        j["last_cwd"] = r.last_cwd;
+    if (r.cols > 0 && r.rows > 0) {
+        j["cols"] = r.cols;
+        j["rows"] = r.rows;
+    }
+    return j;
 }
 
 // Throws (nlohmann::json::exception) on a damaged entry; callers skip it.
@@ -184,13 +194,18 @@ SessionRecord session_record_from_json(const nlohmann::json& j) {
             if (v.is_string())
                 r.labels[k] = v.get<std::string>();
     }
+    r.keep = j.value("keep", false);
+    r.shell = j.value("shell", "");
+    r.last_cwd = j.value("last_cwd", "");
+    r.cols = j.value("cols", 0);
+    r.rows = j.value("rows", 0);
     return r;
 }
 
 std::vector<SessionRecord> mark_orphans_lost(std::vector<SessionRecord> records) {
     for (auto& r : records) {
         if (r.process_state == "Running" || r.process_state == "Starting" || r.process_state == "Stopping") {
-            r.process_state = "Lost";
+            r.process_state = r.keep ? "Starting" : "Lost";
         }
     }
     return records;
