@@ -146,6 +146,21 @@ TEST(Updates, AFailedCheckIsRetriedSoonerAndForgetsTheTime) {
     EXPECT_FALSE(checker.view().check_failed);
 }
 
+TEST(Updates, OnlyAnInstalledCopyOrANamedServerIsAsked) {
+    const auto server = up::source_for(std::string("http://localhost:1"), false);
+    ASSERT_TRUE(server.has_value());
+    EXPECT_EQ(server->app, "http://localhost:1/app/latest.json");
+    EXPECT_EQ(server->core, std::optional<std::string>("http://localhost:1/core/latest.json"));
+    EXPECT_EQ(up::source_for(std::string("http://localhost:1"), true), server);
+
+    EXPECT_FALSE(up::source_for(std::nullopt, false).has_value()) << "a build from source asks nobody";
+    const auto github = up::source_for(std::nullopt, true);
+    ASSERT_TRUE(github.has_value());
+    EXPECT_TRUE(github->app.starts_with("https://")) << github->app;
+    EXPECT_TRUE(github->app.ends_with("/releases/latest/download/latest.json")) << github->app;
+    EXPECT_FALSE(github->core.has_value()) << "agent-host comes with the app's zip";
+}
+
 TEST(Updates, StartupAppliesOnlyANewerVersionAndNeverRelaunchesTwice) {
     EXPECT_EQ(up::startup_target("0.1.7", std::string("0.1.8"), std::nullopt),
               std::optional<std::string>("0.1.8"));

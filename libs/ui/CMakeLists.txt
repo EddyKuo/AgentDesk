@@ -85,6 +85,13 @@ endif()
 agentdesk_library(agentdesk_ui ${_ui_sources})
 add_library(agentdesk::ui ALIAS agentdesk_ui)
 target_include_directories(agentdesk_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# Where installed copies look for updates (written by .github/workflows/release.yml). A fork or a
+# package that is updated some other way sets its own, or none.
+set(AGENTDESK_RELEASE_MANIFEST_URL
+    "https://github.com/EddyKuo/AgentDesk/releases/latest/download/latest.json"
+    CACHE STRING "Address of the release manifest installed copies update from; empty: none")
+set_source_files_properties(src/updates.cpp PROPERTIES COMPILE_DEFINITIONS
+    "AGENTDESK_RELEASE_MANIFEST_URL=\"${AGENTDESK_RELEASE_MANIFEST_URL}\"")
 # host/input.hpp is part of the public interface (TerminalSource::send).
 if(APPLE)
     # fonts.cpp asks FreeType which face of a collection (PingFang.ttc) a font is.

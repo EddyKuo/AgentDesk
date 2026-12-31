@@ -1,15 +1,15 @@
 #pragma once
 
 // The app's own updates. An installed copy (the folder unpacked from AgentDesk's portable zip,
-// which holds THIRD_PARTY_NOTICES.md) checks <releases>/app/latest.json 10 s after it opens and
-// then every hour, downloads a newer zip for this machine, checks its sha256 and unpacks it next
+// which holds THIRD_PARTY_NOTICES.md) checks the release manifest 10 s after it opens and then
+// every hour, downloads a newer zip for this machine, checks its sha256 and unpacks it next
 // to itself (<install>.new). The frame then shows "Restart"; the swap happens on restart or the
 // next quit, or before opening the next window after a crash. That is Mode::kAuto; the other two
 // modes leave the download and the restart to the person (update_checker.hpp).
 //
-// AgentDesk has no release server of its own: only AGENTDESK_RELEASES_URL turns the checker on;
-// without it a build looks for no updates. When it is set, agent-host is checked on the same
-// clock (core/latest.json).
+// The manifest is latest.json of this project's newest GitHub release, or that of the server
+// AGENTDESK_RELEASES_URL names, which can also release agent-host on its own (checked on the same
+// clock). A build from source looks for updates only on such a server, and only for agent-host.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 
 #include <chrono>
@@ -58,7 +58,8 @@ struct Status {
     std::optional<std::string> app_available;  // released, not downloaded yet
     std::optional<std::string> app_error;      // why its download failed
     bool downloading = false;
-    bool app_updates = false;  // this copy updates itself (an install, pointed at a server)
+    bool app_updates = false;   // this copy updates itself (an install)
+    bool core_updates = false;  // agent-host has releases of its own here
     CoreInfo core;
     Mode mode = Mode::kAuto;
     bool off_by_env = false;               // AGENTDESK_NO_UPDATE
@@ -84,11 +85,22 @@ struct Config {
 // Called once, first thing in wWinMain.
 void configure(Config config);
 
+// Where a copy looks for releases: the address of each manifest.
+struct Source {
+    std::string app;
+    std::optional<std::string> core;  // agent-host's; none: it only comes with the app
+    bool operator==(const Source&) const = default;
+};
+
 // --- pure helpers (public for the tests)
 // `a` is a later version than `b` (semver; 0.2.0-rc.1 comes before 0.2.0).
 bool newer(std::string_view a, std::string_view b);
 // The time to record for a check: `now` when it succeeded, else none.
 std::optional<std::uint64_t> checked_at(bool succeeded, std::uint64_t now);
+// `server` (AGENTDESK_RELEASES_URL) has a folder per program: <server>/app/latest.json and
+// <server>/core/latest.json. Without one an installed copy asks GitHub, where a release's files
+// have no folders and the zip brings agent-host along; a build from source asks nobody.
+std::optional<Source> source_for(const std::optional<std::string>& server, bool installed);
 // The staged version to switch to at startup: only a newer one, and never right after a relaunch.
 std::optional<std::string> startup_target(std::string_view running, const std::optional<std::string>& staged,
                                           const std::optional<std::string>& relaunched);
@@ -110,9 +122,10 @@ struct Release {
     std::string url;
     std::string sha256;
 };
-// The latest release, when it's newer than `running` and has a build for this machine. False with
-// `error` set: the server could not be asked.
-bool latest_app(const std::string& releases, const std::string& running, std::optional<Release>* out,
+// The release `manifest` (its address) names, when it's newer than `running` and has a build for
+// this machine. False with `error` set: it could not be read, or was read over https and names a
+// download that isn't.
+bool latest_app(const std::string& manifest, const std::string& running, std::optional<Release>* out,
                 std::string* error);
 // Downloads `release`, checks it, unpacks it and puts it beside `root` as <root>.new. `wanted` is
 // asked again just before that last step; when it says no, nothing is staged (and that is no error).
@@ -139,7 +152,7 @@ enum class Answer { kStarted, kDisabled, kNoChecks, kNothing };
 Answer check_now();
 // Downloads the version status().app_available names.
 Answer download();
-// Starts checking in the background (only with AGENTDESK_RELEASES_URL).
+// Starts checking in the background, where this copy has somewhere to look.
 void start();
 // Moves the current directory out of the install folder (to the user's profile), so the folder
 // can be swapped.

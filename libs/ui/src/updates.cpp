@@ -111,11 +111,25 @@ std::optional<std::string> reported_version(const fs::path& exe, std::string_vie
     return text.substr(prefix.size());
 }
 
-// The release server, only when AGENTDESK_RELEASES_URL names one: AgentDesk has no default server.
-std::optional<std::string> releases() {
+// Where this copy looks for releases.
+std::optional<Source> source() {
+    std::optional<std::string> server;
     if (auto v = detail::env_var(L"AGENTDESK_RELEASES_URL"); v && !v->empty())
-        return detail::to_utf8(*v);
-    return std::nullopt;
+        server = detail::to_utf8(*v);
+    return source_for(server, root().has_value());
+}
+
+bool is_https(const std::string& url) {
+    return detail::lower(url.substr(0, 8)) == "https://";
+}
+
+// curl's arguments for `url`: quiet, a failure on an HTTP error, redirects followed (a GitHub
+// download is one), and from https only to https.
+std::vector<std::wstring> curl_args(const std::string& url, const wchar_t* timeout) {
+    std::vector<std::wstring> args{L"-fsSL", L"--max-time", timeout};
+    if (is_https(url))
+        args.insert(args.end(), {L"--proto", L"=https"});
+    return args;
 }
 
 // The folder inside a release zip (tools/package names it this way).
@@ -142,8 +156,9 @@ bool run(const fs::path& program, const std::vector<std::wstring>& args, std::st
 }
 
 bool curl_text(const std::string& url, std::string* text, std::string* error) {
-    const auto r = detail::run_process(system(L"curl"),
-                                       {L"-fsSL", L"--max-time", kManifestTimeout, detail::to_wide(url)});
+    auto args = curl_args(url, kManifestTimeout);
+    args.push_back(detail::to_wide(url));
+    const auto r = detail::run_process(system(L"curl"), args);
     if (!r.started) {
         *error = "curl: cannot start";
         return false;
@@ -157,8 +172,9 @@ bool curl_text(const std::string& url, std::string* text, std::string* error) {
 }
 
 bool curl_file(const std::string& url, const fs::path& to, std::string* error) {
-    return run(system(L"curl"),
-               {L"-fsSL", L"--max-time", kDownloadTimeout, L"-o", to.wstring(), detail::to_wide(url)}, error);
+    auto args = curl_args(url, kDownloadTimeout);
+    args.insert(args.end(), {L"-o", to.wstring(), detail::to_wide(url)});
+    return run(system(L"curl"), args, error);
 }
 
 // The file's sha256 matches `expected` (any case). False also when it cannot be read.
@@ -201,13 +217,13 @@ struct CoreRelease {
     std::string sha256;
 };
 bool latest_core(CoreRelease* out, std::string* error) {
-    const auto base = releases();
-    if (!base) {
+    const auto from = source();
+    if (!from || !from->core) {
         *error = "no release server";
         return false;
     }
     std::string text;
-    if (!curl_text(*base + "/core/latest.json", &text, error))
+    if (!curl_text(*from->core, &text, error))
         return false;
     const Json j = Json::parse(text, nullptr, false);
     const auto version = string_field(j, "version");
@@ -246,15 +262,16 @@ bool check_core(std::string* error) {
     return true;
 }
 
-// The install folder, when this copy updates itself: installed and pointed at a server.
+// The install folder, when this copy updates itself.
 std::optional<fs::path> checks_app() {
-    if (!releases())
+    if (!source())
         return std::nullopt;
     return root();
 }
 
 bool checks_core() {
-    return releases().has_value();
+    const auto from = source();
+    return from && from->core;
 }
 
 void wake_ui() {
@@ -365,10 +382,10 @@ bool replace_host_exe(const fs::path& host_exe, const CoreRelease& latest, CoreS
 // `agentctl update [--version X]`: the latest agent-host from the release server.
 CoreStaged stage_core_from_release(const CoreStageRequest& req) {
     CoreStaged s;
-    if (!releases()) {
-        // A build without a release server looks for no updates.
-        s.error = "no release server";
-        s.hint = "set AGENTDESK_RELEASES_URL";
+    if (!checks_core()) {
+        s.error = "agent-host has no release of its own";
+        s.hint =
+            "updating AgentDesk updates it too; or name a server in AGENTDESK_RELEASES_URL, or pass --exe";
         return s;
     }
     CoreRelease latest;
@@ -531,22 +548,30 @@ fs::path system(std::wstring_view name) {
 
 // ---- steps
 
+std::optional<Source> source_for(const std::optional<std::string>& server, bool installed) {
+    if (server && !server->empty())
+        return Source{*server + "/app/latest.json", *server + "/core/latest.json"};
+    constexpr std::string_view kProject = AGENTDESK_RELEASE_MANIFEST_URL;
+    if (!installed || kProject.empty())
+        return std::nullopt;
+    return Source{std::string(kProject), std::nullopt};
+}
+
 // What's new ships inside the build, so there are no release notes to fetch.
-bool latest_app(const std::string& releases_url, const std::string& running, std::optional<Release>* out,
+bool latest_app(const std::string& manifest_url, const std::string& running, std::optional<Release>* out,
                 std::string* error) {
     out->reset();
-    const std::string path = "app/latest.json";
     std::string text;
-    if (!curl_text(releases_url + "/" + path, &text, error))
+    if (!curl_text(manifest_url, &text, error))
         return false;
     const Json manifest = Json::parse(text, nullptr, false);
     if (manifest.is_discarded()) {
-        *error = path + ": not JSON";
+        *error = manifest_url + ": not JSON";
         return false;
     }
     const auto version = string_field(manifest, "version");
     if (!version) {
-        *error = path + ": no version";
+        *error = manifest_url + ": no version";
         return false;
     }
     if (!newer(*version, running))
@@ -554,8 +579,13 @@ bool latest_app(const std::string& releases_url, const std::string& running, std
     const Json* entry = target_entry(manifest);
     const auto url = entry != nullptr ? string_field(*entry, "url") : std::nullopt;
     const auto sha = entry != nullptr ? string_field(*entry, "sha256") : std::nullopt;
-    if (url && sha)  // else: no build for this machine
-        *out = Release{*version, *url, *sha};
+    if (!url || !sha)
+        return true;  // no build for this machine
+    if (is_https(manifest_url) && !is_https(*url)) {
+        *error = manifest_url + ": its download is not https";
+        return false;
+    }
+    *out = Release{*version, *url, *sha};
     return true;
 }
 
@@ -718,6 +748,7 @@ Status status() {
     s.downloading = v.downloading;
     s.off_by_env = disabled_by_env();
     s.app_updates = !s.off_by_env && checks_app().has_value();
+    s.core_updates = !s.off_by_env && checks_core();
     s.core = core();
     s.mode = v.mode;
     s.checked = v.checked;
@@ -761,7 +792,7 @@ void start() {
     const bool core_too = checks_core();
     if (!app && !core_too)
         return;  // a build from source: no updates
-    Checker::Setup setup{app, releases().value_or(""), g().config.version, {}, [] { wake_ui(); }};
+    Checker::Setup setup{app, source()->app, g().config.version, {}, [] { wake_ui(); }};
     if (core_too)
         setup.check_core = [] {
             std::string error;

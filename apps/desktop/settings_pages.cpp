@@ -787,7 +787,10 @@ UpdateRow core_update_row(const ui::updates::Status& u) {
         return {trf("settings.updates.core_failed", {*c.error}), UpdateControl::kRetryCore};
     if (c.ready)
         return {trf("settings.updates.core_ready", {*c.ready}), UpdateControl::kUpdateCore};
-    return {u.checks ? "" : tr("settings.updates.core_source"), UpdateControl::kNone};
+    return {u.core_updates  ? ""
+            : u.app_updates ? tr("settings.updates.core_with_app")
+                            : tr("settings.updates.core_source"),
+            UpdateControl::kNone};
 }
 
 const char* update_control_label(UpdateControl k) {

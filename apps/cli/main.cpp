@@ -675,8 +675,8 @@ const char* kUsage =
     "  --skill   how agents use agentctl to run helper agents\n"
     "  bridge    relay stdin/stdout to this machine's agent-host (used through ssh)\n"
     "  update [--version V] [--exe PATH]\n"
-    "            update agent-host to its latest release (AGENTDESK_RELEASES_URL), or to the\n"
-    "            agent-host.exe at PATH; terminals keep running\n"
+    "            update agent-host to the agent-host.exe at PATH, or to the latest release on\n"
+    "            the server AGENTDESK_RELEASES_URL names; terminals keep running\n"
     "global: --json  --pipe NAME  --no-start  --timeout-ms N\n";
 
 // report-state runs inside agent hooks: never start a host from there, and inherit the pipe

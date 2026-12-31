@@ -146,7 +146,7 @@ std::chrono::seconds Checker::check(bool manual) {
 
 bool Checker::check_app(std::string* error) {
     std::optional<Release> release;
-    if (!latest_app(setup_.releases, setup_.running, &release, error))
+    if (!latest_app(setup_.manifest, setup_.running, &release, error))
         return false;
     refresh_ready();
     {

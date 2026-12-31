@@ -23,7 +23,7 @@ class Checker {
 public:
     struct Setup {
         std::optional<std::filesystem::path> app;  // the install folder; none: only agent-host is checked
-        std::string releases;                      // the release server
+        std::string manifest;                      // the address of the app's release manifest
         std::string running;                       // this build's version
         std::function<bool()> check_core;          // looks for a newer agent-host; false: it failed
         std::function<void()> wake;                // something changed: redraw

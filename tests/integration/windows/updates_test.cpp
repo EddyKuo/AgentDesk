@@ -160,7 +160,7 @@ TEST(Updates, FailedCheckClearsSuccessAndRecoveryRecordsANewTime) {
     Server server({{"/app/latest.json", R"({"version":"0.1.0"})"}}, "/app/latest.json");
     const fs::path home = temp_dir(L"agentdesk-offline-check");
     up::Checker checker;
-    checker.start({home, server.url(), "0.1.0", {}, {}});
+    checker.start({home, server.url() + "/app/latest.json", "0.1.0", {}, {}});
     EXPECT_EQ(checker.check(false), up::kRetry) << "a dropped connection must fail";
     EXPECT_FALSE(checker.view().checked.has_value());
     EXPECT_TRUE(checker.view().check_failed);
@@ -212,7 +212,7 @@ TEST(Updates, ANewerReleaseIsStagedThenSwapped) {
                                  up::sha256(zip) + R"("}}})";
     Server release({{"/app/latest.json", manifest}});
     up::Checker checker;
-    checker.start({root, release.url(), "0.1.0", {}, {}});
+    checker.start({root, release.url() + "/app/latest.json", "0.1.0", {}, {}});
     EXPECT_EQ(checker.check(false), up::kEvery) << checker.view().error.value_or("");
     EXPECT_EQ(checker.view().ready, std::optional<std::string>("0.2.0"));
     EXPECT_FALSE(checker.view().available.has_value()) << "it is ready, so no longer offered";
@@ -244,7 +244,7 @@ TEST(Updates, AChecksumMismatchStagesNothing) {
                                  archive.url() + R"(/a.zip","sha256":")" + std::string(64, '0') + R"("}}})";
     Server release({{"/app/latest.json", manifest}});
     up::Checker checker;
-    checker.start({root, release.url(), "0.1.0", {}, {}});
+    checker.start({root, release.url() + "/app/latest.json", "0.1.0", {}, {}});
     EXPECT_EQ(checker.check(false), up::kRetry);
     EXPECT_EQ(checker.view().error,
               std::optional<std::string>("the download is damaged (checksum mismatch)"));
@@ -269,7 +269,7 @@ TEST(Updates, NotifyAndOffLeaveTheDownloadToThePerson) {
     Server release({{"/app/latest.json", manifest}});
     up::Checker checker;
     checker.set_mode(up::Mode::kOff);
-    checker.start({root, release.url(), "0.1.0", {}, {}});
+    checker.start({root, release.url() + "/app/latest.json", "0.1.0", {}, {}});
     checker.check(false);
     EXPECT_TRUE(release.requests.empty());
     EXPECT_FALSE(checker.view().checked.has_value());

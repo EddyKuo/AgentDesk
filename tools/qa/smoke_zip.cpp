@@ -55,6 +55,8 @@ int wmain(int argc, wchar_t** argv) {
                 {{"id", "cmd"}, {"name", "cmd"}, {"executable", cmd}, {"args", Json::array()}},
             })));
         ::SetEnvironmentVariableW(L"AGENTDESK_DATA_DIR", data.c_str());
+        // An unpacked zip updates itself; the one under test must stay what it is.
+        ::SetEnvironmentVariableW(L"AGENTDESK_NO_UPDATE", L"1");
         const std::wstring pipe = L"\\\\.\\pipe\\AgentDeskSmoke-" + dk::pid_string();
         const fs::path ctl = app / L"agentctl.exe";
         auto list = [&] { return Json::parse(dk::run(ctl, {L"--pipe", pipe, L"list", L"--json"}).out); };

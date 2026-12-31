@@ -749,6 +749,7 @@ settings.updates.core_off,In-app agent-host updates are off.,程式內的 agent-
 settings.updates.core_ready,{0} is available. Your terminals keep running through the update.,{0} 已推出。更新時你的終端機會繼續執行。,{0} 已发布。更新期间你的终端会继续运行。,{0} が利用できます。更新中もターミナルは動き続けます。,Updates page: agent-host row note; {0} = version,
 settings.updates.core_source,This build does not check for new agent-host releases.,這個版本不會檢查 agent-host 的新版本。,此版本不检查 agent-host 的新版本。,このビルドは agent-host の新しい版を確認しません。,Updates page: agent-host row note,
 settings.updates.core_updating,Updating… your terminals keep running.,更新中…你的終端機會繼續執行。,正在更新…你的终端会继续运行。,更新中…ターミナルは動き続けます。,Updates page: agent-host row note,
+settings.updates.core_with_app,Updated together with AgentDesk. Your terminals keep running through it.,和 AgentDesk 一起更新，更新時你的終端機會繼續執行。,与 AgentDesk 一起更新，更新期间你的终端会继续运行。,AgentDesk と一緒に更新されます。更新中もターミナルは動き続けます。,"Updates page: agent-host row note, installed copy",
 settings.updates.download,Download,下載,下载,ダウンロード,Updates page: primary button,
 settings.updates.download_failed,Download failed. {0},下載失敗：{0},下载失败：{0},ダウンロードに失敗しました：{0},Updates page: AgentDesk row note; {0} = error text (English),
 settings.updates.downloading,Downloading {0}…,正在下載 {0}…,正在下载 {0}…,{0} をダウンロード中…,Updates page: AgentDesk row note; {0} = version,
