@@ -495,20 +495,21 @@ void Session::on_engine_status(const terminal::StatusReport&) {
 }
 
 void Session::refresh_agent_from_engine() {
-    const auto* root = engine_->status().root();
+    const auto* record = engine_->status().active();
     bool changed = false;
     {
         std::lock_guard lock(state_mutex_);
         auto& a = info_.agent;
-        if (root != nullptr) {
-            const AgentState next = from_status(root->report.state);
-            const std::string app = engine_->status().effective_app(std::string());
-            if (next != a.state || a.source != "osc7501" || a.message != root->report.msg || a.app != app) {
+        if (record != nullptr) {
+            const AgentState next = from_status(record->report.state);
+            const std::string app = engine_->status().effective_app(record->report.id);
+            if (next != a.state || a.source != "osc7501" || a.kind != record->report.kind ||
+                a.message != record->report.msg || a.app != app) {
                 a.app = app;
                 set_agent_state(a, next);
                 a.source = "osc7501";
-                a.kind = root->report.kind;
-                a.message = root->report.msg;
+                a.kind = record->report.kind;
+                a.message = record->report.msg;
                 a.updated_at = std::chrono::system_clock::now();
                 changed = true;
             }

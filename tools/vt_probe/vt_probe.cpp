@@ -2,6 +2,8 @@
 //   vt_probe query   -> sends "OSC 7501 ; ?" then "CSI c", records every byte that comes back on
 //                       stdin for up to 3 s and prints "PROBE-REPLY:<hex>" on one line.
 //   vt_probe report  -> prints an OSC 7501 working report, then "PROBE-DONE".
+//   vt_probe startup -> asks a question under an id before it reports itself; Enter answers it, then
+//                       it is idle and behaves like echo.
 //   vt_probe echo    -> echoes stdin lines as "PROBE-ECHO:<hex>" until "quit".
 //   vt_probe mouse   -> turns on SGR click reporting, then behaves like echo.
 //   vt_probe size    -> keeps printing "SIZE <cols> <rows>" of the console it sees.
@@ -98,6 +100,12 @@ int run(std::string_view mode, const std::string& arg2, const std::string& arg3)
         return run_query();
     if (mode == "report")
         return run_report();
+    if (mode == "startup") {
+        write_out("\x1b]7501;state=blocked:app=vtprobe:kind=permission:id=startup/trust\x1b\\TRUST?\r\n");
+        read_until(std::chrono::steady_clock::now() + std::chrono::seconds(60), "\r");
+        write_out("\x1b]7501;state=clear:id=startup/trust\x1b\\\x1b]7501;state=idle:app=vtprobe\x1b\\");
+        return run_echo();
+    }
     if (mode == "echo")
         return run_echo();
     if (mode == "mouse") {  // asks for click reporting (SGR), then echoes input like "echo"
@@ -129,7 +137,7 @@ int run(std::string_view mode, const std::string& arg2, const std::string& arg3)
         const long long rate = arg3.empty() ? 1024 * 1024 : std::atoll(arg3.c_str());
         return run_flood(seconds, rate);
     }
-    write_out("usage: vt_probe query|report|echo\r\n");
+    write_out("usage: vt_probe query|report|startup|echo\r\n");
     return 2;
 }
 

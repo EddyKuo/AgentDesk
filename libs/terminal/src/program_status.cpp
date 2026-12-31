@@ -368,6 +368,15 @@ const StatusRecord* ProgramStatusStore::root() const {
     return it == records_.end() ? nullptr : &it->second;
 }
 
+const StatusRecord* ProgramStatusStore::active() const {
+    if (const StatusRecord* r = root())
+        return r;
+    const auto it = std::find_if(records_.begin(), records_.end(), [](const auto& kv) {
+        return kv.second.report.state == StatusState::kBlocked;
+    });
+    return it == records_.end() ? nullptr : &it->second;
+}
+
 std::string ProgramStatusStore::effective_app(const std::string& id) const {
     std::string current = id;
     for (;;) {

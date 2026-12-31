@@ -73,6 +73,19 @@ TEST(Session, Osc7501StateThenUnknownAfterExitKeepsLastState) {
     EXPECT_EQ(info.agent.source, "osc7501");
 }
 
+// A question asked before the program reports itself, under an id: the terminal needs the person.
+TEST(Session, AQuestionAskedAtStartupBlocksTheTerminalUntilTheProgramReportsItself) {
+    auto s = Session::start(probe_config("startup"));
+    ASSERT_TRUE(wait_until([&] { return s->info().agent.state == AgentState::kBlocked; }, 10s));
+    EXPECT_EQ(s->info().agent.kind, agentdesk::terminal::StatusKind::kPermission);
+    EXPECT_EQ(s->info().agent.app, "vtprobe");
+    ASSERT_TRUE(wait_until([&] { return screen_contains(*s, "TRUST?"); }, 5s));
+    s->send(RawInput{"\r"});
+    ASSERT_TRUE(wait_until([&] { return s->info().agent.state == AgentState::kIdle; }, 10s));
+    EXPECT_EQ(s->info().agent.kind, agentdesk::terminal::StatusKind::kNone);
+    s->force_stop();
+}
+
 // QA-09: a child that ignores Ctrl+C -> still running after the grace period -> force stop.
 TEST(Session, InterruptGracePeriodThenForceStop) {
     auto config = probe_config("echo");  // raw input mode: 0x03 is just a byte to the probe

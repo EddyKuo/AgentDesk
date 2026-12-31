@@ -64,6 +64,10 @@ public:
     void reset();  // RIS
 
     [[nodiscard]] const StatusRecord* root() const;
+    // The record that speaks for the whole terminal: the root; before there is one, a child that is
+    // blocked (a question asked while the program still starts). Any other child says nothing about
+    // the terminal, and neither does a child of a program that reports its root.
+    [[nodiscard]] const StatusRecord* active() const;
     [[nodiscard]] const std::map<std::string, StatusRecord>& records() const noexcept { return records_; }
     // `app` of a record, inherited from the nearest ancestor when absent.
     [[nodiscard]] std::string effective_app(const std::string& id) const;
