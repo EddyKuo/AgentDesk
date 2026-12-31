@@ -755,7 +755,8 @@ struct Remote {
 };
 
 namespace detail {
-void post_system_notice(App::State& s, std::string title, std::string body, std::string session);
+inline constexpr char kTestNotice[] = "test";  // the tag of the one Settings sends
+void post_system_notice(App::State& s, ui::PostedNotices::Notice notice);
 }
 
 struct App::State {
@@ -812,10 +813,10 @@ struct App::State {
     // before the next list refresh): kept in the layout for a while.
     std::map<std::string, Clock::time_point> awaiting_list;
     std::deque<Toast> toasts;
-    // System notifications posted by this run, and the errors already told (each once).
+    // System notifications posted by this run, and the reasons already told (each once).
     ui::PostedNotices posted_notices{
         "agentdesk-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count())};
-    std::set<std::string> notice_errors_told;
+    std::set<std::string> notice_reasons_told;
     std::vector<std::string> agent_order;
     std::string peek;  // sub-agent shown in the floating peek window
     std::unique_ptr<ui::ModHost> mods;
@@ -953,15 +954,24 @@ struct App::State {
     // The movable windows (float_window.cpp).
     struct FloatWindows {
         struct Shown {
-            int frame = 0;  // the last one it was drawn in
+            int frame = -1;  // the last one it was drawn in
             float height = 0;
             bool focused = false;
+            // Focused in the frame before as well: the Esc that closes a dialog over it gives it
+            // the focus at once and must not close it too.
+            bool takes_keys = false;
         };
         std::map<std::string, Shown> shown;
         ui::float_window::Places places;  // where each was dropped
         bool places_read = false;
         ui::float_window::Drag drag;
         std::string raise;    // the one to bring to the front
+        std::string due;      // `raise` as this frame's drawing began
+        ui::float_window::Holders held;  // who had the keyboard
+        // The person went to a terminal (an agent, a note, a pane): it gets the keyboard, also
+        // from a window that has it.
+        bool jump = false;
+        bool close_asked = false;  // a "close" shortcut pressed in the window in use
         std::string current;  // between begin_float and end_float
     } floats;
     bool show_welcome = false;
@@ -1209,10 +1219,12 @@ struct App::State {
         return settings.last_cwd;
     }
     // Tells the person something, where Settings > Alerts says: a toast in the corner or a system
-    // notification. A click goes to `session`, if any.
+    // notification. A click goes to `session`, if any. What is about no terminal ("Layout: ...")
+    // stays in the corner while the person is here to see it.
     void toast(std::string title, std::string body, std::string session, ImU32 color, int seconds = 0) {
-        if (settings.notifications == "system")
-            detail::post_system_notice(*this, std::move(title), std::move(body), std::move(session));
+        if (settings.notifications == "system" && !(session.empty() && window_focused))
+            detail::post_system_notice(
+                *this, {std::move(title), std::move(body), std::move(session), color, seconds});
         else
             corner_toast(std::move(title), std::move(body), std::move(session), color, seconds);
     }
@@ -1241,6 +1253,7 @@ struct App::State {
         }
         ws.focus(id);
         views[id].focus_next = true;
+        floats.jump = true;
         attention.seen(id);
     }
     ui::HostClient* host_for(const std::string& machine) {

@@ -3,6 +3,7 @@
 // answers, a reply field, Open and Snooze; agents that finished sit in a quieter list below. The
 // agent opened from a card shows in the pane area beside the queue.
 #include "app_internal.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -836,8 +837,9 @@ float draw_section(App::State& s, ImDrawList* dl, ImVec2 a, float w, const char*
 void queue_keys(App::State& s, const std::vector<const Card*>& items) {
     auto& in = s.inbox;
     const ImGuiIO& io = ImGui::GetIO();
-    if (!in.queue_focus || items.empty() || io.WantTextInput || ImGui::IsAnyItemActive() || io.KeyCtrl ||
-        io.KeyAlt || io.KeySuper || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+    if (!in.queue_focus || float_focused(s) || items.empty() || io.WantTextInput ||
+        ImGui::IsAnyItemActive() || io.KeyCtrl || io.KeyAlt || io.KeySuper ||
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
         return;
     int cur = -1;
     for (std::size_t i = 0; i < items.size(); ++i)

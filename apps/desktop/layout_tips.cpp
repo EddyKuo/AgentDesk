@@ -42,7 +42,7 @@ void close_card(App::State& s, bool all_off) {
     ImGui::CloseCurrentPopup();
     // The Enter or Esc that closed the card must not reach the terminal that gets the keyboard back.
     ImGui::GetIO().ClearInputKeys();
-    s.focus_view(s.ws.focused_session());
+    return_keyboard(s);
 }
 
 // One tip: a small accent dot, the text wrapped beside it, and its key as a chip on the right.

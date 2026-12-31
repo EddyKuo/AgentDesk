@@ -2,6 +2,7 @@
 // frame, before_new_frame).
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "app_internal.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -465,9 +466,20 @@ void run_global_shortcuts(App::State& s) {
     // Run at the start of the next frame: a command that brings up a terminal (stage.toggle back
     // to a layout with a focused pane) must not let that terminal see the same key press again.
     for (const ImGuiKeyChord chord : chords) {
-        if (ImGui::IsKeyChordPressed(chord))
-            if (const auto cmd = s.keymap.global(chord))
-                s.chord_commands.push_back(*cmd);
+        if (!ImGui::IsKeyChordPressed(chord))
+            continue;
+        const auto cmd = s.keymap.global(chord);
+        if (!cmd)
+            continue;
+        // In Settings and the like the shortcuts that close something close that window, not a
+        // terminal behind it.
+        static constexpr std::string_view kClosing[] = {"pane.close", "tab.close", "space.close",
+                                                        "terminal.kill"};
+        if (float_focused(s) &&
+            std::ranges::find(kClosing, cmd->substr(0, cmd->find(':'))) != std::end(kClosing))
+            s.floats.close_asked = true;
+        else
+            s.chord_commands.push_back(*cmd);
     }
 }
 
@@ -485,6 +497,7 @@ void draw_dialogs(App::State& s) {
     draw_machine_add(s);
     draw_confirm(s);
     draw_notes(s);
+    floats_drawn(s);
     draw_worktree_open(s);
     draw_close_notice(s);
     draw_layout_tips(s);
@@ -634,6 +647,7 @@ void App::frame() {
         ImGui::GetWindowDrawList()->AddRectFilled(origin, ImVec2(origin.x + full.x, origin.y + full.y),
                                                   g_pal->bg);
     // Commands raised while the layout draws wait for the end of it (State::deferred_commands).
+    settle_keyboard(s);
     traffic_lights_input(s, origin);
     s.defer_commands = true;
     s.drawn_sessions.clear();

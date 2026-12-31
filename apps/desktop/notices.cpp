@@ -245,27 +245,34 @@ void draw_toasts(App::State& s) {
     draw_core_update_error(s, top ? px(16) + pill : vp->WorkPos.y + vp->WorkSize.y - y);
 }
 
-void post_system_notice(App::State& s, std::string title, std::string body, std::string session) {
-    const auto posted = s.posted_notices.post(std::move(session));
+void post_system_notice(App::State& s, ui::PostedNotices::Notice notice) {
+    system_notices::Notice out{.title = notice.title, .body = notice.body};
+    auto posted = s.posted_notices.post(std::move(notice));
     if (posted.expired)
-        system_notices::withdraw(*posted.expired);
-    system_notices::post({posted.tag, std::move(title), std::move(body)});
+        system_notices::withdraw(std::move(*posted.expired));
+    out.tag = std::move(posted.tag);
+    system_notices::post(std::move(out));
 }
 
 // Clicks on system notifications: AgentDesk comes forward and shows the terminal the clicked one
-// was about. One that could not be shown says why in the corner, each reason once.
+// was about. One that could not be shown is shown in the corner instead, with the reason once; the
+// test from Settings gives the reason each time.
 void follow_system_notices(App::State& s) {
     for (const auto& tag : system_notices::take_clicks()) {
         window_bring_to_front(s.config.window);
-        if (const auto session = s.posted_notices.take(tag)) {
+        if (const auto notice = s.posted_notices.take(tag)) {
             system_notices::withdraw(tag);
-            if (s.by_id.contains(*session))
-                s.focus(*session);
+            if (s.by_id.contains(notice->session))
+                s.focus(notice->session);
         }
     }
-    for (const auto& error : system_notices::take_errors())
-        if (s.notice_errors_told.insert(error).second)
-            s.corner_toast(tr("notice.system.failed"), error, "", g_pal->needs_you);
+    for (const auto& [tag, reason] : system_notices::take_failures()) {
+        if (auto n = s.posted_notices.take(tag))
+            s.corner_toast(std::move(n->title), std::move(n->body), std::move(n->session), n->color,
+                           n->seconds);
+        if (s.notice_reasons_told.insert(reason).second || tag == kTestNotice)
+            s.corner_toast(tr("notice.system.failed"), reason, "", g_pal->needs_you);
+    }
 }
 
 // A press outside a dialog closes it (ImGui modals dim the window but leave the press to us).

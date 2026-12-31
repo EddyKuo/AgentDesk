@@ -19,11 +19,23 @@ void raise_float(App::State& s, const char* key);
 // Always followed by end_float(), like ImGui::Begin.
 void begin_float(App::State& s, const FloatSpec& spec);
 void end_float(App::State& s);
-// Between the two: Esc pressed while this window has the keyboard. The first Esc only leaves a
-// text field or closes a list.
+// Between the two: whether key presses are this window's.
+bool float_takes_keys(const App::State& s);
+// Between the two: Esc, or a shortcut that closes a pane, tab or space, pressed while this window
+// has the keyboard. The first Esc only leaves a text field or closes a list.
 bool float_escape(App::State& s);
-// The window has closed: the keyboard goes back to the terminal if the window had it.
+// The window has closed: if it had the keyboard, whoever had it before gets it back.
 void float_closed(App::State& s, const char* key);
+// Whether one of these windows has the keyboard.
+bool float_focused(const App::State& s);
+// The keyboard goes back to whoever had it before the palette, a dialog or a window that closed: a
+// window still open, else the terminal (or the Inbox's queue).
+void return_keyboard(App::State& s);
+// In the main window, before the layout is drawn: a terminal that would take the keyboard from the
+// window in use (one just started, another layout) doesn't, unless the person went to it.
+void settle_keyboard(App::State& s);
+// After all of them had their turn to be drawn.
+void floats_drawn(App::State& s);
 // Whether any of these windows was drawn in the last frame.
 bool any_float(const App::State& s);
 

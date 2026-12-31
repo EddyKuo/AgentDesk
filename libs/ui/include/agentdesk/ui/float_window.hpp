@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace agentdesk::ui::float_window {
 
@@ -38,6 +39,19 @@ private:
     std::string key_;
     Point grab_, down_, at_;
     bool moving_ = false;
+};
+
+// Who had the keyboard, one after another: a window by its key, the terminals as "". What closes
+// gives the keyboard back to whoever had it before.
+class Holders {
+public:
+    void hold(std::string_view key);   // has the keyboard now
+    void leave(std::string_view key);  // closed
+    // The one that had it last, "" when nobody did.
+    [[nodiscard]] std::string latest() const { return order_.empty() ? std::string() : order_.back(); }
+
+private:
+    std::vector<std::string> order_;  // each once, the latest last
 };
 
 using Places = std::map<std::string, Point>;

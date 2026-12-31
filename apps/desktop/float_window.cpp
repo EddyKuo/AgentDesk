@@ -53,6 +53,41 @@ std::optional<fw::Point> follow_drag(App::State& s, const FloatSpec& spec) {
 
 void raise_float(App::State& s, const char* key) {
     s.floats.raise = key;
+    s.floats.jump = false;
+    s.peek.clear();  // a dialog, which would open again over the window
+}
+
+bool float_focused(const App::State& s) {
+    const int now = ImGui::GetFrameCount();
+    return std::ranges::any_of(s.floats.shown,
+                               [&](const auto& w) { return w.second.focused && w.second.frame >= now - 1; });
+}
+
+void settle_keyboard(App::State& s) {
+    auto& f = s.floats;
+    f.close_asked = f.close_asked && float_focused(s);
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+        f.held.hold("");
+    if (std::exchange(f.jump, false))
+        f.raise.clear();
+    else if (float_focused(s) || !f.raise.empty())
+        for (auto& [id, view] : s.views)
+            view.focus_next = false;
+    f.due = f.raise;
+}
+
+void floats_drawn(App::State& s) {
+    if (!s.floats.due.empty() && s.floats.raise == s.floats.due)
+        s.floats.raise.clear();  // it closed before it could come up
+}
+
+void return_keyboard(App::State& s) {
+    const std::string to = s.floats.held.latest();
+    const auto it = s.floats.shown.find(to);
+    if (it != s.floats.shown.end() && it->second.frame >= ImGui::GetFrameCount() - 1)
+        s.floats.raise = to;
+    else if (s.layout().style != "inbox" || !s.inbox.queue_focus)  // the Inbox's queue keeps its keys
+        s.focus_view(s.ws.focused_session());
 }
 
 void begin_float(App::State& s, const FloatSpec& spec) {
@@ -88,7 +123,11 @@ void begin_float(App::State& s, const FloatSpec& spec) {
     pop_overlay_style();
     seen.frame = ImGui::GetFrameCount();
     seen.height = ImGui::GetWindowHeight();
-    seen.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    const bool had =
+        std::exchange(seen.focused, ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows));
+    seen.takes_keys = had && seen.focused;
+    if (seen.focused)
+        f.held.hold(spec.key);
     f.current = spec.key;
     const ImVec2 a = ImGui::GetWindowPos();
     const ImVec2 size = ImGui::GetWindowSize();
@@ -99,11 +138,11 @@ void end_float(App::State& s) {
     auto& f = s.floats;
     // A command run from this window (another layout, a theme) hands the keyboard to a terminal;
     // the window it was run from keeps it.
-    if (f.shown[f.current].focused)
+    if (f.shown[f.current].focused && !f.jump)
         for (auto& [id, view] : s.views)
             view.focus_next = false;
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered() &&
-        ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
+        ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy)) {
         const ImVec2 a = ImGui::GetWindowPos();
         const ImVec2 origin = ImGui::GetMainViewport()->WorkPos;
         f.drag.press(f.current, pointer(s), {(a.x - origin.x) / s.dpi, (a.y - origin.y) / s.dpi});
@@ -112,8 +151,17 @@ void end_float(App::State& s) {
     ImGui::End();
 }
 
+bool float_takes_keys(const App::State& s) {
+    const auto it = s.floats.shown.find(s.floats.current);
+    return it != s.floats.shown.end() && it->second.takes_keys;
+}
+
 bool float_escape(App::State& s) {
-    if (!s.floats.shown[s.floats.current].focused || !ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    if (!float_takes_keys(s))
+        return false;
+    if (std::exchange(s.floats.close_asked, false))
+        return true;
+    if (!ImGui::IsKeyPressed(ImGuiKey_Escape, false))
         return false;
     return !ui::adapter::close_popups_here() && !ImGui::GetIO().WantTextInput;
 }
@@ -122,10 +170,12 @@ void float_closed(App::State& s, const char* key) {
     const auto it = s.floats.shown.find(key);
     if (it == s.floats.shown.end())
         return;
-    const bool focused = it->second.focused;
-    s.floats.shown.erase(it);
+    // Its height stays known, for where it opens next.
+    const bool focused = std::exchange(it->second.focused, false);
+    it->second.frame = -1;
+    s.floats.held.leave(key);
     if (focused)
-        s.focus_view(s.ws.focused_session());
+        return_keyboard(s);
 }
 
 bool any_float(const App::State& s) {

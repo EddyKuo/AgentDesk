@@ -491,8 +491,10 @@ Outcome exec_pane_command(App::State& s, const Command& c) {
     } else if (c.name == "pane.zoom") {
         s.ws.toggle_zoom();
     } else if (c.name == "pane.go") {
-        if (s.ws.focus_dir(parse_dir(c.arg), s.pane_area))
+        if (s.ws.focus_dir(parse_dir(c.arg), s.pane_area)) {
             s.focus_view(s.ws.focused_session());
+            s.floats.jump = true;
+        }
     } else if (c.name == "pane.swap") {
         s.ws.swap_dir(parse_dir(c.arg), s.pane_area);
     } else if (c.name == "pane.resize") {
@@ -962,7 +964,7 @@ Outcome exec_app_command(App::State& s, const Command& c) {
         }
     } else if (name == "app.test_notification") {
         // Whatever Settings says: the person is here to answer when the system asks for permission.
-        system_notices::post({"test", tr("notice.system.test.title"), tr("notice.system.test.body")});
+        system_notices::post({kTestNotice, tr("notice.system.test.title"), tr("notice.system.test.body")});
     } else if (name == "app.update_core") {
         // `agentctl update` in the background when a new agent-host is waiting or the last try
         // failed. agent-host hands its terminals to the new one; they keep running (design doc

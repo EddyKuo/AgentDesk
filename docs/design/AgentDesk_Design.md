@@ -579,7 +579,7 @@ sequenceDiagram
 - **提醒的內容**：`sounds` 開啟時播放提示音（Needs you 用 `request.mp3`、完成用 `done.mp3`，或 `sound_blocked`、`sound_done` 指定的 MP3；檔案不在時播系統聲音）；收起的分頁回到分頁列；沒在看而且 `toasts` 開啟時，右下角跳出通知「<標題> needs you／finished」加「<space> / <分頁>」，點了跳到該面板。
 - **通知**：340×72，右下角堆疊，顯示 5 秒（Needs you 與 Working 8 秒）。另外，程式啟動 2 秒內以非 0 結束（127 不限時間）時顯示「Terminal failed to start」10 秒，附 exit code 與最後 5 行。
 - 分頁與 space 顯示其中最緊急的等級；Agents 清單依等級、最後變動時間、建立時間排序。
-- **系統通知**（`notifications: system`，ADR-52）：上面的提醒改由 Windows 或 macOS 顯示，內容相同，不附聲音，提示音照舊由 AgentDesk 播放。點通知會把視窗叫到最前面並跳到那個 Agent；每次執行最多記住 256 則，更舊的會收回。其他訊息（命令失敗、更新提示等）仍在視窗角落。Windows 或 macOS 不讓顯示時，原因會寫在角落通知裡。設定 › Alerts 的「Send a test notification」（`app.test_notification`）可以先試。
+- **系統通知**（`notifications: system`，ADR-52）：上面的提醒改由 Windows 或 macOS 顯示，內容相同，不附聲音，提示音照舊由 AgentDesk 播放。點通知會把視窗叫到最前面並跳到那個 Agent；每次執行最多記住 256 則，更舊的會收回。和終端機無關的訊息（例如切換版面），視窗在使用中時仍顯示在角落。Windows 或 macOS 不讓顯示時，那則提醒改顯示在角落，原因另外說明一次；測試通知每次都會說明原因。設定 › Alerts 的「Send a test notification」（`app.test_notification`）可以先試。
   - Windows：以 WinRT 的 toast 顯示。Windows 需要一個有名稱的程式識別，所以第一次用到時在 `HKCU\Software\Classes\AppUserModelId\org.agentdesk.AgentDesk` 寫入 `DisplayName`；沒選系統通知就不寫。程式本身不套用這個識別，否則工作列上釘選的圖示會和視窗分開。
   - macOS：用 `UNUserNotificationCenter`，第一次會詢問權限；只有從 `AgentDesk.app` 啟動才能用。
 
@@ -763,7 +763,8 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 
 - 在任何沒有控制項的地方按住就能拖，移動超過 4 px 才算拖曳。視窗至少有 48 px 留在畫面裡，上緣不會跑到畫面外。
 - 最後按到的在最上面；角落通知、選單與對話框在它們之上。
-- Esc 只關正在使用的那一個，而且先離開輸入框或關掉展開的清單。點視窗外面、切換版面都不會關掉它。關掉後鍵盤回到終端機。
+- Esc 只關正在使用的那一個，而且先離開輸入框或關掉展開的清單；關閉面板、分頁、space 的快捷鍵也是關它，不會關到後面的終端機。點視窗外面、切換版面都不會關掉它。
+- 鍵盤：關掉後還給先前使用的地方（另一個還開著的視窗、終端機，或 Inbox 的佇列）；命令面板與選擇器也一樣。視窗使用中時，新開的終端機或切換版面不會把鍵盤搶走，Inbox 的單鍵操作也停用；跳到某個 Agent、點通知或切換面板方向才會把鍵盤交給終端機。
 - 設定與意見回饋記住放開時的位置（`windows.json`，以 100% DPI 的座標存），其他兩個每次置中。
 - 確認、改名、新增機器、主題編輯器、說明等仍是對話框，會擋住後面。
 

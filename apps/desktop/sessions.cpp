@@ -131,8 +131,13 @@ void place(App::State& s, const Placement& p) {
 void take_placements(App::State& s) {
     std::lock_guard lock(s.placements_mutex);
     for (const auto& p : s.placements)
-        if (!p.session.empty())
+        if (!p.session.empty()) {
+            // The person may have gone on to Settings meanwhile: the terminal shows but doesn't take
+            // the keyboard from it.
+            const bool jump = s.floats.jump;
             place(s, p);
+            s.floats.jump = jump;
+        }
     if (!s.placements.empty())
         s.launch_busy = false;
     s.placements.clear();

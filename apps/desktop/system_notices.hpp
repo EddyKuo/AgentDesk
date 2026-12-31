@@ -17,15 +17,19 @@ struct Notice {
     std::string body;
 };
 
-// `wake` is called, from any thread, when there is a click or an error to take.
+// `wake` is called, from any thread, when there is a click or a failure to take.
 void start(std::function<void()> wake);
 // Silent: AgentDesk plays its own sounds.
 void post(Notice notice);
 void withdraw(std::string tag);
-// The tags of the notifications clicked, and why notifications could not be shown, since the last
-// call. Clicks may name one from an earlier run.
+// The tags of the notifications clicked, and those that could not be shown, since the last call.
+// Clicks may name one from an earlier run.
 std::vector<std::string> take_clicks();
-std::vector<std::string> take_errors();
+struct Failure {
+    std::string tag;
+    std::string reason;
+};
+std::vector<Failure> take_failures();
 // Whether the system may ask for permission the first time (Settings says so).
 bool asks_permission();
 

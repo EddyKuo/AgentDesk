@@ -48,3 +48,25 @@ TEST(FloatWindow, ABrokenFileIsNoPlaces) {
     EXPECT_TRUE(fw::parse_places(R"({"places":{"settings":["a",2]}})").empty());
     EXPECT_EQ(fw::parse_places(fw::with_place("not json", "settings", {1, 2})).size(), 1U);
 }
+
+TEST(FloatWindow, TheKeyboardGoesBackToWhoeverHadIt) {
+    fw::Holders held;
+    EXPECT_EQ(held.latest(), "");
+    held.hold("");  // a terminal, then Settings, then feedback opened from it
+    held.hold("settings");
+    held.hold("feedback");
+    held.hold("feedback");
+    held.leave("feedback");
+    EXPECT_EQ(held.latest(), "settings");
+    held.leave("settings");
+    EXPECT_EQ(held.latest(), "");
+}
+
+TEST(FloatWindow, ATerminalUsedSinceTheOtherWindowComesFirst) {
+    fw::Holders held;
+    held.hold("settings");
+    held.hold("");
+    held.hold("feedback");
+    held.leave("feedback");
+    EXPECT_EQ(held.latest(), "");
+}

@@ -34,14 +34,15 @@ using winrt::Windows::UI::Notifications::ToastNotifier;
 // The identity Windows files the notifications under. The process does not take it on itself: the
 // taskbar would then no longer match its window to a pinned agent-ui.exe.
 constexpr wchar_t kAppId[] = L"org.agentdesk.AgentDesk";
+constexpr wchar_t kGroup[] = L"agentdesk";
 
-// Clicks arrive on the system's threads and errors on the worker; the window's thread takes both.
+// Clicks arrive on the system's threads and failures on the worker; the window's thread takes both.
 struct Shared {
     std::mutex mutex;
     std::condition_variable changed;
     std::vector<std::variant<Notice, std::string>> queue;  // to show, or a tag to take down
     std::vector<std::string> clicks;
-    std::vector<std::string> errors;
+    std::vector<Failure> failures;
     std::function<void()> wake;
     bool running = false;
 };
@@ -53,11 +54,12 @@ Shared& shared() {
     return s;
 }
 
-void report(std::vector<std::string> Shared::* list, std::string text) {
+template <typename T>
+void report(std::vector<T> Shared::* list, T item) {
     std::function<void()> wake;
     {
         std::lock_guard lock(shared().mutex);
-        (shared().*list).push_back(std::move(text));
+        (shared().*list).push_back(std::move(item));
         wake = shared().wake;
     }
     if (wake)
@@ -119,6 +121,8 @@ public:
         ToastNotification toast(document(n));
         // Windows cuts tags at 64 characters; ours are shorter.
         toast.Tag(win::to_wide(n.tag));
+        toast.Group(kGroup);
+        toast.ExpiresOnReboot(true);  // only this run can follow a click
         toast.Activated([tag = n.tag](const auto&, const auto&) { report(&Shared::clicks, tag); });
         // Showing one with the tag of another replaces it.
         notifier_->Show(toast);
@@ -132,9 +136,12 @@ public:
         const auto it = shown_.find(tag);
         if (it == shown_.end())
             return;
-        const ToastNotification toast = it->second;
         shown_.erase(it);
-        notifier_->Hide(toast);
+        try {
+            ToastNotificationManager::History().Remove(win::to_wide(tag), kGroup, kAppId);
+        } catch (const winrt::hresult_error&) {
+            // Already gone (clicked, dismissed or cleared by the person).
+        }
     }
 
 private:
@@ -157,15 +164,17 @@ void work() {
             todo = std::exchange(shared().queue, {});
         }
         for (const auto& item : todo) {
+            const auto* n = std::get_if<Notice>(&item);
+            const std::string& tag = n != nullptr ? n->tag : std::get<std::string>(item);
             try {
-                if (const auto* n = std::get_if<Notice>(&item))
+                if (n != nullptr)
                     center.show(*n);
                 else
                     center.withdraw(std::get<std::string>(item));
             } catch (const winrt::hresult_error& e) {
-                report(&Shared::errors, message(e));
+                report(&Shared::failures, Failure{tag, message(e)});
             } catch (const std::exception& e) {
-                report(&Shared::errors, e.what());
+                report(&Shared::failures, Failure{tag, e.what()});
             }
         }
     }
@@ -202,9 +211,9 @@ std::vector<std::string> take_clicks() {
     return std::exchange(shared().clicks, {});
 }
 
-std::vector<std::string> take_errors() {
+std::vector<Failure> take_failures() {
     std::lock_guard lock(shared().mutex);
-    return std::exchange(shared().errors, {});
+    return std::exchange(shared().failures, {});
 }
 
 bool asks_permission() {

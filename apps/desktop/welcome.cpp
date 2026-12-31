@@ -390,8 +390,7 @@ bool welcome_footer(App::State& s, float w, float h) {
     bool fwd = ImGui::Button(next, ImVec2(px(108), px(30)));
     primary_button_style(false);
     // The keys belong to the welcome only while it is the window in use.
-    const bool typing =
-        ImGui::GetIO().WantTextInput || !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    const bool typing = ImGui::GetIO().WantTextInput || !float_takes_keys(s);
     if (!typing && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                     (ImGui::IsKeyPressed(ImGuiKey_RightArrow) && page < kPages - 1)))
         fwd = true;

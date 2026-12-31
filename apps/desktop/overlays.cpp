@@ -2,6 +2,7 @@
 // keybinds list, the launcher and the rename prompt.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "overlay_kit.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -605,7 +606,7 @@ void draw_palette(App::State& s) {
     pop_overlay_style();
     if (!run.empty() || close) {
         s.show_palette = false;
-        s.focus_view(s.ws.focused_session());
+        return_keyboard(s);
     }
     if (!run.empty()) {
         remember_recent(s, run);
@@ -973,7 +974,7 @@ void draw_picker(App::State& s) {
         s.picker_earlier = !s.picker_earlier;  // stays open, selection stays on the toggle
     if (!act.run.empty() || close) {
         s.show_picker = false;
-        s.focus_view(s.ws.focused_session());
+        return_keyboard(s);
     }
     if (!act.run.empty())
         run_command(s, act.run);
@@ -1323,7 +1324,7 @@ void draw_rename(App::State& s) {
     } else if (ok) {
         apply_rename(s);
         ImGui::CloseCurrentPopup();
-        s.focus_view(s.ws.focused_session());
+        return_keyboard(s);
     }
     ImGui::EndPopup();
 }

@@ -42,6 +42,15 @@ std::optional<Point> Drag::release() {
     return moved ? std::optional(at_) : std::nullopt;
 }
 
+void Holders::hold(std::string_view key) {
+    leave(key);
+    order_.emplace_back(key);
+}
+
+void Holders::leave(std::string_view key) {
+    std::erase(order_, key);
+}
+
 Places parse_places(std::string_view json) {
     Places out;
     const Json file = Json::parse(json, nullptr, false);

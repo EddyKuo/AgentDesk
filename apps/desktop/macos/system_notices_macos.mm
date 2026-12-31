@@ -9,10 +9,12 @@
 
 namespace {
 
+using agentdesk::desktop::system_notices::Failure;
+
 struct Shared {
     std::mutex mutex;
     std::vector<std::string> clicks;
-    std::vector<std::string> errors;
+    std::vector<Failure> failures;
     std::function<void()> wake;
 };
 
@@ -22,11 +24,12 @@ Shared& shared() {
     return s;
 }
 
-void report(std::vector<std::string> Shared::* list, std::string text) {
+template <typename T>
+void report(std::vector<T> Shared::* list, T item) {
     std::function<void()> wake;
     {
         std::lock_guard lock(shared().mutex);
-        (shared().*list).push_back(std::move(text));
+        (shared().*list).push_back(std::move(item));
         wake = shared().wake;
     }
     if (wake)
@@ -59,7 +62,7 @@ dispatch_queue_t queue() {
     didReceiveNotificationResponse:(UNNotificationResponse*)response
              withCompletionHandler:(void (^)(void))done {
     (void)center;
-    report(&Shared::clicks, response.notification.request.identifier.UTF8String);
+    report(&Shared::clicks, std::string(response.notification.request.identifier.UTF8String));
     done();
 }
 
@@ -90,20 +93,12 @@ void start(std::function<void()> wake) {
 
 void post(Notice notice) {
     if (!in_bundle()) {
-        report(&Shared::errors, "macOS shows notifications only for an app started from its bundle");
+        report(&Shared::failures,
+               Failure{notice.tag, "macOS shows notifications only for an app started from its bundle"});
         return;
     }
     dispatch_async(queue(), ^{
         UNUserNotificationCenter* center = UNUserNotificationCenter.currentNotificationCenter;
-        // Asks the person the first time; afterwards macOS answers by itself.
-        [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
-                              completionHandler:^(BOOL granted, NSError* error) {
-                                  if (!granted)
-                                      report(&Shared::errors,
-                                             error != nil ? error.localizedDescription.UTF8String
-                                                          : "System Settings has notifications turned off for "
-                                                            "AgentDesk");
-                              }];
         UNMutableNotificationContent* content = [[UNMutableNotificationContent alloc] init];
         content.title = ns(notice.title);
         content.body = ns(notice.body);
@@ -111,11 +106,26 @@ void post(Notice notice) {
         UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:ns(notice.tag)
                                                                               content:content
                                                                               trigger:nil];
-        [center addNotificationRequest:request
-                 withCompletionHandler:^(NSError* error) {
-                     if (error != nil)
-                         report(&Shared::errors, error.localizedDescription.UTF8String);
-                 }];
+        void (^failed)(NSError*) = ^(NSError* error) {
+            report(&Shared::failures,
+                   Failure{notice.tag, error != nil ? error.localizedDescription.UTF8String
+                                                    : "System Settings has notifications turned off for "
+                                                      "AgentDesk"});
+        };
+        // Asks the person the first time; afterwards macOS answers by itself. One sent before the
+        // answer would be lost.
+        [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
+                              completionHandler:^(BOOL granted, NSError* error) {
+                                  if (!granted) {
+                                      failed(error);
+                                      return;
+                                  }
+                                  [center addNotificationRequest:request
+                                           withCompletionHandler:^(NSError* refused) {
+                                               if (refused != nil)
+                                                   failed(refused);
+                                           }];
+                              }];
     });
 }
 
@@ -135,9 +145,9 @@ std::vector<std::string> take_clicks() {
     return std::exchange(shared().clicks, {});
 }
 
-std::vector<std::string> take_errors() {
+std::vector<Failure> take_failures() {
     std::lock_guard lock(shared().mutex);
-    return std::exchange(shared().errors, {});
+    return std::exchange(shared().failures, {});
 }
 
 bool asks_permission() {
