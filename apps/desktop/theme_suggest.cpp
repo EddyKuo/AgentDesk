@@ -53,9 +53,10 @@ bool look_theme_suggestion(App::State& s) {
     const std::string text =
         trf("theme.suggest.made_for", {layout_display_name(s.layout().name), palette_by_id(sug->first)->label,
                                        palette_by_id(sug->second)->label});
+    settings_block_begin(s);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x;
+    const float w = settings_width(s);
     const ImVec2 bs = settings_button_size(s, tr("theme.suggest.use"));
     const float pad = px(10);
     const float h = bs.y + pad * 2;
@@ -69,8 +70,9 @@ bool look_theme_suggestion(App::State& s) {
     const bool used = settings_button(s, "##use-suggested", tr("theme.suggest.use"));
     if (used)
         run_command(s, "theme.suggested");
-    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h + px(10)));
+    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + h));
     ImGui::Dummy(ImVec2(0, 0));
+    settings_block_end(s);
     return used;
 }
 

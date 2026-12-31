@@ -102,42 +102,6 @@ std::optional<std::string> exec_appearance_command(App::State& s, const std::str
 
 // ------------------------------------------------------------------ Settings rows
 namespace {
-// Two or more choices like segmented(), but one choice can be greyed out (not clickable).
-bool segmented_with_off(App::State& s, const char* id, std::string& value,
-                        std::initializer_list<std::pair<const char*, const char*>> options, const char* off) {
-    bool changed = false;
-    ImGui::PushID(id);
-    const float bw = px(104), bh = px(28);
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, ImVec2(a.x + bw * static_cast<float>(options.size()) + px(4), a.y + bh + px(4)),
-                      raised_color(), px(7));
-    float x = a.x + px(2);
-    for (const auto& [key, label] : options) {
-        const bool disabled = off != nullptr && std::string_view(off) == key;
-        ImGui::SetCursorScreenPos(ImVec2(x, a.y + px(2)));
-        if (ImGui::InvisibleButton(key, ImVec2(bw, bh)) && !disabled && value != key) {
-            value = key;
-            changed = true;
-        }
-        const bool on = value == key;
-        const bool hov = ImGui::IsItemHovered() && !disabled;
-        if (on || hov)
-            dl->AddRectFilled(ImVec2(x, a.y + px(2)), ImVec2(x + bw, a.y + px(2) + bh),
-                              on ? g_pal->selected : g_pal->hover, px(6));
-        text_centered(dl, s.fonts.ui, fpx(12), ImVec2(x, a.y + px(2)), ImVec2(bw, bh),
-                      disabled ? g_pal->faint
-                      : on     ? g_pal->text
-                               : g_pal->dim,
-                      label);
-        x += bw;
-    }
-    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + bh + px(6)));
-    ImGui::Dummy(ImVec2(0, 0));
-    ImGui::PopID();
-    return changed;
-}
-
 // An "HH:MM" field, 64 px wide: Up and Down step 15 minutes; a time that does not parse gets a
 // red border and is not kept. Returns true when `minutes` changed.
 bool time_field(const char* id, int& minutes) {
@@ -244,12 +208,10 @@ bool look_schedule(App::State& s) {
     bool changed = false;
     auto& a = s.settings.appearance_schedule;
     const float fh = ImGui::GetFrameHeight();
-    settings_row(s, tr("settings.schedule.switch_by"), nullptr, px(104) * 2 + px(4), px(32));
-    if (segmented_with_off(s, "##schedule-mode", a.mode,
-                           {{"fixed", tr("settings.schedule.fixed")}, {"sun", tr("settings.schedule.sun")}},
-                           a.latitude ? nullptr : "sun"))
-        changed = true;
-    settings_row_done(s);
+    changed |=
+        settings_choice(s, tr("settings.schedule.switch_by"), nullptr, "##schedule-mode", a.mode,
+                        {{"fixed", tr("settings.schedule.fixed")}, {"sun", tr("settings.schedule.sun")}},
+                        a.latitude ? nullptr : "sun");
     const float label_w = std::max(ImGui::CalcTextSize(tr("settings.schedule.light_from")).x,
                                    ImGui::CalcTextSize(tr("settings.schedule.dark_from")).x);
     settings_row(s, tr("settings.schedule.times.label"), tr("settings.schedule.times.note"),
@@ -286,10 +248,10 @@ bool look_schedule(App::State& s) {
     }
     const sch::Today t = sch::evaluate(a, local_now());
     std::string line;
-    ImU32 col = g_pal->dim;
+    ImU32 col = settings_colors().muted;
     if (a.mode == "fixed" && !t.valid) {
         line = tr("settings.schedule.same_time");
-        col = g_pal->needs_you;
+        col = settings_colors().danger;
     } else if (!t.valid) {
         line = tr("settings.schedule.need_latitude");
     } else if (!s.layout().theme.empty()) {
@@ -309,11 +271,11 @@ bool look_schedule(App::State& s) {
         if (a.mode == "sun" && !a.longitude)
             line = trf("settings.schedule.no_longitude", {line});
     }
-    settings_gap(px(10));
+    settings_block_begin(s);
     settings_wrapped(s, line.c_str(), col);
     if (!a.latitude && a.mode == "fixed")
-        settings_wrapped(s, tr("settings.schedule.need_latitude"), g_pal->faint);
-    settings_gap(px(14));
+        settings_wrapped(s, tr("settings.schedule.need_latitude"), settings_colors().muted);
+    settings_block_end(s);
     return changed;
 }
 

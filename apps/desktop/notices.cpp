@@ -2,6 +2,7 @@
 // the peek window over a sub-agent's live terminal.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "overlay_kit.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -36,13 +37,21 @@ std::optional<UpdateNote> update_note() {
     return std::nullopt;
 }
 
+// Settings and the other movable windows come to the front when pressed; what the corner says stays
+// above them. (Dialogs dim everything, notes included.)
+void stay_above_floats(const App::State& s) {
+    if (any_float(s) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+        ui::adapter::keep_window_on_top();
+}
+
 // A corner notice's window: no decoration, focus or navigation, the popup background.
-void begin_corner_window(const char* name) {
+void begin_corner_window(const App::State& s, const char* name) {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::GetStyle().Colors[ImGuiCol_PopupBg]);
     ImGui::Begin(name, nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
     ImGui::PopStyleColor();
+    stay_above_floats(s);
 }
 
 // A 24 px round "×" button with its left edge at `x`, centred on `cy`: raised under the mouse.
@@ -86,7 +95,7 @@ float draw_update_pill(App::State& s) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, h * 0.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-    begin_corner_window("##update-pill");
+    begin_corner_window(s, "##update-pill");
     ImGui::PopStyleVar(3);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 wp = ImGui::GetWindowPos();
@@ -135,7 +144,7 @@ void draw_core_update_error(App::State& s, float bottom) {
     ImGui::SetNextWindowSize(ImVec2(w, h));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, px(8));
-    begin_corner_window("##core-update-error");
+    begin_corner_window(s, "##core-update-error");
     ImGui::PopStyleVar(2);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 wp = ImGui::GetWindowPos();
@@ -194,6 +203,7 @@ void draw_toasts(App::State& s) {
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                          ImGuiWindowFlags_NoMove);
+        stay_above_floats(s);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 wp = ImGui::GetWindowPos();
         tok::window_shadow(dl, wp, ImVec2(wp.x + w, wp.y + h), tok::radius_card(), 1);

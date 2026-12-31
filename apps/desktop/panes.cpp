@@ -71,7 +71,8 @@ void draw_pane_grip(App::State& s, ImDrawList* dl, const std::string& id, ImVec2
     const auto* tab = s.ws.active_tab();
     const bool can_drag = tab != nullptr && tab->zoomed.empty() && s.ws.sessions_in(*tab).size() >= 2 &&
                           !s.settings.focus_on;  // Focus shows one pane: nowhere to drop it
-    const bool header_hov = ImGui::IsMouseHoveringRect(pos, ImVec2(max.x, pos.y + header_h), false);
+    const bool header_hov = ImGui::IsMouseHoveringRect(pos, ImVec2(max.x, pos.y + header_h), false) &&
+                            !ui::adapter::pointer_elsewhere();
     if (!can_drag || !(header_hov || s.drag_pane == id))
         return;
     const ImVec2 g(pos.x + w * 0.5f - px(14), cy - px(9));

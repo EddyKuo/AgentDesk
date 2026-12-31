@@ -10,7 +10,9 @@ set(_ui_sources
     src/sprites.cpp
     src/workspace.cpp
     src/pane_size.cpp
+    src/float_window.cpp
     src/posted_notices.cpp
+    src/settings_palette.cpp
     src/tab_strip.cpp
     src/chrome_logic.cpp
     src/keymap.cpp

@@ -183,9 +183,6 @@ bool look_style_options(App::State& s) {
     const std::string& st = s.layout().style;  // the layout picked, also under Focus mode
     if (st != "terminals" && st != "classic" && st != "stage")
         return false;
-    settings_gap(px(14));
-    settings_wrapped(s, ui::styles::display_name(s.layout().name).c_str(), g_pal->dim, 12.5f, 12.5f * 1.3f,
-                     s.fonts.ui_medium);
     if (st == "terminals")
         return look_terminals_options(s);
     if (st == "stage")

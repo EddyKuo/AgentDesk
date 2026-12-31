@@ -1,13 +1,61 @@
-// Settings dialog building blocks (rows, buttons, steppers, toggles, font pickers, segmented
-// controls, layout previews) and the Updates and Privacy pages.
+// What the Settings pages are made of (cards of rows, buttons, steppers, toggles, font pickers,
+// segmented controls, layout previews) and the Updates and Privacy pages.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "overlay_kit.hpp"
+
+#include "agentdesk/ui/settings_palette.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
 
-// The settings body has no ImGui item spacing: every gap below is explicit. Sizes are pixels
-// at scale 1 (px / fpx scale them).
+// The page body has no ImGui item spacing: every gap below is explicit. Sizes are pixels at
+// scale 1 (px / fpx scale them). A page is a list of groups: a heading over a card of rows.
+
+namespace {
+constexpr float kRowPadX = 14, kRowPadY = 9;
+constexpr float kRowMinH = 44;
+constexpr float kRowGap = 12;       // between the text and the control
+constexpr float kRowTextMin = 130;  // narrower than this the control goes under the text
+constexpr float kButtonH = 26;
+constexpr float kCardRound = 8;
+
+ImU32 opaque(std::uint32_t c) {
+    return IM_COL32((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff, 255);
+}
+}  // namespace
+
+const SettingsColors& settings_colors() {
+    static SettingsColors c;
+    static int frame = -1;
+    static const Palette* of = nullptr;
+    if (frame == ImGui::GetFrameCount() && of == g_pal)
+        return c;
+    frame = ImGui::GetFrameCount();
+    of = g_pal;
+    const ui::SettingsPalette p = ui::settings_palette({.background = rgb_of(g_pal->bg),
+                                                        .popover = rgb_of(g_pal->card),
+                                                        .surface = rgb_of(g_pal->sidebar),
+                                                        .foreground = rgb_of(g_pal->text),
+                                                        .muted = rgb_of(g_pal->dim),
+                                                        .blocked = rgb_of(g_pal->needs_you)});
+    c = {.rail = opaque(p.rail),
+         .canvas = opaque(p.canvas),
+         .card = opaque(p.card),
+         .control = opaque(p.control),
+         .control_hover = opaque(p.control_hover),
+         .text = opaque(p.foreground),
+         .muted = opaque(p.muted),
+         .dim = opaque(p.dim),
+         .danger = opaque(p.danger),
+         .danger_fill = opaque(p.danger_fill),
+         .border = opaque(p.border),
+         .subtle_border = opaque(p.subtle_border),
+         .nav_active = opaque(p.nav_active),
+         .nav_hover = opaque(p.nav_hover),
+         .row_hover = opaque(p.row_hover),
+         .switch_off = opaque(p.switch_off)};
+    return c;
+}
 
 // Line height of `size` px text: 1.3 times the size, rounded.
 float line_h(float size) {
@@ -18,12 +66,16 @@ void settings_gap(float h) {
     ImGui::Dummy(ImVec2(0, std::max(0.0f, h)));
 }
 
-// Text wrapped to the body's width, each line centred in a line `lh` high (12.5 px text on
-// 18 px lines unless given).
+float settings_width(const App::State& s) {
+    return ImGui::GetContentRegionAvail().x - s.settings_layout.inset;
+}
+
+// Text wrapped to the width left, each line centred in a line `lh` high (12 px text on 17 px
+// lines unless given).
 void settings_wrapped(App::State& s, const char* text, ImU32 color, float size, float lh, ImFont* font) {
     ImFont* f = font != nullptr ? font : s.fonts.ui;
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x;
+    const float w = settings_width(s);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float y = p.y;
     for_each_wrapped_line(f, fpx(size), text, w, [&](const char* a, const char* b) {
@@ -34,86 +86,176 @@ void settings_wrapped(App::State& s, const char* text, ImU32 color, float size, 
     ImGui::Dummy(ImVec2(w, y - p.y));
 }
 
-// A section heading: 12 px semibold, dim, upper case; 6 px above, 8 px below.
-void settings_section(App::State& s, const char* title) {
-    std::string up;
-    for (const char* c = title; *c != 0; ++c)
-        up += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddText(s.fonts.ui_bold, fpx(12), ImVec2(p.x, p.y + px(6)), g_pal->faint,
-                                        up.c_str());
-    settings_gap(px(6) + line_h(12) + px(8));
+namespace {
+void open_card(App::State& s) {
+    auto& l = s.settings_layout;
+    l.card = true;
+    l.first_row = true;
+    l.card_at = ImGui::GetCursorScreenPos();
+    l.card_w = ImGui::GetContentRegionAvail().x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    l.layers.Split(dl, 2);
+    l.layers.SetCurrentChannel(dl, 1);
 }
 
-// A settings row: 12 px above and below, a 1 px bottom border; the label (14 px) over an
-// optional note (12.5 px dim, 18 px lines) on the left, the control on the right, both centred
-// vertically. A negative `control_h` means a settings button. Call the control right after:
-// the cursor is placed for it. settings_row_done() then moves below the row.
-void settings_row(App::State& s, const char* label, const char* note, float control_w, float control_h) {
-    if (control_h < 0)
-        control_h = std::round(fpx(13) * 1.3f) + px(10) + 2.0f;
+// The line between two rows of a card.
+void row_separator(App::State& s, ImVec2 p, float w) {
+    if (!std::exchange(s.settings_layout.first_row, false))
+        ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + w, p.y + 1.0f),
+                                                  settings_colors().subtle_border);
+}
+}  // namespace
+
+void settings_card_end(App::State& s) {
+    auto& l = s.settings_layout;
+    if (!std::exchange(l.card, false))
+        return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 b(l.card_at.x + l.card_w, ImGui::GetCursorScreenPos().y);
+    l.layers.SetCurrentChannel(dl, 0);
+    if (b.y > l.card_at.y) {
+        dl->AddRectFilled(l.card_at, b, settings_colors().card, px(kCardRound));
+        dl->AddRect(l.card_at, b, settings_colors().subtle_border, px(kCardRound));
+    }
+    l.layers.Merge(dl);
+}
+
+// A heading on its own: 12 px medium, dim, with an optional hint at the right; 20 px from what is
+// above it, 6 px to what is below.
+void settings_heading(App::State& s, const char* title, const char* hint) {
+    settings_card_end(s);
+    if (!std::exchange(s.settings_layout.first_group, false))
+        settings_gap(px(20));
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float wrap = std::max(px(80), w - control_w - px(16));
-    std::vector<std::pair<const char*, const char*>> lines;
-    if (note != nullptr && *note != 0)
-        for_each_wrapped_line(s.fonts.ui, fpx(12.5f), note, wrap,
-                              [&](const char* a, const char* b) { lines.emplace_back(a, b); });
-    const float text_h =
-        line_h(14) + (lines.empty() ? 0.0f : px(3) + px(18) * static_cast<float>(lines.size()));
-    const float inner = std::max(text_h, control_h);
-    float y = p.y + px(12) + (inner - text_h) * 0.5f;
-    dl->AddText(s.fonts.ui, fpx(14), ImVec2(p.x, y), g_pal->text, label);
-    y += line_h(14) + px(3);
-    for (const auto& [a, b] : lines) {
-        const float th = s.fonts.ui->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, a, b).y;
-        dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(p.x, y + (px(18) - th) * 0.5f), g_pal->faint, a, b);
-        y += px(18);
+    const float th = s.fonts.ui_medium->CalcTextSizeA(fpx(12), FLT_MAX, 0, title).y;
+    dl->AddText(s.fonts.ui_medium, fpx(12), ImVec2(p.x + px(2), p.y + (px(16) - th) * 0.5f),
+                settings_colors().dim, title);
+    if (hint != nullptr && *hint != 0) {
+        const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, hint);
+        dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(p.x + w - px(2) - t.x, p.y + (px(16) - t.y) * 0.5f),
+                    settings_colors().dim, hint);
     }
-    const float h = px(12) + inner + px(12);
-    dl->AddLine(ImVec2(p.x, p.y + h - 0.5f), ImVec2(p.x + w, p.y + h - 0.5f), g_pal->border);
-    ImGui::SetCursorScreenPos(ImVec2(p.x + w - control_w, p.y + px(12) + (inner - control_h) * 0.5f));
+    settings_gap(px(16) + px(6));
+}
+
+// A heading and the card its rows go in; the card ends at the next one or the end of the page.
+void settings_section(App::State& s, const char* title, const char* hint) {
+    settings_heading(s, title, hint);
+    open_card(s);
+}
+
+// A row of the card for anything but text and one control: padded like the others. Draw between
+// the two; settings_width() is the room there is.
+void settings_block_begin(App::State& s) {
+    auto& l = s.settings_layout;
+    if (!l.card)
+        open_card(s);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    row_separator(s, p, l.card_w);
+    l.inset = px(kRowPadX);
+    ImGui::Indent(l.inset);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + l.inset, p.y + px(kRowPadY)));
+}
+
+void settings_block_end(App::State& s) {
+    auto& l = s.settings_layout;
+    ImGui::Unindent(l.inset);
+    l.inset = 0;
+    ImGui::SetCursorScreenPos(ImVec2(l.card_at.x, ImGui::GetCursorScreenPos().y + px(kRowPadY)));
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+// A row: the label (13 px medium) over an optional note (11.5 px on 16 px lines) at the left, the
+// control at the right, both centred; at least 44 px high, a line above every row but the first.
+// Where the text would get less than 130 px the control goes under it. A negative `control_h`
+// means a settings button. Draw the control right after: the cursor is placed for it.
+// settings_row_done() then moves below the row.
+void settings_row(App::State& s, const char* label, const char* note, float control_w, float control_h) {
+    auto& l = s.settings_layout;
+    if (!l.card)
+        open_card(s);
+    if (control_h < 0)
+        control_h = px(kButtonH);
+    const auto& c = settings_colors();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = l.card_w - px(kRowPadX) * 2;
+    row_separator(s, p, l.card_w);
+    const bool stacked = control_w > 0 && w - control_w - px(kRowGap) < px(kRowTextMin);
+    const float wrap = stacked || control_w <= 0 ? w : w - control_w - px(kRowGap);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    using Lines = std::vector<std::pair<const char*, const char*>>;
+    const auto split = [&](ImFont* f, float size, const char* text) {
+        Lines out;
+        if (text != nullptr && *text != 0)
+            for_each_wrapped_line(f, fpx(size), text, wrap,
+                                  [&](const char* a, const char* b) { out.emplace_back(a, b); });
+        return out;
+    };
+    const Lines title = split(s.fonts.ui_medium, 13, label);
+    const Lines about = split(s.fonts.ui, 11.5f, note);
+    const float text_h = line_h(13) * static_cast<float>(title.size()) +
+                         (about.empty() ? 0.0f : px(2) + px(16) * static_cast<float>(about.size()));
+    const float inner = stacked ? text_h + px(kRowGap) + control_h : std::max(text_h, control_h);
+    const float h = std::max(px(kRowMinH), inner + px(kRowPadY) * 2);
+    const float top = p.y + (h - inner) * 0.5f;
+    float y = stacked ? top : p.y + (h - text_h) * 0.5f;
+    const auto lines = [&](ImFont* f, float size, float lh, const Lines& of, ImU32 color) {
+        for (const auto& [a, b] : of) {
+            const float th = f->CalcTextSizeA(fpx(size), FLT_MAX, 0, a, b).y;
+            dl->AddText(f, fpx(size), ImVec2(p.x + px(kRowPadX), y + (lh - th) * 0.5f), color, a, b);
+            y += lh;
+        }
+    };
+    lines(s.fonts.ui_medium, 13, line_h(13), title, c.text);
+    y += px(2);
+    lines(s.fonts.ui, 11.5f, px(16), about, c.muted);
+    ImGui::SetCursorScreenPos(stacked
+                                  ? ImVec2(p.x + px(kRowPadX), top + inner - control_h)
+                                  : ImVec2(p.x + px(kRowPadX) + w - control_w, p.y + (h - control_h) * 0.5f));
     ImGui::SetNextItemWidth(control_w);
-    s.settings_row_end = p.y + h;
-    s.settings_row_x = p.x;
+    l.row_end = p.y + h;
+    l.row_x = p.x;
 }
 
 void settings_row_done(App::State& s) {
-    ImGui::SetCursorScreenPos(ImVec2(s.settings_row_x, s.settings_row_end));
+    ImGui::SetCursorScreenPos(ImVec2(s.settings_layout.row_x, s.settings_layout.row_end));
     ImGui::Dummy(ImVec2(0, 0));
 }
 
 bool stepper(App::State& s, const char* id, float& v, float step, float lo, float hi, const char* fmt,
              float scale) {
+    const auto& c = settings_colors();
     bool changed = false;
     ImGui::PushID(id);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const ImVec2 b(a.x + px(kStepperW), a.y + px(kStepperH));
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, b, raised_color(), px(7));
+    dl->AddRectFilled(a, b, c.control, px(7));
     // One 28 x 28 cell: a click moves the value one step, snapped to the step and clamped.
     auto cell = [&](const char* key, const char* label, float x, float dir) {
-        const ImVec2 c(x, a.y + px(1));
-        ImGui::SetCursorScreenPos(c);
+        const ImVec2 at(x, a.y + px(1));
+        ImGui::SetCursorScreenPos(at);
         if (ImGui::InvisibleButton(key, ImVec2(px(28), px(28)))) {
             v = std::clamp(std::round((v + dir * step) / step) * step, lo, hi);
             changed = true;
         }
         const bool hov = ImGui::IsItemHovered();
         if (hov)
-            dl->AddRectFilled(c, ImVec2(c.x + px(28), c.y + px(28)), g_pal->hover, px(6),
+            dl->AddRectFilled(at, ImVec2(at.x + px(28), at.y + px(28)), c.control_hover, px(6),
                               dir < 0 ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight);
-        text_centered(dl, s.fonts.ui, fpx(15), c, ImVec2(px(28), px(28)), hov ? g_pal->text : g_pal->dim,
-                      label);
+        text_centered(dl, s.fonts.ui, fpx(15), at, ImVec2(px(28), px(28)), hov ? c.text : c.dim, label);
     };
     cell("##minus", "\xE2\x88\x92", a.x + px(1), -1.0f);
     char buf[32];
     std::snprintf(buf, sizeof buf, fmt, v * scale);
-    text_centered(dl, s.fonts.ui, fpx(13), ImVec2(a.x + px(29), a.y), ImVec2(px(54), px(kStepperH)),
-                  g_pal->text, buf);
-    cell("##plus", "+", a.x + px(29) + px(54), 1.0f);
-    dl->AddRect(a, b, g_pal->border, px(7));
+    const float vx = a.x + px(29);
+    text_centered(dl, s.fonts.ui, fpx(12), ImVec2(vx, a.y), ImVec2(px(54), px(kStepperH)), c.text, buf);
+    cell("##plus", "+", vx + px(54), 1.0f);
+    for (const float x : {vx, vx + px(54) - 1.0f})
+        dl->AddRectFilled(ImVec2(x, a.y + 1.0f), ImVec2(x + 1.0f, b.y - 1.0f), c.subtle_border);
+    dl->AddRect(a, b, c.border, px(7));
     ImGui::SetCursorScreenPos(a);
     ImGui::Dummy(ImVec2(px(kStepperW), px(kStepperH)));
     ImGui::PopID();
@@ -227,35 +369,69 @@ bool font_picker(App::State& /*s*/, const char* id, std::string& family, const c
     return changed;
 }
 
-// A row of 78 x 28 choices on a raised strip; the chosen one is highlighted.
-bool segmented(App::State& s, const char* id, std::string& value,
-               std::initializer_list<std::pair<const char*, const char*>> options) {
+namespace {
+constexpr float kChoiceH = 24, kChoicePadX = 10, kChoiceGap = 2;
+
+float choice_width(App::State& s, const char* label) {
+    return std::ceil(s.fonts.ui_medium->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, label).x) + px(kChoicePadX) * 2;
+}
+}  // namespace
+
+ImVec2 segmented_size(App::State& s, Choices options) {
+    float w = px(3) * 2 + px(kChoiceGap) * static_cast<float>(options.size() - 1);
+    for (const auto& [key, label] : options)
+        w += choice_width(s, label);
+    return ImVec2(w, px(kChoiceH) + px(3) * 2);
+}
+
+// Choices as wide as their words, 24 px high, side by side in a bordered strip; the chosen one is
+// raised. `off` names one that can't be chosen now.
+bool segmented(App::State& s, const char* id, std::string& value, Choices options, const char* off) {
+    const auto& c = settings_colors();
     bool changed = false;
     ImGui::PushID(id);
-    const float bw = px(78), bh = px(28);
     const ImVec2 a = ImGui::GetCursorScreenPos();
+    const ImVec2 size = segmented_size(s, options);
+    const ImVec2 b(a.x + size.x, a.y + size.y);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, ImVec2(a.x + bw * static_cast<float>(options.size()) + px(4), a.y + bh + px(4)),
-                      raised_color(), px(7));
-    float x = a.x + px(2);
+    dl->AddRectFilled(a, b, c.rail, px(8));
+    dl->AddRect(a, b, c.subtle_border, px(8));
+    float x = a.x + px(3);
     for (const auto& [key, label] : options) {
-        ImGui::SetCursorScreenPos(ImVec2(x, a.y + px(2)));
-        if (ImGui::InvisibleButton(key, ImVec2(bw, bh)) && value != key) {
+        const ImVec2 at(x, a.y + px(3));
+        const ImVec2 cell(choice_width(s, label), px(kChoiceH));
+        const ImVec2 end(at.x + cell.x, at.y + cell.y);
+        const bool disabled = off != nullptr && std::string_view(off) == key;
+        ImGui::SetCursorScreenPos(at);
+        if (ImGui::InvisibleButton(key, cell) && !disabled && value != key) {
             value = key;
             changed = true;
         }
         const bool on = value == key;
-        const bool hov = ImGui::IsItemHovered();
+        const bool hov = ImGui::IsItemHovered() && !disabled;
         if (on || hov)
-            dl->AddRectFilled(ImVec2(x, a.y + px(2)), ImVec2(x + bw, a.y + px(2) + bh),
-                              on ? tok::selected(g_pal->card) : g_pal->hover, px(6));
-        text_centered(dl, s.fonts.ui, fpx(12), ImVec2(x, a.y + px(2)), ImVec2(bw, bh),
-                      on ? g_pal->text : g_pal->dim, label);
-        x += bw;
+            dl->AddRectFilled(at, end, hov ? c.control_hover : c.control, px(6));
+        if (on)
+            dl->AddRect(at, end, c.border, px(6));
+        text_centered(dl, s.fonts.ui_medium, fpx(12.5f), at, cell,
+                      disabled    ? alpha(c.dim, 0x80)
+                      : on || hov ? c.text
+                                  : c.muted,
+                      label);
+        x += cell.x + px(kChoiceGap);
     }
-    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + bh + px(6)));
-    ImGui::Dummy(ImVec2(0, 0));
+    ImGui::SetCursorScreenPos(a);
+    ImGui::Dummy(size);
     ImGui::PopID();
+    return changed;
+}
+
+bool settings_choice(App::State& s, const char* label, const char* note, const char* id, std::string& value,
+                     Choices options, const char* off) {
+    const ImVec2 size = segmented_size(s, options);
+    settings_row(s, label, note, size.x, size.y);
+    const bool changed = segmented(s, id, value, options, off);
+    settings_row_done(s);
     return changed;
 }
 
@@ -456,80 +632,82 @@ void layout_preview(ImDrawList* d, const std::string& name, ImVec2 a, ImVec2 siz
     d->AddRect(a, b, g_pal->border, px(6));
 }
 
-// A settings button: 13 px text with 12 px of padding each side and 5 px above and below, plus
-// a 1 px border; rounded 7, raised, the hover colour under the mouse.
+// A settings button: 26 px high, 12 px medium with 10 px of padding each side, rounded 6.
 ImVec2 settings_button_size(App::State& s, const char* label, ImFont* font) {
-    const ImVec2 t = (font != nullptr ? font : s.fonts.ui)->CalcTextSizeA(fpx(13), FLT_MAX, 0, label);
-    return ImVec2(t.x + px(24) + 2.0f, std::round(fpx(13) * 1.3f) + px(10) + 2.0f);
+    const ImVec2 t = (font != nullptr ? font : s.fonts.ui_medium)->CalcTextSizeA(fpx(12), FLT_MAX, 0, label);
+    return ImVec2(std::ceil(t.x) + px(20) + 2.0f, px(kButtonH));
 }
 
-bool settings_button(App::State& s, const char* id, const char* label) {
+bool settings_button(App::State& s, const char* id, const char* label, ButtonKind kind) {
+    const auto& c = settings_colors();
+    const bool filled = kind == ButtonKind::kPrimary || kind == ButtonKind::kConfirm;
+    ImFont* font = filled ? s.fonts.ui_bold : s.fonts.ui_medium;
     const ImVec2 a = ImGui::GetCursorScreenPos();
-    const ImVec2 size = settings_button_size(s, label);
+    const ImVec2 size = settings_button_size(s, label, font);
+    const ImVec2 b(a.x + size.x, a.y + size.y);
     const bool clicked = ImGui::InvisibleButton(id, size);
     const bool hov = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 b(a.x + size.x, a.y + size.y);
-    dl->AddRectFilled(a, b, hov ? g_pal->hover : raised_color(), px(7));
-    dl->AddRect(a, b, g_pal->border, px(7));
-    text_centered(dl, s.fonts.ui, fpx(13), a, size, g_pal->text, label);
+    ImU32 ink = c.text;
+    if (filled) {
+        const ImU32 fill = kind == ButtonKind::kPrimary ? c.text : c.danger_fill;
+        ink = kind == ButtonKind::kPrimary ? c.canvas : IM_COL32(255, 255, 255, 255);
+        dl->AddRectFilled(a, b, hov ? alpha(fill, 0xE0) : fill, px(6));
+    } else if (kind == ButtonKind::kDanger) {
+        ink = c.danger;
+        if (hov)
+            dl->AddRectFilled(a, b, alpha(g_pal->needs_you, 0x16), px(6));
+    } else {
+        dl->AddRectFilled(a, b, hov ? c.control_hover : c.control, px(6));
+        dl->AddRect(a, b, c.border, px(6));
+    }
+    text_centered(dl, font, fpx(12), a, size, ink, label);
     return clicked;
 }
 
 namespace {
-// The primary settings button: the settings button's size in semibold, an accent fill and no
-// border; 90 % opacity under the mouse.
-bool settings_primary(App::State& s, const char* id, const char* label) {
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    const ImVec2 size = settings_button_size(s, label, s.fonts.ui_bold);
-    const bool clicked = ImGui::InvisibleButton(id, size);
-    const bool hov = ImGui::IsItemHovered();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), hov ? alpha(g_pal->focus, 230) : g_pal->focus,
-                      px(7));
-    text_centered(dl, s.fonts.ui_bold, fpx(13), a, size,
-                  hov ? alpha(accent_foreground(), 230) : accent_foreground(), label);
-    return clicked;
-}
-
 // Text in a settings button's place (the same size, no frame), for a state that is not an action.
 void settings_chip(App::State& s, const char* label, ImU32 color) {
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const ImVec2 size = settings_button_size(s, label);
     ImGui::Dummy(size);
-    const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, label);
-    ImGui::GetWindowDrawList()->AddText(
-        s.fonts.ui, fpx(13), ImVec2(a.x + px(12) + 1.0f, a.y + (size.y - t.y) * 0.5f), color, label);
+    text_centered(ImGui::GetWindowDrawList(), s.fonts.ui_medium, fpx(12), a, size, color, label);
 }
 
 }  // namespace
 
-// An on/off switch, 36 x 20, rounded 10: accent with the 16 px knob at the end when on, the hover
-// colour with a dim knob at the start when off. Returns true when clicked.
+// An on/off switch, 36 x 20, rounded 10, with a 16 px knob: accent and to the right when on.
+// Returns true when clicked.
 bool settings_toggle(const char* id, bool on) {
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const ImVec2 size(px(36), px(20));
     const bool clicked = ImGui::InvisibleButton(id, size);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), on ? g_pal->focus : g_pal->hover, px(10));
+    dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), on ? g_pal->focus : settings_colors().switch_off,
+                      px(10));
     const float r = px(8);
     const float cx = on ? a.x + size.x - px(2) - r : a.x + px(2) + r;
-    dl->AddCircleFilled(ImVec2(cx, a.y + size.y * 0.5f), r, on ? accent_foreground() : g_pal->dim);
+    dl->AddCircleFilled(ImVec2(cx, a.y + size.y * 0.5f), r,
+                        on ? accent_foreground() : IM_COL32(255, 255, 255, 255));
     return clicked;
 }
 
-// A dim note under a page's rows: 12 px above, 12.5 px text on 18 px lines.
+bool settings_switch(App::State& s, const char* label, const char* note, const char* id, bool& on) {
+    settings_row(s, label, note, px(36), px(20));
+    const bool clicked = settings_toggle(id, on);
+    if (clicked)
+        on = !on;
+    settings_row_done(s);
+    return clicked;
+}
+
+// A note under a card: 8 px below it, 12 px text on 17 px lines.
 void settings_footnote(App::State& s, const char* text) {
-    ImGui::Dummy(ImVec2(0, px(12)));
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    float y = p.y;
-    for_each_wrapped_line(s.fonts.ui, fpx(12.5f), text, w, [&](const char* a, const char* b) {
-        dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(p.x, y), g_pal->faint, a, b);
-        y += px(18);
-    });
-    ImGui::Dummy(ImVec2(w, y - p.y));
+    settings_card_end(s);
+    settings_gap(px(8));
+    ImGui::Indent(px(2));
+    settings_wrapped(s, text, settings_colors().muted, 12, 17);
+    ImGui::Unindent(px(2));
 }
 
 // ------------------------------------------------------------------ Updates page
@@ -636,7 +814,8 @@ void draw_update_control(App::State& s, UpdateControl k) {
     if (k == UpdateControl::kNone)
         return;
     const bool app = k == UpdateControl::kDownload || k == UpdateControl::kRetryDownload;
-    if (settings_primary(s, app ? "##st-app-download" : "##st-core-update", update_control_label(k)))
+    if (settings_button(s, app ? "##st-app-download" : "##st-core-update", update_control_label(k),
+                        ButtonKind::kPrimary))
         run_command(s, app ? "app.download_update" : "app.update_core");
 }
 
@@ -648,15 +827,13 @@ void update_mode_section(App::State& s, const ui::updates::Status& u) {
         note = tr("settings.updates.mode_notify_note");
     else if (u.mode == ui::updates::Mode::kOff)
         note = tr("settings.updates.mode_off_note");
-    settings_row(s, tr("settings.updates.mode"), note, px(240), px(32));
-    if (segmented(s, "##st-updates", s.settings.updates,
-                  {{"auto", tr("settings.updates.mode_auto")},
-                   {"notify", tr("settings.updates.mode_notify")},
-                   {"off", tr("common.off")}})) {
+    if (settings_choice(s, tr("settings.updates.mode"), note, "##st-updates", s.settings.updates,
+                        {{"auto", tr("settings.updates.mode_auto")},
+                         {"notify", tr("settings.updates.mode_notify")},
+                         {"off", tr("common.off")}})) {
         ui::updates::set_mode(ui::updates::mode_from(s.settings.updates).value_or(ui::updates::Mode::kAuto));
         save_settings(s.settings);
     }
-    settings_row_done(s);
 
     // "Check now" pressed within the last 3 s (App::tick ends it).
     const bool just_asked =
@@ -665,22 +842,19 @@ void update_mode_section(App::State& s, const ui::updates::Status& u) {
     const char* button = tr(u.checking ? "settings.updates.checking" : "settings.updates.check_now");
     settings_row(s, tr("common.check_updates"), result.c_str(), settings_button_size(s, button).x);
     if (u.checking) {
-        settings_chip(s, button, g_pal->faint);
+        settings_chip(s, button, settings_colors().dim);
     } else if (settings_button(s, "##st-check-updates", button)) {
         s.updates_asked = Clock::now();
         run_command(s, "app.check_updates");
     }
     settings_row_done(s);
-    ImGui::Dummy(ImVec2(0, px(18)));
 }
 
 }  // namespace
 
 // How updates arrive (only in a build that looks for them), then AgentDesk itself and agent-host,
-// each one row with its version, its state and what can be done. Returns true when the settings
-// dialog should close (What's new opens over it).
-bool settings_updates(App::State& s) {
-    bool close = false;
+// each one row with its version, its state and what can be done.
+void settings_updates(App::State& s) {
     const auto u = ui::updates::status();
     if (u.checks && !u.off_by_env)
         update_mode_section(s, u);
@@ -695,22 +869,19 @@ bool settings_updates(App::State& s) {
         settings_row(s, title.c_str(), app.text.c_str(),
                      settings_button_size(s, tr("cmd.app.whats_new")).x +
                          (action_w > 0 ? px(8) + action_w : 0.0f) + (restart ? px(8) + restart_w : 0.0f));
-        if (settings_button(s, "##st-whats-new", tr("cmd.app.whats_new"))) {
-            close = true;
+        if (settings_button(s, "##st-whats-new", tr("cmd.app.whats_new")))
             run_command(s, "app.whats_new");
-        }
         if (action_w > 0) {
             ImGui::SameLine(0, px(8));
             draw_update_control(s, app.control);
         }
         if (restart) {
             ImGui::SameLine(0, px(8));
-            if (settings_primary(s, "##st-app-update", tr("settings.updates.restart")))
+            if (settings_button(s, "##st-app-update", tr("settings.updates.restart"), ButtonKind::kPrimary))
                 run_command(s, "app.update");
         }
         settings_row_done(s);
     }
-    ImGui::Dummy(ImVec2(0, px(18)));
     settings_section(s, "agent-host");
     {
         const UpdateRow core = core_update_row(u);
@@ -719,7 +890,6 @@ bool settings_updates(App::State& s) {
         draw_update_control(s, core.control);
         settings_row_done(s);
     }
-    return close;
 }
 
 // ------------------------------------------------------------------ Privacy page
@@ -732,15 +902,16 @@ void settings_report(App::State& s, const std::string& title, const std::string&
         s.report_font = ui::load_terminal_font(L"", 12.0f);  // the bundled JetBrains Mono
     ImFont* mono = s.report_font != nullptr ? s.report_font : s.fonts.mono;
     const std::string text = report.dump(2, ' ', false, ui::telemetry::Json::error_handler_t::replace);
-    ImGui::Dummy(ImVec2(0, px(14) - ImGui::GetStyle().ItemSpacing.y));
+    settings_block_begin(s);
+    const auto& c = settings_colors();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float w = ImGui::GetContentRegionAvail().x;
+    const float w = settings_width(s);
     ImVec2 p = ImGui::GetCursorScreenPos();
-    dl->AddText(s.fonts.ui, fpx(13.5f), p, g_pal->text, title.c_str());
-    p.y += std::round(fpx(13.5f) * 1.3f) + px(4);
+    dl->AddText(s.fonts.ui_medium, fpx(13), p, c.text, title.c_str());
+    p.y += line_h(13) + px(4);
     if (!about.empty()) {
-        dl->AddText(s.fonts.ui, fpx(12.5f), p, g_pal->faint, about.c_str());
-        p.y += std::round(fpx(12.5f) * 1.3f) + px(4);
+        dl->AddText(s.fonts.ui, fpx(12), p, c.muted, about.c_str());
+        p.y += line_h(12) + px(4);
     }
     p.y += px(4);
     int lines = 1;
@@ -748,14 +919,14 @@ void settings_report(App::State& s, const std::string& title, const std::string&
         lines += ch == '\n' ? 1 : 0;
     const float h = px(10) * 2 + px(17) * static_cast<float>(lines);
     const ImVec2 b(p.x + w, p.y + h);
-    dl->AddRectFilled(p, b, g_pal->bg, px(8));
-    dl->AddRect(p, b, g_pal->border, px(8));
+    dl->AddRectFilled(p, b, c.rail, px(8));
+    dl->AddRect(p, b, c.subtle_border, px(8));
     dl->PushClipRect(ImVec2(p.x + 1, p.y + 1), ImVec2(b.x - 1, b.y - 1), true);
     float y = p.y + px(10);
     for (std::size_t at = 0; at <= text.size();) {
         const auto nl = text.find('\n', at);
         const std::string line = text.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
-        dl->AddText(mono, fpx(12), ImVec2(p.x + px(10), y + (px(17) - fpx(12)) * 0.5f), g_pal->dim,
+        dl->AddText(mono, fpx(12), ImVec2(p.x + px(10), y + (px(17) - fpx(12)) * 0.5f), c.muted,
                     line.empty() ? " " : line.c_str());
         y += px(17);
         if (nl == std::string::npos)
@@ -765,6 +936,7 @@ void settings_report(App::State& s, const std::string& title, const std::string&
     dl->PopClipRect();
     ImGui::SetCursorScreenPos(ImVec2(p.x, b.y));
     ImGui::Dummy(ImVec2(w, 0));
+    settings_block_end(s);
 }
 
 // Under "What we send" when shown: every report waiting to go, today's draft and the last one
@@ -772,11 +944,7 @@ void settings_report(App::State& s, const std::string& title, const std::string&
 void privacy_reports(App::State& s, const ui::telemetry::Json& st) {
     const bool have = st.is_object();
     if (!have || !st.value("enabled", false)) {
-        ImGui::Dummy(ImVec2(0, px(14) - ImGui::GetStyle().ItemSpacing.y));
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddText(s.fonts.ui, fpx(13), p, g_pal->faint,
-                                            tr("settings.privacy.off_note"));
-        ImGui::Dummy(ImVec2(0, std::round(fpx(13) * 1.3f)));
+        settings_footnote(s, tr("settings.privacy.off_note"));
         return;
     }
     if (const auto q = st.find("queued"); q != st.end() && q->is_array())
@@ -840,15 +1008,10 @@ bool settings_keyboard(App::State& s) {
     };
     bool changed = false;
     settings_section(s, tr("settings.option_key.section"));
-    ImGui::PushFont(s.fonts.ui, fpx(13));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(g_pal->dim));
-    ImGui::TextWrapped("%s", tr("settings.option_key.note"));
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(12)));
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    const auto& c = settings_colors();
     const float w = ImGui::GetContentRegionAvail().x;
-    const float h = px(10) + line_h(14) + px(10);
+    const float h = px(44);
     for (const auto& [value, label_key] : kChoices) {
         const bool on = s.settings.option_as_alt == value;
         const ImVec2 a = ImGui::GetCursorScreenPos();
@@ -859,13 +1022,15 @@ bool settings_keyboard(App::State& s) {
             changed = true;
         }
         if (ImGui::IsItemHovered())
-            dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), g_pal->hover, px(7));
+            dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), c.row_hover, px(8));
         ImGui::PopID();
-        const float ty = a.y + (h - line_h(14)) * 0.5f;
-        dl->AddText(s.fonts.ui, fpx(14), ImVec2(a.x + px(12), ty), on ? g_pal->focus : g_pal->faint,
+        row_separator(s, a, w);
+        const float ty = a.y + (h - line_h(13)) * 0.5f;
+        dl->AddText(s.fonts.ui, fpx(13), ImVec2(a.x + px(14), ty), on ? g_pal->focus : c.muted,
                     on ? "\xE2\x97\x89" : "\xE2\x97\x8B");  // ◉ / ○
-        dl->AddText(s.fonts.ui, fpx(14), ImVec2(a.x + px(12) + px(24), ty), g_pal->text, tr(label_key));
+        dl->AddText(s.fonts.ui_medium, fpx(13), ImVec2(a.x + px(14) + px(24), ty), c.text, tr(label_key));
     }
+    settings_footnote(s, tr("settings.option_key.note"));
     return changed;
 }
 }  // namespace detail

@@ -622,6 +622,8 @@ settings.ambient.subtle,Subtle,淡淡的,轻微,控えめ,"Tint choice (segmente
 settings.appearance.note,Schedule switches by the clock.,「排程」會依時間自動切換。,“定时”会按时间自动切换。,「スケジュール」は時刻で切り替わります。,Settings > Look: row note,
 settings.appearance.schedule,Schedule,排程,定时,スケジュール,"Appearance choice (segmented, 78 px)",78px
 settings.cell_width.label,Terminal cell width,終端機字元寬度,终端字符宽度,ターミナルの文字幅,Settings > Look: row label,
+settings.close,Close Settings,關閉設定,关闭设置,設定を閉じる,Settings window: tooltip of ✕,
+settings.color_mode.label,Color mode,色彩模式,颜色模式,カラーモード,"Settings > Look: row label (follow the system, light, dark or by schedule)",
 settings.copy_on_select.label,Copy on select,選取即複製,选中即复制,選択時にコピー,Settings > Look: row label,
 settings.copy_on_select.note,Copy the selection when the mouse is released.,放開滑鼠時複製選取的內容。,松开鼠标时复制选中的内容。,マウスを離したときに選択範囲をコピーします。,Settings > Look: row note,
 settings.font.search,Search fonts,搜尋字型,搜索字体,フォントを検索,Font combo: filter box hint,
@@ -633,6 +635,8 @@ settings.keys.note,keys.json: change any shortcut.,keys.json：可以改任何�
 settings.language.label,Interface language,介面語言,界面语言,表示言語,Settings > Appearance: row label,
 settings.language.note,Menus and panels; terminals are not translated.,選單與面板；終端機內容不翻譯。,菜单与面板；终端内容不翻译。,メニューとパネル。ターミナルの内容は翻訳されません。,Settings > Appearance: row note,
 settings.language.section,Language,語言,语言,言語,Settings > Appearance: section heading,
+settings.layout.in_use,In use,使用中,使用中,使用中,Settings > Look: pill after the name of the layout in use,
+settings.layout.others,Other layouts,其他版面,其他布局,ほかのレイアウト,Settings > Look: heading over the layouts not in use,
 settings.line_height.label,Terminal line height,終端機行高,终端行高,ターミナルの行の高さ,Settings > Look: row label,
 settings.machines.empty,No other machines yet.,還沒有其他機器。,还没有其他机器。,ほかのマシンはまだありません。,Machines page: empty state,
 settings.machines.local_unknown,Connected · agent-host version unknown,已連線 · agent-host 版本不明,已连接 · agent-host 版本未知,接続済み · agent-host のバージョン不明,Machines page: note of This computer,

@@ -4,6 +4,7 @@
 // This file: App construction and teardown and its small public members.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "app_internal.hpp"
+#include "float_window.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -199,8 +200,8 @@ void show_first_dialogs(App::State& s) {
         s.settings.seen_version = AGENTDESK_VERSION_STRING;  // nothing is new on a first run
         save_settings(s.settings);
     } else if (s.settings.seen_version != AGENTDESK_VERSION_STRING) {
-        s.show_notes = true;
-        s.notes_kind = "whats_new";
+        s.whats_new_open = true;
+        raise_float(s, "whats-new");
         s.settings.seen_version = AGENTDESK_VERSION_STRING;
         save_settings(s.settings);
     }

@@ -25,6 +25,7 @@ set(_ui_app_sources
     review_layout.cpp
     pair_layout.cpp
     sessions.cpp
+    float_window.cpp
     settings_dialog.cpp
     settings_pages.cpp
     settings_store.cpp

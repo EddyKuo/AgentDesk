@@ -67,6 +67,7 @@
 #include "agentdesk/ui/timeline.hpp"
 #include "agentdesk/ui/theme_file.hpp"
 #include "agentdesk/ui/updates.hpp"
+#include "agentdesk/ui/float_window.hpp"
 #include "agentdesk/ui/pane_size.hpp"
 #include "agentdesk/ui/posted_notices.hpp"
 #include "agentdesk/ui/workspace.hpp"
@@ -935,17 +936,43 @@ struct App::State {
     bool picker_earlier = false;
     char help_buf[128] = {};
     std::string settings_section;
-    float settings_row_end = 0;
-    float settings_row_x = 0;
+    bool settings_open = false;
+    // The Settings page being drawn: the open card, whose background is painted under its rows once
+    // its height is known, and the row in progress.
+    struct SettingsLayout {
+        ImDrawListSplitter layers;
+        bool card = false;
+        bool first_row = false;    // of the card: no line above it
+        bool first_group = false;  // of the page: no gap above it
+        ImVec2 card_at{};
+        float card_w = 0;
+        float inset = 0;  // the padding of the block in progress
+        float row_end = 0;
+        float row_x = 0;
+    } settings_layout;
+    // The movable windows (float_window.cpp).
+    struct FloatWindows {
+        struct Shown {
+            int frame = 0;  // the last one it was drawn in
+            float height = 0;
+            bool focused = false;
+        };
+        std::map<std::string, Shown> shown;
+        ui::float_window::Places places;  // where each was dropped
+        bool places_read = false;
+        ui::float_window::Drag drag;
+        std::string raise;    // the one to bring to the front
+        std::string current;  // between begin_float and end_float
+    } floats;
     bool show_welcome = false;
+    bool welcome_open = false;
     bool welcome_panels_seen = false;
     bool welcome_copied = false;
-    bool show_notes = false;  // What's new / Send feedback dialog
-    std::string notes_kind;   // "whats_new" or "feedback"
+    bool whats_new_open = false;
+    bool feedback_open = false;
     char feedback_buf[4096] = {};
     std::string feedback_note;
     int welcome_page = 0;
-    ImVec2 welcome_pos{-1.0f, -1.0f};  // top-left once the person dragged it
     bool show_machine_add = false;
     std::vector<std::pair<std::string, std::string>> ssh_hosts;  // alias, what it reaches
     // Add a machine: target -> "adding" or why it could not be added.
@@ -1120,7 +1147,6 @@ struct App::State {
         std::string request;    // a card to open once no other popup is open
         std::string shown_key;  // the card of what is on screen, and since when
         Clock::time_point shown_since{};
-        bool close_settings = false;  // Settings' "Show tips" closes the dialog first
     } layout_tips;
 
     // ---------------------------------------------------------------- helpers
@@ -1488,15 +1514,25 @@ void draw_worktree_open(App::State& s);
 // ------------------------------------------------------------ settings_pages.cpp
 float line_h(float size);
 void settings_gap(float h);
-void settings_wrapped(App::State& s, const char* text, ImU32 color, float size = 12.5f, float lh = 18.0f,
+void settings_wrapped(App::State& s, const char* text, ImU32 color, float size = 12.0f, float lh = 17.0f,
                       ImFont* font = nullptr);
-void settings_section(App::State& s, const char* title);
+float settings_width(const App::State& s);  // left of the cursor's line, inside the block's padding
+// The colours of the Settings window for the theme in use (ui/settings_palette.hpp).
+struct SettingsColors {
+    ImU32 rail, canvas, card, control, control_hover, text, muted, dim, danger, danger_fill;
+    ImU32 border, subtle_border, nav_active, nav_hover, row_hover, switch_off;
+};
+const SettingsColors& settings_colors();
+void settings_heading(App::State& s, const char* title, const char* hint = nullptr);
+void settings_section(App::State& s, const char* title, const char* hint = nullptr);
+void settings_card_end(App::State& s);
+void settings_block_begin(App::State& s);
+void settings_block_end(App::State& s);
 void settings_row(App::State& s, const char* label, const char* note, float control_w, float control_h = -1.0f);
 void settings_row_done(App::State& s);
 
-// A stepper: one bordered group (rounded 7, raised) of 28 x 28 cells with "−" and "+" (15 px
-// dim; the hover colour and foreground under the mouse) around a 54 px value (13 px); 112 x 30
-// with the border. Returns true when the value changed.
+// A stepper: one bordered group (rounded 7) of 28 x 28 cells with "−" and "+" around a 54 px
+// value; 112 x 30 with the border. Returns true when the value changed.
 inline constexpr float kStepperW = 28 + 54 + 28 + 2;
 inline constexpr float kStepperH = 28 + 2;
 bool stepper(App::State& s, const char* id, float& v, float step, float lo, float hi, const char* fmt, float scale = 1.0f);
@@ -1505,14 +1541,22 @@ void apply_terminal_font(App::State& s);
 void apply_ui_font(App::State& s);
 void apply_language(App::State& s);
 bool font_picker(App::State& /*s*/, const char* id, std::string& family, const char* default_label, float width);
-bool segmented(App::State& s, const char* id, std::string& value,
-               std::initializer_list<std::pair<const char*, const char*>> options);
+using Choices = std::initializer_list<std::pair<const char*, const char*>>;  // value, shown name
+ImVec2 segmented_size(App::State& s, Choices options);
+bool segmented(App::State& s, const char* id, std::string& value, Choices options, const char* off = nullptr);
+// A row whose control is segmented().
+bool settings_choice(App::State& s, const char* label, const char* note, const char* id, std::string& value,
+                     Choices options, const char* off = nullptr);
 void layout_preview(ImDrawList* d, const std::string& name, ImVec2 a, ImVec2 size);
 ImVec2 settings_button_size(App::State& s, const char* label, ImFont* font = nullptr);
-bool settings_button(App::State& s, const char* id, const char* label);
+enum class ButtonKind { kSecondary, kPrimary, kDanger, kConfirm };  // kConfirm: does what kDanger asked
+bool settings_button(App::State& s, const char* id, const char* label,
+                     ButtonKind kind = ButtonKind::kSecondary);
 bool settings_toggle(const char* id, bool on);
+// A row with a switch; flips `on` and returns true when clicked.
+bool settings_switch(App::State& s, const char* label, const char* note, const char* id, bool& on);
 void settings_footnote(App::State& s, const char* text);
-bool settings_updates(App::State& s);
+void settings_updates(App::State& s);
 bool settings_privacy(App::State& s);
 bool settings_keyboard(App::State& s);  // macOS only
 

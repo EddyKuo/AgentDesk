@@ -130,6 +130,24 @@ bool topmost_modal(WindowBox& out) {
     return true;
 }
 
+bool pointer_elsewhere() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiWindow* here = ImGui::GetCurrentWindowRead();
+    return g.HoveredWindow != nullptr && here != nullptr && g.HoveredWindow->RootWindow != here->RootWindow;
+}
+
+void keep_window_on_top() {
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+}
+
+bool close_popups_here() {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.OpenPopupStack.Size <= g.BeginPopupStack.Size)
+        return false;
+    ImGui::ClosePopupToLevel(g.BeginPopupStack.Size, true);
+    return true;
+}
+
 void disable_nav_windowing() {
     ImGuiContext& g = *ImGui::GetCurrentContext();
     g.ConfigNavWindowingKeyNext = 0;

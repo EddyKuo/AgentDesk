@@ -338,7 +338,8 @@ void draw_tab(App::State& s, ImDrawList* dl, ui::Space& sp, const TabItem& it, I
 // switch per 100 ms; a pause of 250 ms or a change of direction starts over.
 void wheel_switch_tabs(App::State& s, ImVec2 a, ImVec2 b) {
     const float wheel = ImGui::GetIO().MouseWheel;
-    if (!ImGui::IsMouseHoveringRect(a, b) || wheel == 0 || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+    if (!ImGui::IsMouseHoveringRect(a, b) || wheel == 0 || ui::adapter::pointer_elsewhere() ||
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
         return;
     const auto now = Clock::now();
     auto& w = s.tab_wheel;

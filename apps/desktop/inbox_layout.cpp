@@ -984,7 +984,8 @@ void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
         in.take_keyboard = false;
     }
     // Who has the keys: a click in the queue gives them to it, a click anywhere else takes them.
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ui::adapter::pointer_elsewhere() &&
+        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         const bool inside = ImGui::IsMouseHoveringRect(pos, end, false);
         in.queue_focus = inside;
         if (inside)

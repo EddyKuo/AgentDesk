@@ -2,6 +2,7 @@
 // layout.tips command that brings it back, and the Settings > Look row. What the cards say and
 // which have been seen is libs/ui layout_tips.
 #include "app_internal.hpp"
+#include "float_window.hpp"
 #include "overlay_kit.hpp"
 
 namespace agentdesk::desktop {
@@ -153,10 +154,9 @@ void draw_layout_tips(App::State& s) {
     // By itself: the first time a layout with a card has been on screen for a moment, while
     // nothing else is open and the welcome is behind us.
     if (t.open_key.empty() && t.request.empty() && s.doc_loaded && !s.show_welcome &&
-        (!s.settings.welcomed.empty() || s.config.automated) &&
-        Clock::now() - t.shown_since >= kSettle && auto_allowed(s) &&
-        ui::tips::should_show(key, s.settings.tips, s.settings.tips_seen) &&
-        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+        (!s.settings.welcomed.empty() || s.config.automated) && Clock::now() - t.shown_since >= kSettle &&
+        auto_allowed(s) && ui::tips::should_show(key, s.settings.tips, s.settings.tips_seen) &&
+        !any_float(s) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
         t.request = key;
     if (!t.request.empty() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         t.open_key = std::exchange(t.request, std::string());
@@ -211,10 +211,8 @@ bool look_tips_row(App::State& s) {
     const ImVec2 bs = settings_button_size(s, show);
     settings_row(s, tr("tips.settings.label"), tr("tips.settings.note"), bs.x + px(12) + px(36), bs.y);
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    if (settings_button(s, "##tips-show", show)) {
+    if (settings_button(s, "##tips-show", show))
         exec_tips_command(s, "layout.tips", "");
-        s.layout_tips.close_settings = true;  // the card opens once Settings has closed
-    }
     ImGui::SetCursorScreenPos(ImVec2(at.x + bs.x + px(12), at.y + (bs.y - px(20)) * 0.5f));
     if (settings_toggle("##tips-on", s.settings.tips)) {
         s.settings.tips = !s.settings.tips;

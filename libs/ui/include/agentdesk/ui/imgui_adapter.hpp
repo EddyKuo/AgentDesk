@@ -55,6 +55,14 @@ struct WindowBox {
 };
 bool topmost_modal(WindowBox& out);
 
+// Whether the pointer is over a window other than the current one (or a child of it): code that
+// reads the mouse without an item asks this first, so a window lying over it keeps its presses.
+bool pointer_elsewhere();
+// Draws the current window above the others from now on, without giving it the keyboard.
+void keep_window_on_top();
+// Closes the popups opened from the current window. False when there was none.
+bool close_popups_here();
+
 // Turns off ImGui's Ctrl+Tab window switcher: AgentDesk uses Ctrl+Tab to switch tabs.
 void disable_nav_windowing();
 

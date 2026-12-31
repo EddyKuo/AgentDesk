@@ -2,6 +2,7 @@
 // clicks) and the layout commands.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "overlay_kit.hpp"
+#include "float_window.hpp"
 
 #include "agentdesk/ui/command_names.hpp"
 
@@ -985,8 +986,9 @@ Outcome exec_app_command(App::State& s, const Command& c) {
         ui::updates::relaunch();
         s.exit_now = true;
     } else if (name == "app.whats_new" || name == "app.feedback") {
-        s.show_notes = true;
-        s.notes_kind = name == "app.whats_new" ? "whats_new" : "feedback";
+        const bool feedback = name == "app.feedback";
+        (feedback ? s.feedback_open : s.whats_new_open) = true;
+        raise_float(s, feedback ? "feedback" : "whats-new");
         s.feedback_note.clear();
         if (name == "app.feedback" && !arg.empty() && s.feedback_buf[0] == '\0')
             std::snprintf(s.feedback_buf, sizeof s.feedback_buf, "%s", arg.c_str());
