@@ -108,6 +108,7 @@ if(NOT WIN32)
     # macOS (ADR-30): the POSIX integration tests of the platform layer (real child processes in
     # real ptys), and Session shared with Windows, with vt_probe as the agent.
     agentdesk_executable(posix_integration_tests
+        integration/clean_environment.cpp
         integration/posix/pty_test.cpp
         integration/posix/process_test.cpp
         integration/posix/ipc_test.cpp
@@ -134,6 +135,7 @@ endif()
 
 # Windows integration layer: real child processes in ConPTY + job objects.
 agentdesk_executable(win_integration_tests
+    integration/clean_environment.cpp
     integration/windows/conpty_test.cpp
     integration/windows/conpty_compare_test.cpp
     integration/windows/process_test.cpp
