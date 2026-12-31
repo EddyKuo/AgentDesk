@@ -2,6 +2,23 @@
 
 依設計文件 10.3：每次 release 記錄環境、Agent CLI 版本與測試結果。不以 shell 通過取代 Agent 驗收。沒有實測的項目寫「未實測」，不沿用前一版的結果。
 
+## 0.5.0（2026-12-31）
+
+GitHub Release `v0.5.0`，由 `.github/workflows/release.yml` 建置、測試、打包，第一個附 `latest.json` 的版本：從這一版起，安裝版會自己從 GitHub 更新。0.4.1 與 0.4.2 只在本機打包，沒有發布。和 0.4.0 相比，主要新增 AgentDesk Sheet 版面（預設）、重新啟動後帶回終端機、可移動的設定視窗、系統通知。依賴與隨附 ConPTY 的版本不變。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| 平台 | Windows x64（GitHub Actions `windows-2025` runner；本機 Windows 11 build 10.0.26300） | Apple Silicon，最低 macOS 13；GitHub Actions `macos-15` runner |
+| 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
+| 依賴 | 同 0.4.0 | 同 0.4.0 |
+| 自動測試 | 本機 Debug 與 Release 全部通過：單元 543 項、Windows 整合 125 項、`I18nKeys`、`PlatformBoundaries`；CI 的結果待填 | CI 的結果待填 |
+| 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
+| 從舊版升級 | 0.4.2 換到 0.5.0 實測：三個執行中的程式沒有中斷，舊預設版面換成 Sheet（status 2026-12-31）。0.4.0 直接換到 0.5.0 未實測 | 未實測 |
+| 重新啟動後帶回終端機 | 強制結束 host 後實測；真的重開機未實測 | 未實測 |
+| 系統通知 | 送出已實測；點擊通知、系統關閉通知時的行為未實測 | 未實測 |
+| 從 GitHub 更新 | 未實測（要等下一個 release） | 未實測 |
+| Claude Code、Codex CLI | 未實測（包括兩者是否送 OSC 7577） | 未實測 |
+
 ## 0.4.0（2026-12-02）
 
 GitHub Release `v0.4.0`（一般 release，標為 Latest；發布時是 pre-release，2026-12-02 改掉），由 `.github/workflows/release.yml` 建置、測試、打包。和 0.3.0 相比：終端機可以貼上圖片（存成 PNG 後貼上路徑）；macOS 的 mod SDK 修正（範例建得出 `mods/<name>/mod.dylib`，打包時不再把範例攤平）；文件審閱修正。依賴與隨附 ConPTY 的版本不變。
