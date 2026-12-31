@@ -168,7 +168,8 @@ herdr-app 隨附的 core 版本（`distribution/core-version`）在這段期間�
 | 啟動終端機不卡 UI | 移到 UI 執行緒以外（`85bad9d`） | `session.create` 是非同步呼叫（`apps/desktop/sessions.cpp` 第 41 行） | 已有 |
 | 子 Agent 收合、Space 標記樣式、側欄按鈕行為 | 版面選項（1.1、1.4） | 有 `sidebar.rail` 和機器群組收合（`sidebar.cpp`）；未查到子 Agent 收合與顏色點標記 | 已做（2026-12-31）：Sheet 的選項，7.28（原判斷：待決。跟新預設版面一起決定） |
 | 粗體字重 | `font_weight_bold`（1.5） | 固定載入 JetBrains Mono Bold（`libs/ui/src/fonts.cpp` 第 243 行） | 不跟進。需求低 |
-| 右到左文字、kitty 圖片 | 有，RTL 預設關（1.5） | 未查到；libvterm 和目前的繪製都沒有對應 | 不跟進 |
+| 右到左文字 | 有，預設關（1.5） | 未查到；libvterm 和目前的繪製都沒有對應 | 不跟進 |
+| kitty 圖片 | 有 | 原本不跟進；使用者 2026-12-31 要求後已做（設計文件 7.29、ADR-53） | 已做 |
 | holder 輸出公平排程、DSR 排在圖片查詢後 | core 修正（2.3） | 每個 session 有自己的 reader 與 actor 執行緒（CLAUDE.md 的執行緒模型）；不支援圖片查詢 | 不跟進。架構不同 |
 | 終端機不繼承啟動者的環境 | core 一律從登入環境啟動（2.4） | agent-host 沿用啟動者的環境（`libs/ipc/src/host_launcher.cpp` 第 43 行呼叫 `spawn_detached` 時沒有給環境），終端機再以 host 的環境加覆寫組成（`libs/platform/windows/src/pty_process.cpp` 第 38～56 行）。所以 host 若是由 Claude Code 裡的 `agentctl` 帶起來，之後每個終端機都會帶到 `CLAUDE_CODE_*` 這類變數 | 跟進。Windows 可用使用者設定檔的環境區塊啟動 host；macOS 要另外看。先在設計文件記成待辦再實作 |
 | Copilot 偵測 | 以畫面規則判斷（3） | ADR-09：不從畫面文字推斷狀態 | 不跟進 |
@@ -223,7 +224,7 @@ herdr-app 隨附的 core 版本（`distribution/core-version`）在這段期間�
 | 系統通知 | 原本不使用作業系統的通知中心 | **已做**（2026-12-31，設計文件 7.5、ADR-52），預設仍在視窗角落 |
 | 設定改成可移動的視窗 | 原本是固定的對話框 | **已做**（2026-12-31，7.8、7.15） |
 | 專案 mod | mod 是 C++ DLL，會執行原生程式碼 | 不跟進。跟著專案載入 DLL 的風險太高 |
-| 滾輪一次一頁、kitty、network | 沒有對應的功能或問題 | 不跟進 |
+| 滾輪一次一頁、network | 沒有對應的功能或問題 | 不跟進 |
 | viewer 離開後保留尺寸 | 尺寸只由控制者決定，離開後不變 | 已有 |
 
 ### 5.3 第 4 節「跟進」項目的進度

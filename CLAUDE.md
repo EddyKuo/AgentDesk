@@ -52,8 +52,8 @@ macOS（ADR-30，設計文件第 9 章）：
 
 | 檔案 | 內容 |
 |---|---|
-| `docs/design/AgentDesk_Design.md` | 唯一權威的詳細設計（目前 v3.12）：架構、協定、host、UI、平台差異、驗收矩陣、ADR（第 11 章）、待決事項（12.3）。改設計就改這份，並在檔頭版本紀錄加一列；舊版與完整的版本紀錄在 `docs/archive/`（合併前的兩份是 v2.27 與 v3.0） |
-| `contracts/approved/PRD.md` | PRD 契約 v5.4.0（鎖定設計文件 v3.12）：需求、驗收、已知落差（第 7 節）。需求變更要依憲法 6.3 升版 |
+| `docs/design/AgentDesk_Design.md` | 唯一權威的詳細設計（目前 v3.13）：架構、協定、host、UI、平台差異、驗收矩陣、ADR（第 11 章）、待決事項（12.3）。改設計就改這份，並在檔頭版本紀錄加一列；舊版與完整的版本紀錄在 `docs/archive/`（合併前的兩份是 v2.27 與 v3.0） |
+| `contracts/approved/PRD.md` | PRD 契約 v5.5.0（鎖定設計文件 v3.13）：需求、驗收、已知落差（第 7 節）。需求變更要依憲法 6.3 升版 |
 | `docs/design/ideas.md`、`docs/design/ideas/` | 版面與主題的構想清單、各項設計規格與實作紀錄（`IMPL-*.md`）。第一輪 A1～A4、B1～B3、T2～T5 已實作（設計文件 7.17～7.20、ADR-32～ADR-35）；第二輪的共用設計規則、版面收斂、Stage、Inbox、Pair、Garden 已實作（7.17、7.19、7.21～7.24、ADR-37～ADR-41，紀錄在 `IMPL-round2-*.md`）；T1 尚未 |
 | `docs/design/use-cases.md`、`docs/design/design-concept.md` | Use case（UC-01～UC-21）與設計概念（給新加入的開發者） |
 | `contracts/inbox/TestReport_sprint*.md` | 每個 Sprint 的測試報告（QA，依 ADR_001 判定） |
@@ -73,7 +73,7 @@ macOS（ADR-30，設計文件第 9 章）：
 | `libs/platform/include` | 兩個平台共用的介面：`pty.hpp`、`process.hpp`、`ipc_transport.hpp`、`system.hpp`、`dynamic_library.hpp`、`text.hpp`、`resume.hpp` |
 | `libs/platform/windows` | Windows 實作：`PtyProcess`（ConPTY＋Job＋reader 執行緒）、`Process`、Named Pipe 串流、argv quoting、ConPTY 載入、RAII handle |
 | `libs/platform/posix` | macOS 實作：pty（`posix_openpt`＋`fork`，根程序結束以 kqueue 監看）、`posix_spawn`、Unix socket |
-| `libs/terminal` | `VtEngine`（libvterm 封裝、快照、歷史、按鍵編碼）、OSC 7501 解析與紀錄、OSC 7577 恢復回報（`resume_report`） |
+| `libs/terminal` | `VtEngine`（libvterm 封裝、快照、歷史、按鍵編碼）、OSC 7501 解析與紀錄、OSC 7577 恢復回報（`resume_report`）、kitty 圖片協定（`kitty_graphics`，ADR-53） |
 | `libs/protocol` | IPC 分幀（4-byte LE＋UTF-8 JSON）、訊息封包、錯誤碼、畫面編碼 |
 | `libs/host` | `Session` actor（程序＋引擎＋狀態），M1 的 host 由它組成；`state_timeline` 是 Timeline 用的狀態歷史（只記時間與狀態，`session.timeline`）；`program_resume`、`resume_launch`、`kept_sessions.cpp` 在重新啟動後把終端機帶回來（ADR-49） |
 | `libs/ui` | `TerminalView`（字元格、輸入、IME、選取、搜尋、捲動）、`Workspace`（space／分頁／分割樹、注意力）、`Keymap`、`ModHost`（載入 C++ DLL mod，ImGui 無關）、`git_info`、`HostClient`、唯一碰 `imgui_internal.h` 的 `imgui_adapter.cpp`；版面與主題的純邏輯：`layout_styles`（mod → style 對照表、好玩的版面、被拿掉版面的替代）、`design_tokens`（共用的間距、圓角、字級、陰影、動畫數值）、`sheet`、`terminals_options`、`stage`、`inbox`、`pair`、`garden`、`mission`（Stage 與 Garden 共用的畫面末行與訊息清理）、`focus_mode`、`review`、`timeline`、`classic_layout`、`layout_tips`、`color_math`、`theme_file`、`schedule`、`ambient`。版面檔在 `libs/ui/layouts/`，AgentDesk 隨附的主題檔在 `libs/ui/themes/`（建置時複製到 `themes\`） |
@@ -82,7 +82,7 @@ macOS（ADR-30，設計文件第 9 章）：
 | `libs/modapi`、`mods/` | mod 介面（純 C 的 `mod_api.h` 與 header-only 的 `mod_sdk.hpp`，ADR-17）與三個範例 mod（各自編成 `mods\<名稱>\mod.dll`，隨 zip 附上 SDK） |
 | `tools/` | 開發與量測工具（不出貨） |
 | `tests/unit`、`tests/integration/windows`、`tests/fixtures` | GoogleTest；fixture 是原始位元組檔，由 `build\<preset>\tools\make_fixtures.exe` 產生 |
-| `third_party/libvterm`、`third_party/conpty` | 收錄的 libvterm 0.3.3（加了換版用的狀態存取，ADR-19）；隨附 ConPTY 的授權與 NOTICE（二進位由腳本下載到 `bin/`，不進版控） |
+| `third_party/libvterm`、`third_party/conpty` | 收錄的 libvterm 0.3.3（加了換版用的狀態存取，ADR-19，與終端機圖片用的回呼，ADR-53）；隨附 ConPTY 的授權與 NOTICE（二進位由腳本下載到 `bin/`，不進版控） |
 
 ## 架構重點（需要讀好幾個檔案才拼得出來的部分）
 
