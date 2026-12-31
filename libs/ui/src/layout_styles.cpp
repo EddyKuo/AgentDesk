@@ -180,6 +180,8 @@ PaneLook pane_look(std::string_view style, const layout::PaneFrame* frame) {
         l.header = *frame->header->height;
     if (frame->gap)
         l.gap = *frame->gap;
+    l.focus_lone = frame->focus_lone.value_or(true);
+    l.veil = std::clamp(frame->veil.value_or(0.0f), 0.0f, 1.0f);
     return l;
 }
 

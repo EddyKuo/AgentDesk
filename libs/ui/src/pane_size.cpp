@@ -41,4 +41,21 @@ std::optional<GridSize> new_pane_grid(const Workspace& ws, const NewPane& pane, 
     return grid_for_area(w, h, m.cell_w, m.cell_h);
 }
 
+UnusedArea unused_area(Rect area, Rect body, GridSize grid, float cell_w, float cell_h) {
+    UnusedArea out;
+    if (cell_w <= 0 || cell_h <= 0)
+        return out;
+    const GridSize fits = grid_for_area(body.w, body.h, cell_w, cell_h);
+    const float right = area.x + area.w;
+    const float bottom = area.y + area.h;
+    const float x = body.x + static_cast<float>(grid.cols) * cell_w + (body.x - area.x);
+    const float y = body.y + static_cast<float>(grid.rows) * cell_h + (body.y - area.y);
+    const bool below = grid.rows < fits.rows && y < bottom;
+    if (grid.cols < fits.cols && x < right)
+        out.right = Rect{x, area.y, right - x, (below ? y : bottom) - area.y};
+    if (below)
+        out.below = Rect{area.x, y, area.w, bottom - y};
+    return out;
+}
+
 }  // namespace agentdesk::ui

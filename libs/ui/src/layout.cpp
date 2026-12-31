@@ -184,7 +184,8 @@ std::optional<PaneFrame> read_pane(const Json& v, const Reader& r, const std::st
     if (!read_background(v, "background", f.background, r, at) ||
         !read_string(v, "shadow", f.shadow, r, at) || !read_opt_line(v, "border", f.border, r, at) ||
         !read_opt_line(v, "focus", f.focus, r, at) || !read_float(v, "radius", f.radius, r, at) ||
-        !read_float(v, "gap", f.gap, r, at) || !read_bool(v, "lone", f.lone, r, at))
+        !read_float(v, "gap", f.gap, r, at) || !read_bool(v, "lone", f.lone, r, at) ||
+        !read_opt_bool(v, "focus_lone", f.focus_lone, r, at) || !read_float(v, "veil", f.veil, r, at))
         return std::nullopt;
     return f;
 }
@@ -553,6 +554,10 @@ Json pane_json(const PaneFrame& f) {
         j["gap"] = num(*f.gap);
     if (f.lone)
         j["lone"] = true;
+    if (f.focus_lone)
+        j["focus_lone"] = *f.focus_lone;
+    if (f.veil)
+        j["veil"] = num(*f.veil);
     return j;
 }
 
@@ -1113,7 +1118,13 @@ Node builtin(std::string_view name) {
     if (text.empty())
         text = detail::kPresetMain;
     auto n = parse_text(text);
-    return n ? *n : Node{};
+    if (!n)
+        return {};
+    // Its file came before `veil`; the panes that aren't selected fade a little here too.
+    if (text.data() == detail::kPresetMain)
+        if (Node* main = n->find("main"); main != nullptr && main->content.pane && !main->content.pane->veil)
+            main->content.pane->veil = kWorkspaceVeil;
+    return *n;
 }
 
 bool is_legacy(const Json& j) {

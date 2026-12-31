@@ -39,6 +39,20 @@ void with_alpha(ImDrawList* dl, float a, const std::function<void()>& fn) {
     }
 }
 
+void stripes(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec2 origin, float step, float width, ImU32 col) {
+    if (b.x <= a.x || b.y <= a.y || step <= 0.0f)
+        return;
+    dl->PushClipRect(a, b, true);
+    const float h = b.y - a.y;
+    float x = a.x - h;
+    // Along one stripe x + y is constant, so that sum says how far the first one is off the grid.
+    const float off = std::fmod(x + b.y - origin.x - origin.y, step);
+    x -= off < 0.0f ? off + step : off;
+    for (; x < b.x; x += step)
+        dl->AddLine(ImVec2(x, b.y), ImVec2(x + h, a.y), col, width);
+    dl->PopClipRect();
+}
+
 namespace {
 std::string state_word(Attention a) {
     switch (a) {

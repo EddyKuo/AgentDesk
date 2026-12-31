@@ -36,4 +36,14 @@ struct PaneMetrics {
 // nullopt while the metrics are not known yet, or when nothing usable would be left.
 std::optional<GridSize> new_pane_grid(const Workspace& ws, const NewPane& pane, const PaneMetrics& m);
 
+// The parts of a terminal's area that a grid sized by another window leaves empty. The strip below
+// is the full width, the one at the right ends where it starts.
+struct UnusedArea {
+    std::optional<Rect> right;
+    std::optional<Rect> below;
+};
+// `body`: where the grid is drawn, from its top left. `area`: the body with its padding; the
+// padding after the grid is as wide as the one before it. Only whole missing columns and rows count.
+UnusedArea unused_area(Rect area, Rect body, GridSize grid, float cell_w, float cell_h);
+
 }  // namespace agentdesk::ui

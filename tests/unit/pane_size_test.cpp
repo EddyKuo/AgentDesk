@@ -54,3 +54,31 @@ TEST(PaneSize, AGoneNeighbourMeansATabAndTooLittleRoomMeansNoAnswer) {
     tiny.area.h = 50;
     EXPECT_FALSE(new_pane_grid(ws, {}, tiny));
 }
+
+// A grid another window sized, in a 200 x 200 px area with 10 px of padding: 18 x 9 cells fit.
+TEST(PaneSize, WhatASmallerGridLeavesEmpty) {
+    constexpr Rect kArea{0, 0, 200, 200};
+    constexpr Rect kBody{10, 10, 180, 180};
+    const auto eq = [](const std::optional<Rect>& r, Rect want) {
+        return r && r->x == want.x && r->y == want.y && r->w == want.w && r->h == want.h;
+    };
+
+    const UnusedArea both = unused_area(kArea, kBody, {5, 10}, 10, 20);
+    EXPECT_TRUE(eq(both.right, {120, 0, 80, 120}));  // ends where the strip below starts
+    EXPECT_TRUE(eq(both.below, {0, 120, 200, 80}));
+
+    const UnusedArea narrow = unused_area(kArea, kBody, {9, 10}, 10, 20);
+    EXPECT_TRUE(eq(narrow.right, {120, 0, 80, 200}));
+    EXPECT_FALSE(narrow.below.has_value());
+
+    const UnusedArea low = unused_area(kArea, kBody, {5, 40}, 10, 20);
+    EXPECT_FALSE(low.right.has_value());
+    EXPECT_TRUE(eq(low.below, {0, 120, 200, 80}));
+
+    for (const GridSize g : {GridSize{9, 18}, GridSize{40, 120}}) {
+        const UnusedArea none = unused_area(kArea, kBody, g, 10, 20);
+        EXPECT_FALSE(none.right.has_value());
+        EXPECT_FALSE(none.below.has_value());
+    }
+    EXPECT_FALSE(unused_area(kArea, kBody, {5, 10}, 0, 0).right.has_value());
+}

@@ -130,6 +130,17 @@ TEST(LayoutStyles, PaneLookReadsTheFrame) {
     EXPECT_EQ(l.focus.width, 3.0f);
     EXPECT_EQ(l.gap, 0.0f);
     EXPECT_EQ(l.header, 22.0f);
+    EXPECT_TRUE(l.focus_lone);
+    EXPECT_EQ(l.veil, 0.0f);
+
+    f.focus_lone = false;
+    f.veil = 0.4f;
+    EXPECT_FALSE(pane_look("", &f).focus_lone);
+    EXPECT_EQ(pane_look("terminals", &f).veil, 0.4f);
+    f.veil = 7.0f;
+    EXPECT_EQ(pane_look("", &f).veil, 1.0f);
+    f.veil = -1.0f;
+    EXPECT_EQ(pane_look("", &f).veil, 0.0f);
 }
 
 TEST(LayoutStyles, ToastAreas) {

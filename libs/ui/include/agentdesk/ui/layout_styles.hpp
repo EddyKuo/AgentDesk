@@ -64,6 +64,8 @@ struct PaneLook {
     layout::Line focus{1.0f, "accent"};
     float header = 30.0f;  // header height, design px
     float gap = 8.0f;      // between panes, design px
+    bool focus_lone = true;  // whether the only pane on screen shows the focus line
+    float veil = 0.0f;       // how much the panes that aren't selected fade, 0 to 1
 };
 PaneLook pane_look(std::string_view style, const layout::PaneFrame* frame);
 

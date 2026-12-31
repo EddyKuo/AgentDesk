@@ -1574,6 +1574,9 @@ void draw_focus_glow(App::State& s);
 bool focus_animating(const App::State& s);
 // Draws `fn`'s vertices at `alpha` (0..1) of their own opacity.
 void with_alpha(ImDrawList* dl, float alpha, const std::function<void()>& fn);
+// 45-degree stripes over [a, b], `step` apart along x. Areas with the same `origin` continue each
+// other's stripes.
+void stripes(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec2 origin, float step, float width, ImU32 col);
 
 // ------------------------------------------------------------ stage_layout.cpp
 // Stage: one agent's pane big on the stage, every other agent as a live thumbnail in a filmstrip

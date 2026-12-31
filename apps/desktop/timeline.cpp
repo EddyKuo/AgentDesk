@@ -203,13 +203,7 @@ ImU32 ink_on(ImU32 fill) {
 
 // 45-degree stripes over [a, b].
 void hatch(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col) {
-    if (b.x <= a.x || b.y <= a.y)
-        return;
-    dl->PushClipRect(a, b, true);
-    const float h = b.y - a.y;
-    for (float x = a.x - h; x < b.x; x += px(6))
-        dl->AddLine(ImVec2(x, b.y), ImVec2(x + h, a.y), col, px(1));
-    dl->PopClipRect();
+    stripes(dl, a, b, a, px(6), px(1), col);
 }
 
 // The sample a legend item and a bar of `k` share, drawn in [a, a + size].

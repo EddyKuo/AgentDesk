@@ -75,6 +75,12 @@ struct PaneFrame {
     std::optional<float> radius;
     std::optional<float> gap;
     bool lone = false;
+    // Whether the only pane on screen (one in the tab, or a zoomed one) shows the focus line.
+    // Absent: yes.
+    std::optional<bool> focus_lone;
+    // How much the panes that aren't selected fade, 0 to 1: the terminal's background colour drawn
+    // over them at that opacity.
+    std::optional<float> veil;
     bool operator==(const PaneFrame&) const = default;
 };
 
@@ -194,6 +200,8 @@ std::string_view builtin_text(std::string_view name);  // "" when not one
 std::string_view builtin_file_name(std::string_view name);    // file name of a built-in: workspace -> main
 // A layout as shipped (main for a name that is not a built-in).
 Node builtin(std::string_view name);
+// The workspace layout's `veil`, which its file does not have.
+inline constexpr float kWorkspaceVeil = 0.15f;
 
 // AgentDesk's layout files before this engine: {"name", "sidebar", "details", "tab_bar",
 // "status_bar", "theme", "style", "font_size"} and no tree. Read as the shipped layout of their
