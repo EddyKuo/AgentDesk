@@ -295,6 +295,26 @@ TEST(VtEngine, Win32InputModeEncodesModifiedEnterAndEscape) {
     EXPECT_EQ(e.take_pty_input(), "\x1b");
 }
 
+// CSI ?9001$p is answered with the mode's state at the query's place in the output, however the
+// output is cut into writes; "not recognised" while nothing has asked for the mode.
+TEST(VtEngine, Win32InputModeQueryIsAnsweredInOrder) {
+    const std::string query = "\x1b[?9001$p";
+    VtEngine never(small_options());
+    never.feed(query);
+    EXPECT_EQ(never.take_pty_input(), "\x1b[?9001;0$y");
+
+    const std::string stream =
+        "\x1b[?9001h" + query + "\x1b[?2004$p\x1b[?9001l" + query + "\x1b[?9001h" + query;
+    const std::string replies = "\x1b[?9001;1$y\x1b[?2004;2$y\x1b[?9001;2$y\x1b[?9001;1$y";
+    for (const std::size_t step : {stream.size(), std::size_t{1}, std::size_t{5}}) {
+        VtEngine e(small_options());
+        for (std::size_t i = 0; i < stream.size(); i += step)
+            e.feed(std::string_view(stream).substr(i, step));
+        EXPECT_EQ(e.take_pty_input(), replies) << "writes of " << step << " bytes";
+        EXPECT_TRUE(e.win32_input());
+    }
+}
+
 // Soft-wrapped rows are flagged on the screen and in history; hard line breaks are not.
 TEST(VtEngine, SoftWrapIsFlaggedOnScreenAndInHistory) {
     VtEngineOptions o;

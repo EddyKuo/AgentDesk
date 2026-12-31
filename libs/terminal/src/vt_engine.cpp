@@ -185,12 +185,32 @@ std::string ScreenSnapshot::row_text(int row) const {
     return out;
 }
 
+namespace {
+
+// A set (h) or reset (l) of win32-input-mode without its last byte.
+constexpr std::string_view kWin32Mode = "\x1b[?9001";
+
+// The longest end of `bytes` that such a sequence could start with.
+std::string_view win32_mode_start(std::string_view bytes) {
+    for (std::size_t n = std::min(bytes.size(), kWin32Mode.size()); n > 0; --n)
+        if (bytes.ends_with(kWin32Mode.substr(0, n)))
+            return bytes.substr(bytes.size() - n);
+    return {};
+}
+
+}  // namespace
+
 // libvterm callbacks, routed to the owning engine.
 struct VtEngine::Callbacks {
     static VtEngine& self(void* user) { return *static_cast<VtEngine*>(user); }
 
     static void output(const char* bytes, size_t len, void* user) {
-        self(user).pty_input_.append(bytes, len);
+        auto& e = self(user);
+        std::string_view reply(bytes, len);
+        // libvterm does not know win32-input-mode and answers a query with 0, "not recognised".
+        if (e.win32_known_ && reply == "\x1b[?9001;0$y")
+            reply = e.win32_on_ ? "\x1b[?9001;1$y" : "\x1b[?9001;2$y";
+        e.pty_input_.append(reply);
     }
 
     static int damage(VTermRect, void* user) {
@@ -341,7 +361,6 @@ void VtEngine::feed(std::string_view bytes) {
     if (bytes.empty()) {
         return;
     }
-    watch_win32_mode(bytes);
     // libvterm 0.3.3 emits U+FFFD when a UTF-8 sequence is split across two
     // vterm_input_write calls and control characters follow (reproduced, see M0 report).
     // Hold back at most 3 trailing bytes of an incomplete sequence and prepend them to the
@@ -357,7 +376,7 @@ void VtEngine::feed(std::string_view bytes) {
     const std::string_view ready = data.substr(0, data.size() - hold);
     utf8_carry_.assign(data.substr(data.size() - hold));
     if (!ready.empty()) {
-        vterm_input_write(vt_.get(), ready.data(), ready.size());
+        write_vt(ready);
         vterm_screen_flush_damage(screen_);
     }
 }
@@ -386,30 +405,35 @@ void VtEngine::resize(int rows, int cols) {
     bump();
 }
 
-// win32-input-mode (DEC mode 9001, which ConPTY requests): libvterm ignores the mode, so the
-// request is read from the output as it streams by, including one split across writes. The last
-// set or reset in the stream wins.
-void VtEngine::watch_win32_mode(std::string_view bytes) {
-    static constexpr std::string_view kOn = "\x1b[?9001h";
-    static constexpr std::string_view kOff = "\x1b[?9001l";
-    constexpr std::size_t kKeep = kOn.size() - 1;
-    auto latest = [](std::string_view b) -> std::optional<bool> {
-        const auto on = b.rfind(kOn);
-        const auto off = b.rfind(kOff);
-        if (on != std::string_view::npos)
-            return off == std::string_view::npos || on > off;
-        if (off != std::string_view::npos)
-            return false;
-        return std::nullopt;
-    };
-    std::string edge = std::exchange(win32_tail_, {});
-    edge.append(bytes.substr(0, std::min(bytes.size(), kKeep)));
-    if (auto on = latest(bytes); on.has_value())
-        win32_on_ = *on;
-    else if (auto e = latest(edge); e.has_value())
-        win32_on_ = *e;
-    const std::string_view end = bytes.size() >= kKeep ? bytes : std::string_view(edge);
-    win32_tail_.assign(end.substr(end.size() - std::min(end.size(), kKeep)));
+// Hands bytes to libvterm. It ignores win32-input-mode (DEC mode 9001, which ConPTY requests), so
+// the mode's sets and resets are read here as they stream by, including one split across writes.
+// Each write ends where the mode changes: a query is answered with the state at its own place.
+void VtEngine::write_vt(std::string_view bytes) {
+    std::size_t written = 0;
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        if (win32_tail_.empty()) {
+            i = bytes.find('\x1b', i);
+            if (i == std::string_view::npos)
+                break;
+        }
+        const char c = bytes[i];
+        if (win32_tail_.size() < kWin32Mode.size()) {
+            if (c == kWin32Mode[win32_tail_.size()])
+                win32_tail_.push_back(c);
+            else
+                win32_tail_.assign(c == '\x1b' ? 1 : 0, '\x1b');
+            continue;
+        }
+        win32_tail_.assign(c == '\x1b' ? 1 : 0, '\x1b');
+        if (c != 'h' && c != 'l')
+            continue;
+        vterm_input_write(vt_.get(), bytes.data() + written, i + 1 - written);
+        written = i + 1;
+        win32_on_ = c == 'h';
+        win32_known_ = true;
+    }
+    if (written < bytes.size())
+        vterm_input_write(vt_.get(), bytes.data() + written, bytes.size() - written);
 }
 
 namespace {
@@ -952,7 +976,9 @@ std::unique_ptr<VtEngine> VtEngine::restore(const VtEngineOptions& options, Engi
         r.fail();
     e->mouse_mode_ = static_cast<MouseMode>(mouse);
     e->win32_on_ = r.boolean();
-    e->win32_tail_ = r.str();
+    e->win32_known_ = e->win32_on_;
+    // Up to 0.4.0 this was simply the end of the last write.
+    e->win32_tail_ = std::string(win32_mode_start(r.str()));
     const auto links = r.count(28);
     for (std::uint64_t i = 0; i < links && r.ok(); ++i) {
         TrackedLink t;

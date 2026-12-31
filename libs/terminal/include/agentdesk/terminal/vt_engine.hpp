@@ -190,7 +190,8 @@ public:
     void mouse(int row, int col, int button, MouseAction action, std::uint8_t mods = kModNone);
     [[nodiscard]] MouseMode mouse_mode() const noexcept { return mouse_mode_; }
     // The program asked for win32-input-mode (CSI ?9001h, ConPTY does): modified Enter and
-    // Escape are then sent as win32 key events.
+    // Escape are then sent as win32 key events, and a query for the mode (CSI ?9001$p) is answered
+    // with its state. Codex needs that answer to turn on bracketed paste under ConPTY.
     [[nodiscard]] bool win32_input() const noexcept { return win32_on_; }
 
     // Bytes to write to the PTY input, in order: query replies (DA/DSR/CPR/OSC 7501) and
@@ -236,7 +237,7 @@ private:
     void handle_osc(int command, std::string body);
     void handle_status_osc(const std::string& body);  // OSC 7501
     void handle_link_osc(const std::string& body);    // OSC 8
-    void watch_win32_mode(std::string_view bytes);
+    void write_vt(std::string_view bytes);
     void move_links(int src_row0, int src_row1, int dest_row0, int dest_row1, int dy);
     [[nodiscard]] std::string cells_text(int row, int col0, int col1) const;
     [[nodiscard]] Cell convert(const void* vterm_cell) const;
@@ -258,7 +259,8 @@ private:
     bool alt_screen_ = false;
     MouseMode mouse_mode_ = MouseMode::kNone;
     bool win32_on_ = false;
-    std::string win32_tail_;  // end of the last write, for a request split across two
+    bool win32_known_ = false;  // the mode was set or reset at least once
+    std::string win32_tail_;    // the part of a set or reset seen so far (it can span two writes)
     struct TrackedLink {
         Hyperlink link;
         std::string text;  // the cells' text when the link closed; overwritten cells drop it
