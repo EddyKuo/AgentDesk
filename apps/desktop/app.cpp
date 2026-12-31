@@ -399,6 +399,8 @@ long long App::next_wakeup_ms() const {
         ms = std::min<long long>(ms, 450);
     if (!s_->toasts.empty())
         ms = std::min<long long>(ms, 250);
+    if (s_->floats.handback.waiting())
+        ms = 0;  // the next key may be a moment away
     if (s_->updates_asked)
         ms = std::min<long long>(ms, 300);  // Settings polls the update check every 300 ms
     ms = std::min<long long>(ms, timeline_wakeup_ms(*s_));

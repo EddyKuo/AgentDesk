@@ -974,6 +974,8 @@ struct App::State {
         std::string raise;    // the one to bring to the front
         std::string due;      // `raise` as this frame's drawing began
         ui::float_window::Holders held;  // who had the keyboard
+        ui::float_window::Handback handback;
+        int preview_keys = -1;  // the last frame the file preview had the keyboard (Ctrl+A, Ctrl+C)
         // The person went to a terminal (an agent, a note, a pane): it gets the keyboard, also
         // from a window that has it.
         bool jump = false;

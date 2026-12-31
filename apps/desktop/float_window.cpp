@@ -76,6 +76,26 @@ void settle_keyboard(App::State& s) {
     f.due = f.raise;
 }
 
+void keyboard_after_click(App::State& s) {
+    const bool menu = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    bool down = false, clicked = false;
+    for (int b = ImGuiMouseButton_Left; b <= ImGuiMouseButton_Middle; ++b) {
+        down = down || ImGui::IsMouseDown(b);
+        clicked = clicked || ImGui::IsMouseClicked(b);
+    }
+    // A text field and a terminal are active items; the file preview and the Inbox's queue only
+    // listen; every other window (Settings, the find bar) has the focus itself.
+    const bool taken = ImGui::IsAnyItemActive() || !s.floats.raise.empty() ||
+                       !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) ||
+                       s.floats.preview_keys == ImGui::GetFrameCount() ||
+                       (s.layout().style == "inbox" && s.inbox.queue_focus);
+    if (!s.floats.handback.step(clicked || menu, down || menu, taken))
+        return;
+    // One that isn't on screen would keep the request and take the keyboard whenever it shows up.
+    if (const std::string id = s.ws.focused_session(); s.visible_sessions.contains(id))
+        s.focus_view(id);
+}
+
 void floats_drawn(App::State& s) {
     if (!s.floats.due.empty() && s.floats.raise == s.floats.due)
         s.floats.raise.clear();  // it closed before it could come up

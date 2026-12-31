@@ -34,6 +34,9 @@ void return_keyboard(App::State& s);
 // In the main window, before the layout is drawn: a terminal that would take the keyboard from the
 // window in use (one just started, another layout) doesn't, unless the person went to it.
 void settle_keyboard(App::State& s);
+// In the main window, after the layout is drawn: a click on something that doesn't use the keyboard
+// (a row, a divider, a menu that closed) leaves it with the terminal.
+void keyboard_after_click(App::State& s);
 // After all of them had their turn to be drawn.
 void floats_drawn(App::State& s);
 // Whether any of these windows was drawn in the last frame.

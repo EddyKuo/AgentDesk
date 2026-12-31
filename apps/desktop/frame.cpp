@@ -739,6 +739,7 @@ void App::frame() {
     run_deferred_commands(s);
     traffic_lights_paint(s);
     draw_focus_glow(s);
+    keyboard_after_click(s);
     ImGui::End();
     draw_dialogs(s);
     // The dialog on top is raised like the other floating surfaces (drawn outside its edges only).

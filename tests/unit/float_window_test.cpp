@@ -62,6 +62,38 @@ TEST(FloatWindow, TheKeyboardGoesBackToWhoeverHadIt) {
     EXPECT_EQ(held.latest(), "");
 }
 
+TEST(FloatWindow, AClickThatNothingTookTheKeyboardFromGivesItBack) {
+    fw::Handback h;
+    EXPECT_FALSE(h.step(false, false, false));  // nobody has it, but no click took it away
+    EXPECT_FALSE(h.step(true, true, false));
+    EXPECT_FALSE(h.step(false, true, false));  // still held: a divider is being dragged
+    EXPECT_FALSE(h.waiting());
+    EXPECT_FALSE(h.step(false, false, false));
+    EXPECT_TRUE(h.waiting());
+    EXPECT_FALSE(h.step(false, false, false));
+    EXPECT_TRUE(h.step(false, false, false));
+    EXPECT_FALSE(h.waiting());
+    EXPECT_FALSE(h.step(false, false, false));  // once
+}
+
+TEST(FloatWindow, AClickThatOpenedAFieldLeavesTheKeyboardThere) {
+    fw::Handback h;
+    EXPECT_FALSE(h.step(true, true, false));
+    EXPECT_FALSE(h.step(false, false, false));
+    EXPECT_FALSE(h.step(false, false, true));  // the field has it now
+    for (int i = 0; i < 5; ++i)
+        EXPECT_FALSE(h.step(false, false, false));  // and may let go of it by itself
+}
+
+TEST(FloatWindow, AMenuGivesTheKeyboardBackWhenItCloses) {
+    fw::Handback h;
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FALSE(h.step(true, true, false));
+    EXPECT_FALSE(h.step(false, false, false));
+    EXPECT_FALSE(h.step(false, false, false));
+    EXPECT_TRUE(h.step(false, false, false));
+}
+
 TEST(FloatWindow, ATerminalUsedSinceTheOtherWindowComesFirst) {
     fw::Holders held;
     held.hold("settings");

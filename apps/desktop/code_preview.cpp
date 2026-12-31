@@ -506,6 +506,8 @@ void draw_code_preview(App::State& s, SidePanels& p, ImVec2 size) {
         longest = std::max(longest, g.line_end(i) - g.line_start(i));
     // A rough width (0.62 em per byte) for the horizontal scrollbar.
     const float content_w = g.text_x + static_cast<float>(longest) * g.fs * 0.62f + px(20);
+    if (ImGui::IsWindowFocused())
+        s.floats.preview_keys = ImGui::GetFrameCount();
     const bool hovered = ImGui::IsWindowHovered();
     handle_preview_mouse(p, g, hovered);
     handle_preview_keys_and_menu(p, g, hovered);

@@ -54,6 +54,21 @@ private:
     std::vector<std::string> order_;  // each once, the latest last
 };
 
+// After a click that nothing took the keyboard from (a sidebar row, a divider, a closed menu), the
+// terminal has it again: a click on the frame around a terminal must not cost the next key.
+class Handback {
+public:
+    // Once a frame. `pressed`: a button went down, or a menu is open. `busy`: a button is still held,
+    // or a menu is open. `taken`: something has the keyboard. True once, when it goes back.
+    [[nodiscard]] bool step(bool pressed, bool busy, bool taken);
+    // Frames are needed until it is settled.
+    [[nodiscard]] bool waiting() const { return owed_ && quiet_ > 0; }
+
+private:
+    bool owed_ = false;
+    int quiet_ = 0;  // frames with nothing going on
+};
+
 using Places = std::map<std::string, Point>;
 // windows.json: {"places": {"settings": [120, 80]}}. Entries that are not two numbers are skipped.
 [[nodiscard]] Places parse_places(std::string_view json);

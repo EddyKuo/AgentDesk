@@ -51,6 +51,21 @@ void Holders::leave(std::string_view key) {
     std::erase(order_, key);
 }
 
+bool Handback::step(bool pressed, bool busy, bool taken) {
+    owed_ = owed_ || pressed;
+    if (busy || !owed_) {
+        quiet_ = 0;
+        return false;
+    }
+    // What the click opened (a text field, a dialog, another terminal) takes the keyboard a frame
+    // after it was asked to: two quiet frames, so that nothing is taken back from it.
+    if (!taken && ++quiet_ < 3)
+        return false;
+    owed_ = false;
+    quiet_ = 0;
+    return !taken;
+}
+
 Places parse_places(std::string_view json) {
     Places out;
     const Json file = Json::parse(json, nullptr, false);
