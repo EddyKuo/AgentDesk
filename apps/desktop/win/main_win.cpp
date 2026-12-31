@@ -48,6 +48,8 @@ void window_note_translucency(bool supported);
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam,
                                                              LPARAM lParam);
+// The backend's (undocumented, not static) VK -> ImGuiKey table.
+ImGuiKey ImGui_ImplWin32_KeyEventToImGuiKey(WPARAM wParam, LPARAM lParam);
 
 namespace {
 
@@ -121,6 +123,26 @@ LRESULT CALLBACK reserved_keys_hook(int code, WPARAM wparam, LPARAM lparam) {
     return ::CallNextHookEx(nullptr, code, wparam, lparam);
 }
 std::vector<std::string> g_dropped;  // files dropped on the window (UTF-8), for the app
+
+// ImGui keeps its own key-down table from WM_KEYDOWN/WM_KEYUP and repeats a held key by its own
+// clock. When a key-up never arrives (a remote desktop session dropped it, focus moved to another
+// window in between), the key stays "held" there, and every later frame repeats it: a stuck Enter
+// was sent with each character typed. Terminals and new key presses are covered by note_key_down
+// (wnd_proc). This is for ImGui's own widgets while no key is pressed: a key Windows reports up is
+// released before the frame. It cannot help with a key-up Windows itself never got.
+void release_stuck_keys() {
+    ImGuiIO& io = ImGui::GetIO();
+    for (int vk = 1; vk < 256; ++vk) {
+        if ((::GetKeyState(vk) & 0x8000) != 0)
+            continue;
+        const ImGuiKey key = ImGui_ImplWin32_KeyEventToImGuiKey(static_cast<WPARAM>(vk), 0);
+        if (key != ImGuiKey_None && ImGui::IsKeyDown(key))
+            io.AddKeyEvent(key, false);
+    }
+    // Keypad Enter is VK_RETURN with the extended flag; the table above only gives Enter for it.
+    if ((::GetKeyState(VK_RETURN) & 0x8000) == 0 && ImGui::IsKeyDown(ImGuiKey_KeypadEnter))
+        io.AddKeyEvent(ImGuiKey_KeypadEnter, false);
+}
 
 void create_rtv() {
     ID3D11Texture2D* back = nullptr;
@@ -296,6 +318,10 @@ void note_normal_rect(HWND hwnd) {
 }
 
 LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    // The window's first messages come before there is an ImGui context.
+    if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && ImGui::GetCurrentContext() != nullptr)
+        ui::adapter::note_key_down(ImGui_ImplWin32_KeyEventToImGuiKey(wparam, lparam),
+                                   (HIWORD(lparam) & KF_REPEAT) != 0);
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wparam, lparam))
         return 1;
     switch (msg) {
@@ -690,6 +716,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
 
         ImGui_ImplDX11_NewFrame();
+        release_stuck_keys();
         ImGui_ImplWin32_NewFrame();
         app.before_new_frame();  // --input keeps its mouse position over the backend's
         ImGui::NewFrame();
@@ -784,6 +811,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (!running)
             break;
         --frames_to_draw;
+        if (frames_to_draw == 0 && ui::adapter::input_pending())
+            frames_to_draw = 1;  // a burst of keys: the rest must not wait for the next event
     }
     g_draw_now = nullptr;
     if (!automated)
