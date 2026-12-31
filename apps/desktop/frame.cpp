@@ -747,6 +747,7 @@ void App::frame() {
         tok::window_shadow(box.draw_list, box.min, box.max, box.rounding, 2);
     update_window_title(s);
     tok::end_frame();
+    s.terminal_images->end_frame();
     persist(s);
     if (!s.window_opened) {  // the window is up: counted once for usage data
         s.window_opened = true;

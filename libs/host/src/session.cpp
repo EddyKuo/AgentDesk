@@ -8,6 +8,7 @@
 
 #include "agentdesk/terminal/bytes.hpp"
 #include "host_os.hpp"
+#include "image_file.hpp"
 
 namespace agentdesk::host {
 
@@ -39,6 +40,7 @@ terminal::EngineEvents Session::engine_events() {
     terminal::EngineEvents events;
     events.on_status = [this](const terminal::StatusReport& r) { on_engine_status(r); };
     events.on_shell_prompt = [this] { refresh_agent_from_engine(); };
+    events.read_image_file = read_image_file;
     return events;
 }
 
@@ -209,8 +211,8 @@ void Session::send(InputEvent input) {
     post(std::move(input));
 }
 
-void Session::resize(int rows, int cols) {
-    post(ResizeCmd{rows, cols});
+void Session::resize(int rows, int cols, int cell_width, int cell_height) {
+    post(ResizeCmd{rows, cols, cell_width, cell_height});
 }
 
 void Session::interrupt() {
@@ -302,6 +304,13 @@ std::vector<terminal::HistoryLine> Session::ask_history(std::uint64_t from, std:
     auto promise = std::make_shared<std::promise<std::vector<terminal::HistoryLine>>>();
     auto future = promise->get_future();
     const_cast<Session*>(this)->post(HistoryCmd{from, max_lines, promise, tail});
+    return future.get();
+}
+
+std::shared_ptr<const terminal::TerminalImage> Session::image(std::uint64_t key) const {
+    auto promise = std::make_shared<std::promise<std::shared_ptr<const terminal::TerminalImage>>>();
+    auto future = promise->get_future();
+    const_cast<Session*>(this)->post(ImageCmd{key, std::move(promise)});
     return future.get();
 }
 
@@ -441,13 +450,19 @@ void Session::handle(InputEvent& c) {
     queue_pty_bytes(engine_->take_pty_input());
 }
 
+void Session::handle(ImageCmd& c) {
+    c.result->set_value(engine_->image(c.key));
+}
+
 void Session::handle(ResizeCmd& c) {
-    engine_->resize(c.rows, c.cols);
+    engine_->resize(c.rows, c.cols, c.cell_width, c.cell_height);
     const auto snap = engine_->snapshot();
     if (!process_)
         return;  // adopted after its program exited: nothing to resize
     try {
-        process_->resize({static_cast<std::uint16_t>(snap.cols), static_cast<std::uint16_t>(snap.rows)});
+        process_->resize({static_cast<std::uint16_t>(snap.cols), static_cast<std::uint16_t>(snap.rows),
+                          static_cast<std::uint16_t>(snap.cell_width),
+                          static_cast<std::uint16_t>(snap.cell_height)});
     } catch (const std::exception&) {
         // closed after exit; the engine size still changes for history viewing
     }

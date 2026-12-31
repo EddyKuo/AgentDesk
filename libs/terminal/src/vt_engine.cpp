@@ -15,6 +15,8 @@
 #include <vterm_agentdesk.h>
 
 #include "agentdesk/terminal/bytes.hpp"
+#include "agentdesk/terminal/identity.hpp"
+#include "kitty_graphics.hpp"
 
 namespace agentdesk::terminal {
 
@@ -26,6 +28,8 @@ constexpr std::size_t kMaxPasteBytes = 1024 * 1024;
 constexpr std::uint32_t kContinuation = 0xFFFFFFFFu;
 constexpr std::size_t kMaxLinks = 1024;
 constexpr std::size_t kMaxLinkBytes = 2048;
+constexpr std::size_t kMaxImageCommandBytes = kMaxImageBytes / 3 * 4 + 4096;  // base64, and its keys
+constexpr int kMaxCellPixels = 1000;
 
 VTermModifier to_vterm_mods(std::uint8_t mods) {
     unsigned m = VTERM_MOD_NONE;
@@ -198,6 +202,44 @@ std::string_view win32_mode_start(std::string_view bytes) {
     return {};
 }
 
+// The image slots in a row's placeholder cells: the image's id is the text colour, and combining marks
+// number the row, the column and the id's high byte. A cell without some of them continues the one
+// before it.
+std::vector<ImageSlots> image_slots(int row, int cols, const VTermScreenCell* cells) {
+    std::vector<ImageSlots> out;
+    std::uint32_t low = 0, high = 0;  // of the last run's id
+    int next_col = -1;                // where a cell would continue it
+    for (int col = 0; col < cols; ++col) {
+        const VTermScreenCell& cell = cells[col];
+        if (cell.chars[0] != kImagePlaceholder)
+            continue;
+        const auto mark = [&](std::size_t i) -> std::optional<int> {
+            const int v = cell.chars[i] == 0 ? -1 : vterm_agentdesk_mark_value(cell.chars[i]);
+            return v < 0 ? std::nullopt : std::optional(v);
+        };
+        const auto image_row = mark(1);
+        const auto image_col = image_row ? mark(2) : std::nullopt;
+        const auto id_high = image_col ? mark(3) : std::nullopt;
+        const VTermColor& fg = cell.fg;
+        const std::uint32_t id =
+            VTERM_COLOR_IS_DEFAULT_FG(&fg) ? 0
+            : VTERM_COLOR_IS_INDEXED(&fg)
+                ? fg.indexed.idx
+                : (std::uint32_t{fg.rgb.red} << 16) | (std::uint32_t{fg.rgb.green} << 8) | fg.rgb.blue;
+        if (col == next_col && id == low && (!image_row || *image_row == out.back().image_row) &&
+            (!image_col || *image_col == out.back().image_col + out.back().width) &&
+            (!id_high || static_cast<std::uint32_t>(*id_high) == high)) {
+            ++out.back().width;
+        } else {
+            low = id;
+            high = static_cast<std::uint32_t>(id_high.value_or(0)) & 0xFFu;
+            out.push_back({low | (high << 24), row, col, 1, image_row.value_or(0), image_col.value_or(0)});
+        }
+        next_col = col + 1;
+    }
+    return out;
+}
+
 }  // namespace
 
 // libvterm callbacks, routed to the owning engine.
@@ -210,6 +252,10 @@ struct VtEngine::Callbacks {
         // libvterm does not know win32-input-mode and answers a query with 0, "not recognised".
         if (e.win32_known_ && reply == "\x1b[?9001;0$y")
             reply = e.win32_on_ ? "\x1b[?9001;1$y" : "\x1b[?9001;2$y";
+        if (reply.starts_with("\x1bP>|libvterm(")) {  // XTVERSION
+            e.pty_input_ += std::string("\x1bP>|") + kProgramName + ' ' + kProgramVersion + "\x1b\\";
+            return;
+        }
         e.pty_input_.append(reply);
     }
 
@@ -219,10 +265,14 @@ struct VtEngine::Callbacks {
     }
     static int moverect(VTermRect dest, VTermRect src, void* user) {
         auto& e = self(user);
-        // Full-width moves are scrolls: OSC 8 links ride along with their rows.
-        if (src.start_col == 0 && src.end_col == e.cols_ && dest.start_col == 0 && dest.end_col == e.cols_)
-            e.move_links(src.start_row, src.end_row, dest.start_row, dest.end_row,
-                         dest.start_row - src.start_row);
+        const int pushed = std::exchange(e.pushed_rows_, 0);
+        // Full-width moves are scrolls: OSC 8 links and images ride along with their rows.
+        if (src.start_col == 0 && src.end_col == e.cols_ && dest.start_col == 0 && dest.end_col == e.cols_) {
+            const int dy = dest.start_row - src.start_row;
+            e.move_links(src.start_row, src.end_row, dest.start_row, dest.end_row, dy);
+            e.images_->scrolled(std::min(src.start_row, dest.start_row), std::max(src.end_row, dest.end_row),
+                                dy, pushed, e.image_grid());
+        }
         e.bump();
         return 1;
     }
@@ -244,6 +294,7 @@ struct VtEngine::Callbacks {
                 e.alt_screen_ = val->boolean != 0;
                 e.links_.clear();
                 e.open_link_.reset();
+                e.images_->use_alternate(e.alt_screen_);
                 break;
             case VTERM_PROP_MOUSE:
                 e.mouse_mode_ = val->number == VTERM_PROP_MOUSE_CLICK  ? MouseMode::kClick
@@ -293,7 +344,55 @@ struct VtEngine::Callbacks {
         auto& e = self(user);
         e.history_.clear();
         e.history_bytes_ = 0;
+        e.images_->history_cleared(e.image_grid());
         e.bump();
+        return 1;
+    }
+    static void screen_cleared(void* user) {
+        auto& e = self(user);
+        e.images_->screen_cleared(e.image_grid());
+    }
+    // XTWINOPS size queries, which programs that show images ask first.
+    static int csi(const char* leader, const long args[], int argcount, const char* intermed, char command,
+                   void* user) {
+        if (command != 't' || argcount < 1 || (leader != nullptr && leader[0] != 0) ||
+            (intermed != nullptr && intermed[0] != 0))
+            return 0;
+        auto& e = self(user);
+        const auto answer = [&](int what, int height, int width) {
+            e.pty_input_ += "\x1b[" + std::to_string(what) + ';' + std::to_string(height) + ';' +
+                            std::to_string(width) + 't';
+            return 1;
+        };
+        switch (CSI_ARG(args[0])) {
+            case 14:
+                return answer(4, e.rows_ * e.cell_height_, e.cols_ * e.cell_width_);
+            case 16:
+                return answer(6, e.cell_height_, e.cell_width_);
+            case 18:
+                return answer(8, e.rows_, e.cols_);
+            default:
+                return 0;
+        }
+    }
+    // An image command is an APC string that starts with G. It runs after the write that ended it
+    // (run_image_commands): it can move the cursor, and libvterm cannot be fed from inside itself.
+    static int apc(VTermStringFragment frag, void* user) {
+        auto& e = self(user);
+        if (frag.initial) {
+            e.apc_.clear();
+            e.apc_wanted_ = true;
+        }
+        if (e.apc_wanted_ && frag.len > 0) {
+            if ((e.apc_.empty() && frag.str[0] != 'G') || e.apc_.size() + frag.len > kMaxImageCommandBytes) {
+                e.apc_wanted_ = false;
+                e.apc_ = {};
+            } else {
+                e.apc_.append(frag.str, frag.len);
+            }
+        }
+        if (frag.final && e.apc_wanted_ && !e.apc_.empty())
+            e.image_commands_.push_back(std::exchange(e.apc_, {}));
         return 1;
     }
     static int osc(int command, VTermStringFragment frag, void* user) {
@@ -328,7 +427,12 @@ VtEngine::VtEngine(const VtEngineOptions& options, EngineEvents events)
       events_(std::move(events)),
       rows_(options.rows),
       cols_(options.cols),
-      generation_(options.first_generation) {
+      generation_(options.first_generation),
+      // A terminal brought back under the same id starts another generation, so its images never get
+      // the keys of those a window may still hold.
+      images_(std::make_unique<KittyGraphics>((options.first_generation << 20) + 1)),
+      cell_width_(options.cell_width),
+      cell_height_(options.cell_height) {
     if (!vt_) {
         throw std::runtime_error("vterm_new failed");
     }
@@ -344,7 +448,7 @@ VtEngine::VtEngine(const VtEngineOptions& options, EngineEvents events)
     vterm_screen_set_callbacks(screen_, &kScreenCallbacks, this);
 
     static const VTermStateFallbacks kFallbacks = {
-        nullptr, nullptr, &Callbacks::osc, nullptr, nullptr, nullptr, nullptr,
+        nullptr, &Callbacks::csi, &Callbacks::osc, nullptr, &Callbacks::apc, nullptr, nullptr,
     };
     vterm_screen_set_unrecognised_fallbacks(screen_, &kFallbacks, this);
 
@@ -353,6 +457,7 @@ VtEngine::VtEngine(const VtEngineOptions& options, EngineEvents events)
     // recorded mid-write stay in step with the screen.
     vterm_screen_set_damage_merge(screen_, VTERM_DAMAGE_ROW);
     vterm_screen_reset(screen_, 1);
+    vterm_agentdesk_set_clear_callback(vt_.get(), &Callbacks::screen_cleared, this);
     // OSC 52 stays disabled: no selection callbacks are registered (design doc 3.9).
 }
 
@@ -390,9 +495,14 @@ void VtEngine::flush() {
     }
 }
 
-void VtEngine::resize(int rows, int cols) {
+void VtEngine::resize(int rows, int cols, int cell_width, int cell_height) {
     rows = std::clamp(rows, 1, 500);
     cols = std::clamp(cols, 2, 1000);
+    if (cell_width > 0 && cell_height > 0 && (cell_width != cell_width_ || cell_height != cell_height_)) {
+        cell_width_ = std::min(cell_width, kMaxCellPixels);
+        cell_height_ = std::min(cell_height, kMaxCellPixels);
+        bump();
+    }
     if (rows == rows_ && cols == cols_) {
         return;
     }
@@ -400,6 +510,7 @@ void VtEngine::resize(int rows, int cols) {
     cols_ = cols;
     vterm_set_size(vt_.get(), rows, cols);
     vterm_screen_flush_damage(screen_);
+    pushed_rows_ = 0;  // a lower screen pushes rows without scrolling
     links_.clear();
     open_link_.reset();
     ++generation_;
@@ -408,9 +519,17 @@ void VtEngine::resize(int rows, int cols) {
 
 // Hands bytes to libvterm. It ignores win32-input-mode (DEC mode 9001, which ConPTY requests), so
 // the mode's sets and resets are read here as they stream by, including one split across writes.
-// Each write ends where the mode changes: a query is answered with the state at its own place.
+// Each write ends where the mode changes: a query is answered with the state at its own place. And
+// each ends with a string (ESC \, the end of every image command), so that a command runs before
+// anything that follows it, with the cursor where the program left it.
 void VtEngine::write_vt(std::string_view bytes) {
     std::size_t written = 0;
+    const auto write_up_to = [&](std::size_t end) {
+        vterm_input_write(vt_.get(), bytes.data() + written, end - written);
+        written = end;
+        if (!image_commands_.empty())
+            run_image_commands();
+    };
     for (std::size_t i = 0; i < bytes.size(); ++i) {
         if (win32_tail_.empty()) {
             i = bytes.find('\x1b', i);
@@ -419,22 +538,44 @@ void VtEngine::write_vt(std::string_view bytes) {
         }
         const char c = bytes[i];
         if (win32_tail_.size() < kWin32Mode.size()) {
-            if (c == kWin32Mode[win32_tail_.size()])
+            if (c == kWin32Mode[win32_tail_.size()]) {
                 win32_tail_.push_back(c);
-            else
-                win32_tail_.assign(c == '\x1b' ? 1 : 0, '\x1b');
+                continue;
+            }
+            const bool ends_string = c == '\\' && win32_tail_.size() == 1;
+            win32_tail_.assign(c == '\x1b' ? 1 : 0, '\x1b');
+            if (ends_string)
+                write_up_to(i + 1);
             continue;
         }
         win32_tail_.assign(c == '\x1b' ? 1 : 0, '\x1b');
         if (c != 'h' && c != 'l')
             continue;
-        vterm_input_write(vt_.get(), bytes.data() + written, i + 1 - written);
-        written = i + 1;
+        write_up_to(i + 1);
         win32_on_ = c == 'h';
         win32_known_ = true;
     }
     if (written < bytes.size())
-        vterm_input_write(vt_.get(), bytes.data() + written, bytes.size() - written);
+        write_up_to(bytes.size());
+}
+
+ImageGrid VtEngine::image_grid() const {
+    return {rows_, cols_, cell_width_, cell_height_, cursor_.row, cursor_.col};
+}
+
+void VtEngine::run_image_commands() {
+    for (const std::string& command : std::exchange(image_commands_, {})) {
+        const auto out =
+            images_->run(std::string_view(command).substr(1), image_grid(), events_.read_image_file);
+        pty_input_ += out.reply;
+        if (!out.moves.empty())
+            vterm_input_write(vt_.get(), out.moves.data(), out.moves.size());
+        bump();
+    }
+}
+
+std::shared_ptr<const TerminalImage> VtEngine::image(std::uint64_t key) const {
+    return images_->image(key);
 }
 
 namespace {
@@ -555,6 +696,9 @@ Cell VtEngine::convert(const void* vterm_cell) const {
 
 void VtEngine::push_history(int cols, const void* vterm_cells) {
     const auto* cells = static_cast<const VTermScreenCell*>(vterm_cells);
+    ++pushed_rows_;
+    images_->row_to_history(images_->has_virtual(true) ? image_slots(0, cols, cells)
+                                                       : std::vector<ImageSlots>());
     HistoryLine line;
     line.line_id = next_line_id_++;
     line.cells.reserve(static_cast<std::size_t>(cols));
@@ -581,6 +725,7 @@ bool VtEngine::pop_history(int cols, void* vterm_cells) {
     if (history_.empty()) {
         return false;
     }
+    const auto slots = images_->row_from_history();
     auto* cells = static_cast<VTermScreenCell*>(vterm_cells);
     const HistoryLine& line = history_.back();
     for (int i = 0; i < cols; ++i) {
@@ -619,6 +764,13 @@ bool VtEngine::pop_history(int cols, void* vterm_cells) {
         if (src->default_bg)
             dst.bg.type |= VTERM_COLOR_DEFAULT_BG;
     }
+    // A placeholder cell's colour is its image's id. The history kept the RGB of an indexed one,
+    // which is another number.
+    for (const ImageSlots& run : slots)
+        for (int i = run.col; i < std::min(cols, run.col + run.width); ++i)
+            if (const std::uint32_t id = run.image_id & 0xFF'FFFFu;
+                id < 256 && cells[i].chars[0] == kImagePlaceholder)
+                vterm_color_indexed(&cells[i].fg, static_cast<std::uint8_t>(id));
     history_bytes_ -= history_line_bytes(line);
     history_.pop_back();
     return true;
@@ -741,14 +893,32 @@ ScreenSnapshot VtEngine::snapshot() const {
     snap.title = title_;
     snap.generation = generation_;
     snap.seq = seq_;
+    snap.cell_width = cell_width_;
+    snap.cell_height = cell_height_;
     snap.cells.reserve(static_cast<std::size_t>(rows_) * static_cast<std::size_t>(cols_));
+    const bool find_slots = images_->has_virtual(false);
+    std::vector<ImageSlots> slots;
+    std::vector<VTermScreenCell> cells(static_cast<std::size_t>(cols_));
     for (int row = 0; row < rows_; ++row) {
         for (int col = 0; col < cols_; ++col) {
-            VTermScreenCell cell{};
+            VTermScreenCell& cell = cells[static_cast<std::size_t>(col)];
+            cell = {};
             vterm_screen_get_cell(screen_, VTermPos{row, col}, &cell);
             snap.cells.push_back(convert(&cell));
+            if (cell.chars[0] == kImagePlaceholder)
+                snap.cells.back().chars = {};  // no text: what it stands for is in `images`
+        }
+        if (find_slots) {
+            const auto found = image_slots(row, cols_, cells.data());
+            slots.insert(slots.end(), found.begin(), found.end());
         }
     }
+    snap.newest_line_id = next_line_id_ - 1;
+    if (!history_.empty())
+        snap.newest_line_id = history_.back().line_id;
+    if (!images_->empty())
+        snap.images =
+            images_->placements(image_grid(), alt_screen_ ? 0 : static_cast<int>(history_.size()), slots);
     // A row is soft-wrapped when the next row is marked as its continuation.
     const VTermState* state = vterm_obtain_state(vt_.get());
     snap.wrapped.assign(static_cast<std::size_t>(rows_), 0);
@@ -770,7 +940,8 @@ ScreenSnapshot VtEngine::snapshot() const {
 namespace {
 
 constexpr std::uint32_t kStateMagic = 0x53454441u;  // "ADES"
-constexpr std::uint32_t kStateFormat = 1;
+constexpr std::uint32_t kStateFormat = 2;
+constexpr std::uint32_t kStateFormatNoImages = 1;  // up to 0.5.0
 constexpr std::size_t kCellBytes = kMaxCharsPerCell * 4 + 12;
 
 void put_cell(ByteWriter& w, const Cell& c) {
@@ -935,6 +1106,9 @@ std::string VtEngine::save_state() const {
     w.boolean(status_query_answered_);
     w.u64(generation_);
     w.u64(seq_);
+    w.i32(cell_width_);
+    w.i32(cell_height_);
+    images_->save(w);
     w.u32(kStateMagic);
     return w.take();
 }
@@ -943,7 +1117,10 @@ std::unique_ptr<VtEngine> VtEngine::restore(const VtEngineOptions& options, Engi
                                             std::string_view state) {
     ByteReader r(state);
     const auto bad = [] { return std::runtime_error("not a terminal state this agent-host reads"); };
-    if (r.u32() != kStateMagic || r.u32() != kStateFormat)
+    if (r.u32() != kStateMagic)
+        throw bad();
+    const std::uint32_t format = r.u32();
+    if (format != kStateFormat && format != kStateFormatNoImages)
         throw bad();
     VtEngineOptions sized = options;
     sized.rows = r.i32();
@@ -1012,6 +1189,14 @@ std::unique_ptr<VtEngine> VtEngine::restore(const VtEngineOptions& options, Engi
     e->status_query_answered_ = r.boolean();
     e->generation_ = r.u64();
     e->seq_ = r.u64();
+    if (format != kStateFormatNoImages) {
+        e->cell_width_ = r.i32();
+        e->cell_height_ = r.i32();
+        if (e->cell_width_ < 1 || e->cell_width_ > kMaxCellPixels || e->cell_height_ < 1 ||
+            e->cell_height_ > kMaxCellPixels)
+            throw bad();
+        e->images_->load(r);
+    }
     if (r.u32() != kStateMagic || !r.ok() || !r.at_end())
         throw bad();
     return e;

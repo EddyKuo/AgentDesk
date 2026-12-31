@@ -7,6 +7,7 @@
 
 #include "agentdesk/ipc/host_launcher.hpp"
 #include "agentdesk/platform/text.hpp"
+#include "agentdesk/terminal/base64.hpp"
 
 namespace agentdesk::ui {
 
@@ -220,13 +221,66 @@ void RemoteSession::send(host::InputEvent input) {
     owner_.post("session.input", std::move(params));
 }
 
-void RemoteSession::resize(int rows, int cols) {
+void RemoteSession::resize(int rows, int cols, int cell_width, int cell_height) {
     {
         std::lock_guard lock(mutex_);
         if (!view_.is_controller)
             return;  // read-only views never change the ConPTY size (3.7)
     }
-    owner_.post("session.resize", {{"session", id_}, {"rows", rows}, {"cols", cols}});
+    owner_.post("session.resize", {{"session", id_},
+                                   {"rows", rows},
+                                   {"cols", cols},
+                                   {"cell_width", cell_width},
+                                   {"cell_height", cell_height}});
+}
+
+struct RemoteSession::ImageFetch {
+    std::shared_ptr<terminal::TerminalImage> image;
+    std::function<void(std::shared_ptr<const terminal::TerminalImage>)> done;
+};
+
+void RemoteSession::request_image(std::uint64_t key,
+                                  std::function<void(std::shared_ptr<const terminal::TerminalImage>)> done) {
+    auto fetch = std::make_shared<ImageFetch>();
+    fetch->image = std::make_shared<terminal::TerminalImage>();
+    fetch->image->key = key;
+    fetch->done = std::move(done);
+    fetch_image_part(std::move(fetch));
+}
+
+// Each part is a task of its own, so what is typed meanwhile goes between them.
+void RemoteSession::fetch_image_part(std::shared_ptr<ImageFetch> fetch) {
+    owner_.enqueue(
+        [this, fetch](ipc::PipeClient& c) {
+            auto& image = *fetch->image;
+            const auto r =
+                c.call("session.image",
+                       {{"session", id_}, {"image", image.key}, {"offset", image.data.size()}}, 30s);
+            bool more = false;
+            const bool good = [&] {
+                if (!r || !r->result || bool_field(*r->result, "missing"))
+                    return false;
+                const std::string format = str_field(*r->result, "format");
+                image.format = format == "rgb"    ? terminal::ImageFormat::kRgb
+                               : format == "rgba" ? terminal::ImageFormat::kRgba
+                                                  : terminal::ImageFormat::kPng;
+                image.width = r->result->value("width", 0);
+                image.height = r->result->value("height", 0);
+                const auto size = r->result->value("size", static_cast<std::uint64_t>(0));
+                const std::size_t before = image.data.size();
+                if (size > terminal::kMaxImageBytes ||
+                    !terminal::base64_append_decoded(image.data, str_field(*r->result, "data")) ||
+                    image.data.size() == before || image.data.size() > size)
+                    return false;
+                more = image.data.size() < size;
+                return true;
+            }();
+            if (more)
+                fetch_image_part(fetch);
+            else
+                fetch->done(good ? fetch->image : nullptr);
+        },
+        [fetch](const std::string&) { fetch->done(nullptr); });
 }
 
 bool RemoteSession::controls_size() const {

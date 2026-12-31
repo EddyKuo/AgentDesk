@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cwctype>
+#include <initializer_list>
 #include <memory>
 #include <set>
 #include <system_error>
@@ -51,6 +52,23 @@ std::string os_error_text(const std::exception& e, std::string what) {
 
 namespace {
 
+// WSLENV names the variables that Linux programs get too.
+void pass_into_wsl(platform::PtySpawnSpec& spec, std::initializer_list<std::string_view> names) {
+    std::string wslenv;
+    if (const auto it = spec.env_overrides.find("WSLENV"); it != spec.env_overrides.end()) {
+        wslenv = it->second;
+    } else {
+        wchar_t buf[4096]{};
+        const DWORD n = ::GetEnvironmentVariableW(L"WSLENV", buf, 4096);
+        if (n > 0 && n < 4096)
+            wslenv = win::to_utf8(std::wstring_view(buf, n));
+    }
+    for (const std::string_view name : names)
+        if ((':' + wslenv + ':').find(':' + std::string(name) + '/') == std::string::npos)
+            wslenv += (wslenv.empty() ? "" : ":") + std::string(name) + "/u";
+    spec.env_overrides["WSLENV"] = wslenv;
+}
+
 // WSL: a Linux cd never reaches wsl.exe's Windows current folder. bash runs PROMPT_COMMAND
 // before each prompt; set it (passed into Linux through WSLENV) to send OSC 7 with the distro
 // as the host, which the session maps to \\wsl.localhost\<distro>\... or C:\... for /mnt/c.
@@ -63,18 +81,7 @@ void add_wsl_folder_hook(platform::PtySpawnSpec& spec) {
     // OSC 133 A too: the prompt is back, so the program that ran before it (an agent) has ended.
     spec.env_overrides["PROMPT_COMMAND"] =
         "printf '\\033]133;A\\007\\033]7;file://%s%s\\007' \"$WSL_DISTRO_NAME\" \"$PWD\"";
-    std::string wslenv;
-    if (const auto it = spec.env_overrides.find("WSLENV"); it != spec.env_overrides.end()) {
-        wslenv = it->second;
-    } else {
-        wchar_t buf[4096]{};
-        const DWORD n = ::GetEnvironmentVariableW(L"WSLENV", buf, 4096);
-        if (n > 0 && n < 4096)
-            wslenv = win::to_utf8(std::wstring_view(buf, n));
-    }
-    if (wslenv.find("PROMPT_COMMAND") == std::string::npos)
-        wslenv += (wslenv.empty() ? "" : ":") + std::string("PROMPT_COMMAND/u");
-    spec.env_overrides["WSLENV"] = wslenv;
+    pass_into_wsl(spec, {"PROMPT_COMMAND"});
 }
 
 std::wstring to_lower(std::wstring s) {
@@ -163,6 +170,7 @@ void run_helper_in_shell(platform::PtySpawnSpec& spec, const std::filesystem::pa
 void add_folder_hook(platform::PtySpawnSpec& spec) {
     const std::wstring exe = to_lower(spec.executable.filename().native());
     if (exe == L"wsl.exe") {
+        pass_into_wsl(spec, {"TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM"});
         add_wsl_folder_hook(spec);
         return;
     }
@@ -206,6 +214,25 @@ void prepare_tool(platform::ProcessSpec& spec) {
     // "dubious ownership". They are the person's own distribution: trust it for this one call.
     if (is_wsl_path(spec.cwd.native()) && to_lower(spec.executable.stem().native()) == L"git")
         spec.args.insert(spec.args.begin(), {"-c", "safe.directory=*"});
+}
+
+std::optional<std::filesystem::path> image_file_path(const std::string& name) {
+    const auto on_a_drive = [](const std::wstring& p) {
+        return p.size() > 3 && std::iswalpha(p[0]) != 0 && p[0] < 0x80 && p[1] == L':' &&
+               (p[2] == L'\\' || p[2] == L'/');
+    };
+    const std::wstring wide = platform::to_wide(name);
+    if (!on_a_drive(wide))
+        return std::nullopt;
+    // A name such as C:\x\CON is a device: the full path says so (\\.\CON).
+    std::wstring full(32'768, L'\0');
+    const DWORD n = ::GetFullPathNameW(wide.c_str(), static_cast<DWORD>(full.size()), full.data(), nullptr);
+    if (n == 0 || n >= full.size())
+        return std::nullopt;
+    full.resize(n);
+    if (!on_a_drive(full))
+        return std::nullopt;
+    return std::filesystem::path(full);
 }
 
 std::string local_path_from_cwd_uri(const std::string& uri) {

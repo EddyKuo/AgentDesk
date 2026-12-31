@@ -11,6 +11,9 @@ set(_unit_sources
     unit/toolchain_smoke_test.cpp
     unit/program_status_test.cpp
     unit/cwd_uri_test.cpp
+    unit/terminal_image_test.cpp
+    unit/terminal_images_view_test.cpp
+    unit/image_file_test.cpp
     unit/vt_engine_test.cpp
     unit/vt_handover_test.cpp
     unit/input_mapping_test.cpp
@@ -63,11 +66,13 @@ set(_unit_sources
 if(WIN32)
     list(APPEND _unit_sources
         unit/command_line_test.cpp
+        unit/win/image_file_names_test.cpp
         unit/win/keymap_win_test.cpp
         unit/win/links_win_test.cpp
         unit/win/updates_win_test.cpp)
 else()
     list(APPEND _unit_sources
+        unit/posix/image_file_names_test.cpp
         unit/posix/keymap_macos_test.cpp
         unit/posix/links_posix_test.cpp
         unit/posix/updates_posix_test.cpp)

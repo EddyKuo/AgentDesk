@@ -20,6 +20,9 @@ namespace agentdesk::platform {
 struct PtySize {
     std::uint16_t cols = 120;
     std::uint16_t rows = 40;
+    // A cell's pixels, 0 when unknown. A program can ask macOS for them; Windows has no place for them.
+    std::uint16_t cell_width = 0;
+    std::uint16_t cell_height = 0;
 };
 
 struct PtySpawnSpec {

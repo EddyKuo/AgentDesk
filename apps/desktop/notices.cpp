@@ -381,6 +381,7 @@ void draw_peek(App::State& s) {
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     auto& vs = s.views[s.peek];
     vs.view.keymap = &s.keymap;
+    vs.view.images = s.terminal_images.get();
     vs.view.theme.default_bg = g_pal->term_bg;
     vs.view.theme.default_fg = g_pal->term_fg;
     vs.view.theme.cursor = g_pal->cursor;

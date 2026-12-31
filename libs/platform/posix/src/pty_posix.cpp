@@ -47,6 +47,9 @@ winsize to_winsize(PtySize size) {
     winsize ws{};
     ws.ws_col = std::max<std::uint16_t>(size.cols, 1);
     ws.ws_row = std::max<std::uint16_t>(size.rows, 1);
+    // The whole window's pixels, as far as the fields go.
+    ws.ws_xpixel = static_cast<unsigned short>(std::min(ws.ws_col * size.cell_width, 0xFFFF));
+    ws.ws_ypixel = static_cast<unsigned short>(std::min(ws.ws_row * size.cell_height, 0xFFFF));
     return ws;
 }
 

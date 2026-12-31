@@ -13,12 +13,16 @@
 #include <string_view>
 #include <vector>
 
+#include "agentdesk/terminal/image.hpp"
 #include "agentdesk/terminal/program_status.hpp"
 
 struct VTerm;
 struct VTermScreen;
 
 namespace agentdesk::terminal {
+
+class KittyGraphics;
+struct ImageGrid;
 
 struct Rgb {
     std::uint8_t r = 0, g = 0, b = 0;
@@ -90,6 +94,11 @@ struct ScreenSnapshot {
     // (treated as all 0).
     std::vector<std::uint8_t> wrapped;
     std::vector<Hyperlink> links;  // OSC 8 links on the screen, by row
+    // Images on the screen and in its history, bottom to top, for cells of this many pixels.
+    std::vector<ImagePlacement> images;
+    int cell_width = 0;  // 0: from an agent-host that shows no images
+    int cell_height = 0;
+    std::uint64_t newest_line_id = 0;  // of the history's last line, the one above the screen's first
 
     [[nodiscard]] bool row_wrapped(int row) const {
         return row >= 0 && static_cast<std::size_t>(row) < wrapped.size() &&
@@ -120,6 +129,9 @@ struct VtEngineOptions {
     HistoryLimits history;
     std::size_t max_osc_bytes = 64 * 1024;  // per OSC sequence; larger ones are discarded whole
     std::uint64_t first_generation = 1;     // ScreenSnapshot::generation starts here
+    // Pixels of a cell until the window that shows the terminal says (resize()).
+    int cell_width = 10;
+    int cell_height = 20;
 };
 
 enum class Key {
@@ -163,6 +175,9 @@ struct EngineEvents {
     std::function<void(const StatusReport&)> on_status;  // after the store was updated
     std::function<void()> on_bell;
     std::function<void()> on_shell_prompt;  // OSC 133 A: the store dropped its records
+    // The bytes of a file the program wants shown as an image, or nullopt when it may not or cannot be
+    // read. Without this function every such request is refused.
+    std::function<std::optional<std::string>(const ImageFileRequest&)> read_image_file;
 };
 
 // Wraps libvterm. Single-threaded: one owner (the session actor) feeds output, encodes input
@@ -179,7 +194,8 @@ public:
     void feed(std::string_view bytes);
     // Feeds bytes held back from an incomplete trailing UTF-8 sequence (end of stream).
     void flush();
-    void resize(int rows, int cols);
+    // `cell_width` and `cell_height`: a cell's pixels, by which images are measured; 0 keeps them.
+    void resize(int rows, int cols, int cell_width = 0, int cell_height = 0);
 
     // Input encoding according to the modes the program set (cursor keys, bracketed paste).
     void key(Key key, std::uint8_t mods = kModNone);
@@ -211,6 +227,8 @@ public:
     [[nodiscard]] const ProgramStatusStore& status() const noexcept { return status_; }
     [[nodiscard]] const std::string& cwd_uri() const noexcept { return cwd_uri_; }
     [[nodiscard]] bool status_query_answered() const noexcept { return status_query_answered_; }
+    // The image of a placement's key; null once the program or the limits removed it.
+    [[nodiscard]] std::shared_ptr<const TerminalImage> image(std::uint64_t key) const;
 
     // The root program exited: apply OSC 7501 lifetime rules.
     void on_process_exit();
@@ -239,6 +257,8 @@ private:
     void handle_status_osc(const std::string& body);  // OSC 7501
     void handle_link_osc(const std::string& body);    // OSC 8
     void write_vt(std::string_view bytes);
+    void run_image_commands();
+    [[nodiscard]] ImageGrid image_grid() const;
     void move_links(int src_row0, int src_row1, int dest_row0, int dest_row1, int dy);
     [[nodiscard]] std::string cells_text(int row, int col0, int col1) const;
     [[nodiscard]] Cell convert(const void* vterm_cell) const;
@@ -280,6 +300,13 @@ private:
     int cols_ = 0;
     std::uint64_t generation_;
     std::uint64_t seq_ = 0;
+    std::unique_ptr<KittyGraphics> images_;
+    std::string apc_;  // the APC string being read, while it can be an image command
+    bool apc_wanted_ = false;
+    std::vector<std::string> image_commands_;  // read, to be run where the write is split next
+    int pushed_rows_ = 0;                      // rows the scroll in progress has put into the history
+    int cell_width_;
+    int cell_height_;
 };
 
 // Encodes a code point as UTF-8 (helper shared with tests and the renderer).

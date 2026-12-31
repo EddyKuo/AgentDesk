@@ -1,5 +1,6 @@
-# libvterm 0.3.3 (MIT), vendored with one AgentDesk addition (state handover for agent-host's
-# self-update: include/vterm_agentdesk.h, src/agentdesk_handover.*, the end of src/screen.c).
+# libvterm 0.3.3 (MIT), vendored with two AgentDesk additions (include/vterm_agentdesk.h): state handover
+# for agent-host's self-update (src/agentdesk_handover.*, the end of src/screen.c) and what images in
+# a terminal need (src/agentdesk_images.c); and a fix for scroll regions in on_resize (src/state.c).
 # See README.agentdesk.md for provenance.
 file(GLOB VTERM_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
 add_library(vterm STATIC ${VTERM_SRC})

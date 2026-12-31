@@ -76,6 +76,8 @@ terminal::Cell decode_cell(const Json& j);
 Json encode_rows(const terminal::ScreenSnapshot& s, int first_row, int last_row);  // [first,last)
 // Full snapshot (rows split into chunks of at most `rows_per_chunk` by the caller if needed).
 Json encode_snapshot_meta(const terminal::ScreenSnapshot& s);
+// The images and the cell size of such a meta; neither is there from a host that shows no images.
+void decode_images_into(const Json& meta, terminal::ScreenSnapshot& s);
 void decode_rows_into(const Json& rows, terminal::ScreenSnapshot& s);
 
 }  // namespace agentdesk::protocol

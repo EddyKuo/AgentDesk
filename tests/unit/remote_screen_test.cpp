@@ -128,3 +128,41 @@ TEST(RemoteScreen, MalformedEventsThrowWithoutChangingTheScreen) {
     EXPECT_THROW(rs.apply_delta(d), nlohmann::json::exception);
     EXPECT_EQ(rs.current()->row_text(0), "hello");
 }
+
+TEST(RemoteScreen, ImagesArriveWithSnapshotsAndDeltas) {
+    auto e = make_engine();
+    e.feed("\x1b_Ga=T,f=24,s=2,v=1,X=3,z=-7,C=1;AAAAAAAA\x1b\\");
+    const auto s0 = e.snapshot();
+    ASSERT_EQ(s0.images.size(), 1u);
+    RemoteScreen rs;
+    ASSERT_TRUE(rs.apply_snapshot_chunk(snapshot_chunk(s0, "a", 0, 1, 0, 6)));
+    EXPECT_EQ(rs.current()->images, s0.images);
+    EXPECT_EQ(rs.current()->cell_width, 10);
+    EXPECT_EQ(rs.current()->cell_height, 20);
+    e.feed("\x1b[6;1H\n\n");
+    const auto s1 = e.snapshot();
+    ASSERT_EQ(rs.apply_delta(delta(s0, s1)), DeltaResult::kApplied);
+    EXPECT_EQ(rs.current()->images, s1.images);
+    EXPECT_EQ(rs.current()->images[0].row, -2);
+    EXPECT_EQ(rs.current()->newest_line_id, s1.newest_line_id);
+
+    // One that could not be drawn is left out; one from a later host, with more to say, is taken.
+    auto odd = delta(s1, s1);
+    odd["seq"] = s1.seq + 1;
+    odd["meta"]["images"].push_back({1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    odd["meta"]["images"].push_back({1, 2});
+    odd["meta"]["images"].push_back("image");
+    odd["meta"]["images"][0].push_back(5);
+    ASSERT_EQ(rs.apply_delta(odd), DeltaResult::kApplied);
+    EXPECT_EQ(rs.current()->images, s1.images);
+
+    // An agent-host that shows no images says nothing of them.
+    odd["base_seq"] = s1.seq + 1;
+    odd["seq"] = s1.seq + 2;
+    odd["meta"].erase("images");
+    odd["meta"].erase("cell");
+    odd["meta"].erase("newest_line");
+    ASSERT_EQ(rs.apply_delta(odd), DeltaResult::kApplied);
+    EXPECT_TRUE(rs.current()->images.empty());
+    EXPECT_EQ(rs.current()->cell_width, 0);
+}

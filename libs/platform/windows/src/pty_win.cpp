@@ -4,6 +4,7 @@
 
 #include <mutex>
 #include <stdexcept>
+#include <utility>
 
 #include "agentdesk/platform/pty.hpp"
 #include "agentdesk/platform/pty_handles.hpp"
@@ -50,6 +51,7 @@ struct Pty::Impl {
     PtyExitSink on_exit;
     std::mutex wait_mutex;
     HANDLE wait = nullptr;
+    std::pair<std::uint16_t, std::uint16_t> columns_and_rows{};  // last asked for; {0, 0}: not known
 
     static void CALLBACK exited(void* context, BOOLEAN /*timed_out*/) {
         const auto* self = static_cast<Impl*>(context);
@@ -115,6 +117,10 @@ void Pty::write(std::string_view bytes) {
 }
 
 void Pty::resize(PtySize size) {
+    // Another cell size alone is nothing to the console, which would only redraw everything.
+    if (std::exchange(impl_->columns_and_rows, std::pair{size.cols, size.rows}) ==
+        std::pair{size.cols, size.rows})
+        return;
     impl_->process->resize({static_cast<short>(size.cols), static_cast<short>(size.rows)});
 }
 

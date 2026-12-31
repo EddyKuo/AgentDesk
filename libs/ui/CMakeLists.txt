@@ -1,6 +1,7 @@
 # The agentdesk_ui library: everything agent-ui needs that is not the window itself.
 find_package(imgui CONFIG REQUIRED)
 find_package(lunasvg CONFIG REQUIRED)
+find_package(plutovg CONFIG REQUIRED)  # lunasvg's own; its PNG reader serves the terminals' images
 
 set(_ui_sources
     src/input_mapping.cpp
@@ -28,6 +29,7 @@ set(_ui_sources
     src/update_checker.cpp
     src/updates.cpp
     src/image_cache.cpp
+    src/terminal_images.cpp
     src/programs.cpp
     src/layout.cpp
     src/window_place.cpp
@@ -103,6 +105,7 @@ if(APPLE)
 else()
     target_link_libraries(agentdesk_ui PRIVATE agentdesk::modapi shell32 ole32 windowscodecs bcrypt shcore lunasvg::lunasvg)
 endif()
+target_link_libraries(agentdesk_ui PRIVATE plutovg::plutovg)
 target_link_libraries(agentdesk_ui PUBLIC imgui::imgui agentdesk::terminal agentdesk::host agentdesk::ipc agentdesk::protocol)
 
 # The shipped layout files (kept verbatim), compiled in as text for layout::builtin_text as

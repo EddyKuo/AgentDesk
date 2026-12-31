@@ -146,6 +146,7 @@ private:
     protocol::Response do_stop(const protocol::Request& req);
     protocol::Response do_snapshot(const ipc::ConnectionPtr& conn, const protocol::Request& req);
     protocol::Response do_history(const protocol::Request& req);
+    protocol::Response do_image(const protocol::Request& req);
     protocol::Response do_state_report(const protocol::Request& req);
     protocol::Response do_shutdown(const protocol::Request& req);
     protocol::Response do_ui_state_get(const ipc::ConnectionPtr& conn, const protocol::Request& req);

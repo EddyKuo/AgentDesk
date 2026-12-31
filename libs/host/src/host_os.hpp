@@ -46,6 +46,10 @@ std::optional<std::filesystem::path> find_tool(const std::string& name);
 // What this system's helper programs need: environment, git's ownership check, process tree.
 void prepare_tool(platform::ProcessSpec& spec);
 
+// The file an image command names (UTF-8), when it is on this computer's own drives: not a device, and
+// on Windows not \\server\share, which would send the person's sign-in to whoever the output names.
+std::optional<std::filesystem::path> image_file_path(const std::string& name);
+
 // The local folder an OSC 7 URI names, or "" when it is another machine's.
 std::string local_path_from_cwd_uri(const std::string& uri);
 

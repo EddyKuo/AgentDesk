@@ -21,11 +21,11 @@ std::string os_error_text(const std::exception& /*e*/, std::string what) {
 
 namespace {
 
-// macOS (ADR-30): every shell gets a terminal type and a UTF-8 locale (apps started from the
-// Finder have neither), and the common shells report each prompt: OSC 133 A (the program before
-// it, an agent, has ended) and OSC 7 (the folder). zsh reads startup files from $ZDOTDIR: ours
-// restores the person's ZDOTDIR, sources their .zshenv and adds a precmd hook; their other files
-// load as usual. bash gets PROMPT_COMMAND, which a profile that assigns it replaces.
+// macOS (ADR-30): every shell gets a UTF-8 locale (apps started from the Finder have none), and the common
+// shells report each prompt: OSC 133 A (the program before it, an agent, has ended) and OSC 7 (the folder).
+// zsh reads startup files from $ZDOTDIR: ours restores the person's ZDOTDIR, sources their .zshenv and adds a
+// precmd hook; their other files load as usual. bash gets PROMPT_COMMAND, which a profile that assigns it
+// replaces.
 std::filesystem::path zsh_hook_dir() {
     const auto dir = platform::runtime_dir() / "zsh";
     std::error_code ec;
@@ -49,10 +49,6 @@ std::filesystem::path zsh_hook_dir() {
 }  // namespace
 
 void add_folder_hook(platform::PtySpawnSpec& spec) {
-    if (!spec.env_overrides.contains("TERM"))
-        spec.env_overrides["TERM"] = "xterm-256color";
-    spec.env_overrides["COLORTERM"] = "truecolor";
-    spec.env_overrides["TERM_PROGRAM"] = "AgentDesk";
     // Programs the person installed (claude, node, git) are on the login shell's PATH, not on the
     // minimal one an app started from the Finder gets.
     if (const std::string path = platform::login_path();
@@ -148,6 +144,17 @@ void prepare_tool(platform::ProcessSpec& spec) {
         spec.args.insert(spec.args.begin(), {"-c", "safe.directory=*"});
     if (const std::string path = platform::login_path(); !path.empty())
         spec.env_overrides["PATH"] = path;
+}
+
+std::optional<std::filesystem::path> image_file_path(const std::string& name) {
+    if (name.empty() || name.front() != '/' || name.find('\0') != std::string::npos)
+        return std::nullopt;
+    // Not through a link either: /dev/fd names what this process has open.
+    std::error_code ec;
+    auto path = std::filesystem::canonical(name, ec);
+    if (ec || path.native().starts_with("/dev/"))
+        return std::nullopt;
+    return path;
 }
 
 std::string local_path_from_cwd_uri(const std::string& uri) {

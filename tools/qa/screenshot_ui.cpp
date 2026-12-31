@@ -1,6 +1,6 @@
 // screenshot_ui: captures agent-ui.exe running against an isolated host, with one session that
 // prints mixed Chinese/ASCII text. Used to check rendering (fonts, CJK widths) without a human.
-//   screenshot_ui --out <png> [--build-dir <dir>] [--profile chinese|claude] [--wait-seconds 6]
+//   screenshot_ui --out <png> [--build-dir <dir>] [--profile chinese|claude|image] [--wait-seconds 6]
 //                 [--run <command>] [--child profile:name] [--remote <machine>] [--mods a,b]
 //                 [--input "<step>;<step>..."] [--layout <file.json>] [--data <dir>]
 // --layout copies a layout file into the isolated data folder's layouts\ (show it with
@@ -205,7 +205,7 @@ struct Options {
 
 // The isolated host's profiles: the Chinese text shell (the default --profile), Claude Code when
 // it is on PATH, a symbols/box-drawing sample, plain shells, and one shell per agent state.
-Json shot_profiles() {
+Json shot_profiles(const fs::path& build_dir) {
     const auto cmd = dk::u8(dk::system_dir() / L"cmd.exe");
     Json profiles = Json::array(
         {{{"id", "chinese"}, {"name", "中文測試"}, {"executable", cmd}, {"args", Json::array()}}});
@@ -234,6 +234,11 @@ Json shot_profiles() {
                         {"name", "Windows PowerShell"},
                         {"executable", ps},
                         {"args", {"-NoLogo", "-NoProfile"}}});
+    // A program that shows two images (vt_probe image).
+    profiles.push_back({{"id", "image"},
+                        {"name", "image"},
+                        {"executable", dk::u8(fs::absolute(build_dir) / L"tools" / L"vt_probe.exe")},
+                        {"args", {"image"}}});
     // Command Prompt, for the shell picker and cmd's prompt hook.
     profiles.push_back(
         {{"id", "cmd"}, {"name", "Command Prompt"}, {"executable", cmd}, {"args", Json::array()}});
@@ -528,7 +533,7 @@ int wmain(int argc, wchar_t** argv) {
         const std::wstring temp_cwd =
             o.cwd.empty() ? dk::temp_dir().native() + L"\\" : fs::absolute(o.cwd).native();
 
-        dk::write_file(data / L"profiles.json", dk::profiles_json(shot_profiles()));
+        dk::write_file(data / L"profiles.json", dk::profiles_json(shot_profiles(o.build_dir)));
         if (!o.layout_file.empty()) {  // a layout of the person's: <data>\layouts\<name>.json
             fs::create_directories(data / L"layouts");
             fs::copy_file(fs::path(o.layout_file), data / L"layouts" / fs::path(o.layout_file).filename(),

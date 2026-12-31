@@ -32,7 +32,7 @@ public:
     }
     [[nodiscard]] std::shared_ptr<const terminal::ScreenSnapshot> snapshot() const override { return snap_; }
     void send(host::InputEvent input) override { sent.push_back(std::move(input)); }
-    void resize(int /*rows*/, int /*cols*/) override {}
+    void resize(int /*rows*/, int /*cols*/, int /*cell_width*/, int /*cell_height*/) override {}
     [[nodiscard]] bool can_input() const override { return true; }
 
     std::vector<host::InputEvent> sent;
