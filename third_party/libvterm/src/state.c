@@ -1984,6 +1984,17 @@ static int on_resize(int rows, int cols, void *user)
   if(state->scrollregion_right > -1)
     UBOUND(state->scrollregion_right, state->cols);
 
+  /* AgentDesk: a region that begins past the new edge has nothing left. Scrolling it would move a
+     negative number of rows, so it is dropped, as an empty one is where a program sets it. */
+  if((state->scrollregion_bottom > -1 ? state->scrollregion_bottom : state->rows) <= state->scrollregion_top) {
+    state->scrollregion_top    = 0;
+    state->scrollregion_bottom = -1;
+  }
+  if((state->scrollregion_right > -1 ? state->scrollregion_right : state->cols) <= state->scrollregion_left) {
+    state->scrollregion_left  = 0;
+    state->scrollregion_right = -1;
+  }
+
   VTermStateFields fields = {
     .pos       = state->pos,
     .lineinfos = { [0] = state->lineinfos[0], [1] = state->lineinfos[1] },

@@ -1,6 +1,6 @@
 {
-    "checked_at":  "2026-11-18T07:21:50.0207173Z",
-    "zip":  "AgentDesk-0.1.0-win-x64.zip",
+    "checked_at":  "2026-12-31T12:41:03.6901466Z",
+    "zip":  "AgentDesk-0.5.0-win-x64.zip",
     "host_autostarted":  true,
     "osc7501_state":  "Unknown",
     "osc7501_last_state":  "Blocked",
@@ -10,7 +10,7 @@
     "ui_exit_code":  0,
     "ui_connected":  true,
     "ui_sessions":  2,
-    "ui_tabs":  2,
+    "ui_tabs":  1,
     "sessions_survive_ui_exit":  1,
     "notices_present":  true,
     "pass":  true
