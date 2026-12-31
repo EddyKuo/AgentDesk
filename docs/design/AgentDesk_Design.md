@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.9｜日期：2026-12-09｜產品版本 0.4.0｜需求契約：`contracts/approved/PRD.md` 5.2.0
+版本 v3.10｜日期：2026-12-31｜產品版本 0.4.1｜需求契約：`contracts/approved/PRD.md` 5.2.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.10 | 2026-12-31 | 修正打一個字就自己送出 Enter（7.9「按鍵重複」）：Windows 上只有系統送來的重複按鍵才算重複。依 herdr 的更新補上：程式查詢 win32-input-mode 時回報開關狀態（7.9）、Shift＋點擊延伸選取（7.9）、picker 的多詞搜尋與名稱（7.6）、`agent.select:<n>`（7.6）、剩一個面板時解除放大（7.4）。host 的快照等游標回來再發布，最多 100 ms（3.3） |
 | 3.9 | 2026-12-09 | 新增半透明視窗（7.27、ADR-47）：設定 › Look 的「Translucent window」與不透明度，側欄、分頁列和終端機透出模糊的桌面。只有 Windows；視窗在建立時決定能不能半透明，從不透明打開要重開 AgentDesk 才生效 |
 | 3.8 | 2026-12-02 | 終端機貼上可以貼圖片（7.9）：剪貼簿的圖片存成 PNG，貼上它的路徑，Claude Code 與 Codex 會當成附加圖片。複製的檔案、文字、圖片在 ⌘V／Ctrl+Shift+V 與 Ctrl+V 都依同樣順序處理 |
 | 3.7 | 2026-12-01 | 新增介面多語系（7.26、ADR-46）：英文、繁中、簡中、日文，翻譯表內建在 agent-ui，設定裡選了就立即切換 |
@@ -227,7 +228,7 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 | 執行緒 | 工作 |
 |---|---|
 | reader（在平台層的 pty 裡） | 讀 pty 輸出，只放進 actor 佇列 |
-| actor | 唯一碰 VtEngine 的地方：依序解析、產生查詢回覆、更新狀態、最多每 8 ms 發布一次不可變快照（`shared_ptr<const ScreenSnapshot>`） |
+| actor | 唯一碰 VtEngine 的地方：依序解析、產生查詢回覆、更新狀態、最多每 8 ms 發布一次不可變快照（`shared_ptr<const ScreenSnapshot>`）。游標隱藏未滿 100 ms（`cursor_hide_grace`）時先不發布：ConPTY 與全螢幕程式每次重畫都會短暫隱藏游標，剛好拍到的話游標會閃一下 |
 | writer | 把輸入寫進 pty |
 
 - **背壓**：佇列裡的輸出超過 8 MiB 時 reader 暫停讀取，子程序的寫入隨之阻塞，不丟任何位元組；次數記在 `backpressure_waits`。關閉前先解除背壓，否則 join reader 會死結。
@@ -413,7 +414,7 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 觸發：`agentctl update`、設定 › Updates 的 agent-host 列、app 更新後第一次啟動。client 端（`agentctl update`）：
 
 1. 以 300 ms 試連 host，不啟動 host；沒有 host 在跑時只把新執行檔放到位置上，下次啟動生效。
-2. 準備新執行檔：有 `--exe` 時檢查它的 `--version`；否則下載 `core/latest.json` 指的檔案到 `.new`，比對 sha256 與 `--version`，把執行中的檔案改名為 `.old`、`.new` 改成正式名稱。
+2. 準備新執行檔：有 `--exe` 時檢查它的 `--version`，不比執行中的 host 新就不換（印出目前版本、結束碼 0）；否則下載 `core/latest.json` 指的檔案到 `.new`，比對 sha256 與 `--version`，把執行中的檔案改名為 `.old`、`.new` 改成正式名稱。
 3. 以 120 秒逾時呼叫 `host.update`；失敗時把 `.old` 換回。
 4. 等最多 15 秒，直到新的實例 id 在端點上回應 hello。
 
@@ -537,7 +538,7 @@ sequenceDiagram
 - **space**：`{id, name, machine, color, panel, folder, active_tab, tabs}`。顏色從 ansi6、ansi3、ansi4、ansi5、ansi2、ansi1 中挑用得最少的。標題：space 名稱；沒有就用第一個終端機所在 checkout 的頂層資料夾名稱，在 shell 裡 cd 後跟著變；家目錄顯示「~」。space 只能在同一台機器的範圍內移動。
 - **分頁**：`{id, name, root, focused, zoomed, settled, pane_names}`。
 - **分割樹**：節點可有多個子節點並帶權重。沿同一方向分割時插入兄弟節點並平分目標的權重；不同方向時把目標換成新的容器。移除時把份額依比例還給兄弟節點，只剩一個子節點的容器收合。
-- **焦點**：`focus_history` 最多 32 筆，關閉面板時退回上一個。方向鍵切換與交換找邊緣最近、重疊最多的鄰居；`pane.resize` 每次 40 px；放大時不能交換或調整大小。
+- **焦點**：`focus_history` 最多 32 筆，關閉面板時退回上一個。方向鍵切換與交換找邊緣最近、重疊最多的鄰居；`pane.resize` 每次 40 px；放大時不能交換或調整大小；分頁回到只剩一個面板時，放大自動解除。
 - **收起**（`tab.settle`）：收起的分頁不出現在 tab.next／prev 與清單裡，程式繼續跑；最後一個顯示的分頁不能收起；有提醒或被選取時自動回來。
 - **隱藏的面板**：子 Agent 的面板被收起（`pane.park`）後，程式繼續跑，記在文件的 `hidden`。
 - **清理**：取得 session 清單時，移除已結束或 Lost 的面板（沒連上的遠端機器除外）。
@@ -568,14 +569,14 @@ sequenceDiagram
 | 啟動 | `tab.new`、`space.new`、`pane.split:right\|down`（在目前資料夾開預設 shell；沒有 host 或 shell 時開啟動器）、`launch:<space\|right\|down\|tab>:<profile>`、`agent.new[:space]`、`space.new_on:<機器>`、`session.restart` |
 | 面板 | `pane.close`、`terminal.kill[:id]`（含子 Agent）、`pane.park`、`pane.zoom`、`pane.go:<方向>`、`pane.swap:<方向>`、`pane.resize:<方向>`、`pane.rename`、`terminal.search`、`terminal.copy\|paste\|paste_image\|select_all\|scroll`、`terminal.right_click:program\|menu`、`terminal.pin`、`session.interrupt`、`session.stop`、`session.force_stop` |
 | 分頁與 space | `tab.rename`、`space.rename`、`tab.close`（最後一個分頁先問「Close space?」）、`space.close`（先確認）、`space.move:<n>`、`tab.goto`、`tab.move:left\|right`、`tab.settle`、`tab.unsettle`、`tab.next\|prev`、`tab.select:<n>`、`space.next\|prev`、`space.select:<n>`、`panel[:files\|changes]` |
-| Agent | `agent.next\|prev`、`agent.focus:<id>`、`agent.peek:<id>`、`agent.keep:<id>`（子 Agent 開成面板） |
+| Agent | `agent.next\|prev`、`agent.select:<n>`（同一個順序的第 n 個，從 1 起算；沒有那一個時不動作）、`agent.focus:<id>`、`agent.peek:<id>`、`agent.keep:<id>`（子 Agent 開成面板） |
 | worktree | `worktree.new`、`worktree.open`、`worktree.open_at`、`worktree.remove`（主 checkout 拒絕；有未提交的變更或子模組有未推送的 commit 時警告）、`worktree.remove_now\|remove_force` |
 | 程式與視窗 | `app.picker`、`app.palette`、`app.help`、`app.settings[:頁]`、`app.zoom_in\|out\|reset`、`app.keys`、`app.reset`（`keys.json` 改名為 `keys.json.aside`，回到 workspace 版面）、`app.exit_all`、`app.welcome`、`app.whats_new`、`app.feedback`、`app.check_updates`、`app.update`、`app.update_core`、`app.hide`、`app.hide_others`（macOS）、`window.minimize\|maximize\|close`、`machine.add`、`sidebar.toggle`、`sidebar.rail`、`details.toggle`、`theme:<id>`、`overlay.close` |
 | 版面與 mod | `layout:<名稱>`、`layout.switch`、`layout.clone`、`layout.reset`、`layout.toggle\|show\|hide\|resize\|select`、`mod.clone`、`mods.reload`、`mods.folder`、`mod:<mod>:<命令>` |
 
 **命令面板**：寬 620、距頂端 60 px。內容依序是具名項目、每個主題、每個版面、其餘命令、mod 的命令。模糊比對：每個字母 +1、在字首 +6、連續字母 +3×長度、每個間隔 −0.3、標題每個字 −0.02；群組與命令名稱的備用比對少 4 分。沒有輸入時先列最近用過的 5 個（記 20 個），再依群組列出。
 
-**picker**（`app.picker`）：忙碌的 space 在前、需要你的最前，列出分頁與其中 Agent 的程式名稱；接著是安靜的 space（可展開）與新增列。以子字串比對「space 分頁 程式」。
+**picker**（`app.picker`）：忙碌的 space 在前、需要你的最前，列出分頁與其中 Agent 的程式名稱；接著是安靜的 space（可展開）與新增列。分頁名稱和分頁列相同。輸入的文字以空白分成詞，每個詞都要出現在「space 分頁 程式」，或出現在這個分頁的面板名稱、終端機名稱與標題，以及它們啟動、沒有自己面板的子終端機的名稱與標題裡；不拘順序，ASCII 不分大小寫。靠後面這些名稱才找到的分頁排在最後，列上顯示命中的名稱。輸入時安靜的 space 直接列出，不顯示展開列。
 
 ### 7.7 快捷鍵
 
@@ -673,8 +674,10 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 
 - **繪製**：用 ImDrawList 畫背景、字形、選取與游標，只畫可見的列。格寬取字型真實的 advance（終端機字型開 PixelSnapH），不用 `CalcTextSize`（它無條件進位，游標會越往右越偏）。每格各自定位；寬字元放大填滿兩格並置中，右半格用左格的背景色。框線、方塊、點字、Powerline 與 ⏺ 由 sprites 依格子的像素邊界畫成圖形（`sprites.cpp`）。格子記住它是 16 個 ANSI 色中的哪一個時，用主題的色表畫。
 - **按鍵處理順序**：（1）綁定的和弦（terminal 區段優先），交給 AgentDesk，不送進程式；（2）Windows 上有選取時 Ctrl+C 複製；（3）具名按鍵依修飾鍵編碼；（4）Ctrl 或 Alt 加字元；（5）可列印文字（含輸入法確定的文字）只從 ImGui 的字元佇列取得，避免同一個字送兩次，控制字元過濾掉。AltGr（Windows 的 Ctrl+Alt 加字元）當成文字。macOS 上 Cmd 和弦不送進程式，Option 依 `option_as_alt` 決定是 Alt 還是輸入字元（auto：美式與 ABC 鍵盤配置時是 Alt，每次按鍵時查目前的輸入來源）。
+- **按鍵重複**：Windows 上，終端機只在系統送來重複的 `WM_KEYDOWN` 時重複按鍵，不用 ImGui 依自己時鐘算出來的重複。按鍵的放開訊息可能遺失（遠端桌面漏傳、焦點移走、被輸入法改掉），ImGui 會一直當它按著；UI 閒置後被下一個字喚醒時，就會把 Enter 當成自動重複再送一次。shell 對每個 key-down 呼叫 `adapter::note_key_down`：新按下的鍵會先放開 ImGui 以為還按著的其他鍵（修飾鍵除外）。ImGui 一個 frame 只處理一部分輸入，所以佇列還沒清空時主迴圈會再畫一個 frame。macOS 沿用 ImGui 的重複。
+- **win32-input-mode**（DECSET 9001，ConPTY 啟動時要求）：開啟後，帶修飾鍵的 Enter 與 Esc 以 win32 按鍵事件送出。程式查詢 `CSI ? 9001 $ p` 時，依查詢在輸出中的位置回 1（開）或 2（關）；從沒開過就回 0（不認得）。Codex 要收到 1 或 2，才會在 ConPTY 下啟用 bracketed paste。
 - **輸入法**：游標位置經 ImGui 交給系統，候選視窗出現在游標旁。macOS 組字中的文字以底線畫在游標處，確定後才送出。
-- **選取**：拖曳、雙擊選字、三擊選行，含歷史；拖出邊緣時每 50 ms 自動捲動 1～5 行；放開即複製。按住 Shift 時不把滑鼠交給程式而是選取。程式沒讀滑鼠時中鍵貼上。
+- **選取**：拖曳、雙擊選字、三擊選行，含歷史；拖出邊緣時每 50 ms 自動捲動 1～5 行；放開即複製。按住 Shift 時不把滑鼠交給程式而是選取；已有選取時，Shift＋點擊保留起點、把終點移到點的位置，可以接著拖。程式沒讀滑鼠時中鍵貼上。
 - **滑鼠**：程式開啟滑鼠回報（DECSET 1000／1002／1003）時，點擊、拖曳、移動與滾輪以 SGR 編碼送給程式。滾輪：在 alternate screen 且程式沒讀滑鼠時送方向鍵；否則捲動歷史，每格 3 行 × `scroll_speed`。右鍵預設開選單，可改成交給程式（`terminal.right_click`），Shift＋右鍵一定開選單。
 - **搜尋**：畫面與歷史（最多 5000 行，向 host 分頁讀取），ASCII 不分大小寫；從最新的符合處開始，Enter 往舊、Shift+Enter 往新，Esc 關閉。
 - **貼上**：超過 1 MiB 或含 NUL 拒絕；多行先確認（預覽 4 KB）；依終端機模式加 bracketed paste。複製或拖進來的檔案貼成加引號的路徑。剪貼簿的內容依序處理：複製的檔案貼路徑；再來是文字；只有圖片，或文字只是一個連結（瀏覽器複製圖片時會附上）或空白時，把圖片存成 PNG 再貼上它的路徑。圖片放在暫存資料夾的 `AgentDesk/pastes/`，每次貼圖片時刪掉超過 7 天的；存不了時顯示提示。試算表、投影片這類同時放了文字和圖片的內容貼文字。macOS 只有 RTF 時貼它的純文字。`terminal.paste` 與 `terminal.paste_image`（Ctrl+V）的差別只在剪貼簿沒有可貼的東西時，後者把 Ctrl+V 交給程式（vim、shell 的 quoted insert）。之前只有圖片時是送 Ctrl+V 讓程式自己讀剪貼簿，只對會讀剪貼簿的程式有效，文字和圖片同時存在時圖片會被忽略。遠端機器上的終端機收到的是這台電腦的路徑，對方讀不到（拖進來的檔案也一樣）。
