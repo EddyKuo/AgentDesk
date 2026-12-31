@@ -40,29 +40,33 @@ void start_worktree(App::State& s, ui::HostClient* wthost, const std::string& ma
     if (const std::string path = worktree_path(root, repo, branch); !path.empty())
         params["path"] = path;
     const std::string shell = pick_shell(s.settings.shell_profile, wthost->profiles());
+    Placement placement;  // the space stays unnamed: it follows the checkout
+    placement.target = LaunchTarget::kSpace;
+    placement.machine = machine;
+    Json create{{"profile_id", shell}};
+    add_size(s, placement, create);
     wthost->call(
         "worktree.add", params,
-        [st = &s, shell, wthost, machine](Json result, std::string error) {
+        [st = &s, create, wthost, placement](Json result, std::string error) {
             if (!error.empty()) {
                 std::lock_guard lock(st->placements_mutex);
                 st->wt_error = error;
                 st->wt_busy = false;
                 return;
             }
-            Json p{{"profile_id", shell}, {"cwd", safe::string_or(result, "path")}};
+            Json p = create;
+            p["cwd"] = safe::string_or(result, "path");
             wthost->call(
                 "session.create", p,
-                [st, machine](Json r, std::string e) {
+                [st, placement](Json r, std::string e) {
                     std::lock_guard lock(st->placements_mutex);
                     st->wt_busy = false;
                     if (!e.empty()) {
                         st->wt_error = e;
                         return;
                     }
-                    Placement pl;  // the space stays unnamed: it follows the checkout
+                    Placement pl = placement;
                     pl.session = safe::string_or(r, "session_id");
-                    pl.target = LaunchTarget::kSpace;
-                    pl.machine = machine;
                     st->placements.push_back(pl);
                     st->wt_error = "done";
                 },

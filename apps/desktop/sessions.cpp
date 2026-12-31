@@ -32,11 +32,28 @@ void adopt_doc(App::State& s, const Json& doc) {
     s.last_sent_doc = s.last_doc;
 }
 
+void add_size(const App::State& s, const Placement& p, Json& params) {
+    ui::NewPane pane;
+    if (s.settings.focus_on) {
+        pane.kind = ui::NewPane::Kind::kWhole;  // Focus shows one pane, whatever its tab holds
+    } else if (!p.replace.empty()) {
+        pane = {ui::NewPane::Kind::kReplace, p.replace};
+    } else if (p.target == LaunchTarget::kSplitRight || p.target == LaunchTarget::kSplitDown) {
+        pane = {ui::NewPane::Kind::kSplit, p.split_of,
+                p.target == LaunchTarget::kSplitRight ? Dir::kRight : Dir::kDown};
+    }
+    if (const auto grid = ui::new_pane_grid(s.ws, pane, s.pane_metrics)) {
+        params["cols"] = grid->cols;
+        params["rows"] = grid->rows;
+    }
+}
+
 void create_session(App::State& s, const std::string& profile, const std::string& cwd,
                     const std::string& name, Placement placement) {
     Json params{{"profile_id", profile}, {"cwd", cwd}};
     if (!name.empty())
         params["name"] = name;
+    add_size(s, placement, params);
     s.launch_busy = true;
     s.host_for(placement.machine)
         ->call(

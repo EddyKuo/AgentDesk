@@ -40,6 +40,14 @@ struct TerminalTheme {
 // Most history lines a view fetches for scrolling and search (paged, 200 per request).
 inline constexpr int kMaxScrollback = 5000;
 
+// One character cell in pixels, for the TerminalView multipliers of the same names. Call it inside an
+// ImGui frame.
+struct CellSize {
+    float w = 0.0f;
+    float h = 0.0f;
+};
+CellSize cell_size(const FontSet& fonts, float cell_width, float line_height);
+
 // Draws one terminal snapshot as a character grid and turns keyboard/mouse/IME/clipboard input
 // into abstract input events. Owns no session state beyond view concerns (selection, scroll,
 // search, pending resize, paste confirmation). UI thread only.

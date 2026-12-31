@@ -9,6 +9,7 @@ set(_ui_sources
     src/terminal_view.cpp
     src/sprites.cpp
     src/workspace.cpp
+    src/pane_size.cpp
     src/chrome_logic.cpp
     src/keymap.cpp
     src/keyboard.cpp

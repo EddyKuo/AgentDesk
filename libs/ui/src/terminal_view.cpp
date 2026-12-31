@@ -1169,6 +1169,29 @@ ImVec2 TerminalView::paint_cursor(ImDrawList* dl, const Frame& f, const terminal
     return caret;
 }
 
+namespace {
+
+// Of the font in use. The width is the real advance, not CalcTextSize (which rounds widths up:
+// 12.09 px became 13 px and the cursor drifted right of the text); the mono font uses PixelSnapH,
+// so it is integral. The multipliers are clamped to 0.8..2.
+CellSize current_cell(float cell_width, float line_height) {
+    CellSize c;
+    c.w = std::max(1.0f, std::round(ImGui::GetFontBaked()->GetCharAdvance(static_cast<ImWchar>('M')) *
+                                    std::clamp(cell_width, 0.8f, 2.0f)));
+    c.h = std::max(1.0f,
+                   std::round(std::round(ImGui::GetTextLineHeight()) * std::clamp(line_height, 0.8f, 2.0f)));
+    return c;
+}
+
+}  // namespace
+
+CellSize cell_size(const FontSet& fonts, float cell_width, float line_height) {
+    ImGui::PushFont(fonts.mono, fonts.mono_size);
+    const CellSize c = current_cell(cell_width, line_height);
+    ImGui::PopFont();
+    return c;
+}
+
 bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSet& fonts,
                         bool request_focus) {
     const auto snap_ptr = source.snapshot();
@@ -1177,19 +1200,15 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     const terminal::ScreenSnapshot& snap = *snap_ptr;
 
     ImGui::PushFont(fonts.mono, fonts.mono_size);
-    // The real advance, not CalcTextSize (which rounds widths up: 12.09 px became 13 px and the
-    // cursor drifted right of the text). The mono font uses PixelSnapH, so this is integral.
-    // The cell width and line height multipliers are clamped to 0.8..2; in a taller cell the
-    // text sits centred vertically.
     Frame f;
     f.font = ImGui::GetFont();
     f.font_size = ImGui::GetFontSize();
     f.baked = ImGui::GetFontBaked();
-    f.cell_w = std::max(1.0f, std::round(f.baked->GetCharAdvance(static_cast<ImWchar>('M')) *
-                                         std::clamp(cell_width, 0.8f, 2.0f)));
-    const float text_h = std::round(ImGui::GetTextLineHeight());
-    f.cell_h = std::max(1.0f, std::round(text_h * std::clamp(line_height, 0.8f, 2.0f)));
-    f.text_dy = std::floor((f.cell_h - text_h) * 0.5f);
+    const CellSize cell = current_cell(cell_width, line_height);
+    f.cell_w = cell.w;
+    f.cell_h = cell.h;
+    // In a taller cell the text sits centred vertically.
+    f.text_dy = std::floor((f.cell_h - std::round(ImGui::GetTextLineHeight())) * 0.5f);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     handle_resize(source, grid_for_area(avail.x, avail.y, f.cell_w, f.cell_h), snap);

@@ -66,6 +66,7 @@
 #include "agentdesk/ui/timeline.hpp"
 #include "agentdesk/ui/theme_file.hpp"
 #include "agentdesk/ui/updates.hpp"
+#include "agentdesk/ui/pane_size.hpp"
 #include "agentdesk/ui/workspace.hpp"
 #include "agentdesk/ui/window_buttons.hpp"
 #include "agentdesk/ui/layout_tips.hpp"
@@ -833,6 +834,7 @@ struct App::State {
     std::map<std::string, ui::SessionView> views_by_id;
     std::map<std::string, std::shared_ptr<ui::RemoteSession>> by_id;
     ui::Rect pane_area{};
+    ui::PaneMetrics pane_metrics;  // of the panes last drawn: what a new terminal's size is worked out from
     bool started_dev = false;
     std::size_t next_dev_command = 0;
     Clock::time_point next_dev_at{};
@@ -1260,6 +1262,9 @@ void start_remotes(App::State& s);
 
 // ------------------------------------------------------------ sessions.cpp
 void adopt_doc(App::State& s, const Json& doc);
+// "cols" and "rows" for a session.create whose terminal `placement` will put on screen, when they
+// can be told.
+void add_size(const App::State& s, const Placement& placement, Json& params);
 void create_session(App::State& s, const std::string& profile, const std::string& cwd,
                     const std::string& name, Placement placement);
 void sync_sessions(App::State& s);

@@ -109,9 +109,13 @@ std::string pair_folder(const App::State& s) {
 void start_side(App::State& s, ui::HostClient* hc, const std::string& machine, Side side,
                 const std::string& profile, const std::string& cwd, const std::string& name,
                 const std::string& repo_top, const std::string& branch, const std::string& path) {
-    auto create = [st = &s, hc, machine, side, profile, name](const std::string& in) {
+    Json params{{"profile_id", profile}, {"name", name}};
+    add_size(s, Placement{}, params);  // draw_stage measured one side
+    auto create = [st = &s, hc, machine, side, params](const std::string& in) {
+        Json p = params;
+        p["cwd"] = in;
         hc->call(
-            "session.create", Json{{"profile_id", profile}, {"cwd", in}, {"name", name}},
+            "session.create", p,
             [st, machine, side](Json r, std::string e) {
                 std::lock_guard lock(st->placements_mutex);
                 if (!e.empty()) {
@@ -130,11 +134,11 @@ void start_side(App::State& s, ui::HostClient* hc, const std::string& machine, S
         create(cwd);
         return;
     }
-    Json params{{"repo", repo_top}, {"branch", branch}};
+    Json checkout{{"repo", repo_top}, {"branch", branch}};
     if (!path.empty())
-        params["path"] = path;
+        checkout["path"] = path;
     hc->call(
-        "worktree.add", params,
+        "worktree.add", checkout,
         [st = &s, create](Json result, std::string error) {
             if (!error.empty()) {
                 std::lock_guard lock(st->placements_mutex);
@@ -854,6 +858,11 @@ void draw_repair_menu(App::State& s) {
 // ---------------------------------------------------------------- pair-stage
 void draw_stage(App::State& s, ImVec2 pos, ImVec2 size) {
     auto& P = s.pair;
+    const float gap = tok::gap_s();
+    const float w = (size.x - gap) * 0.5f;
+    const ui::CellSize cell = ui::cell_size(s.fonts, s.settings.cell_width, s.settings.line_height);
+    s.pane_metrics = {{pos.x, pos.y, w, size.y}, 0, tok::gap_m() * 2,
+                      px(kHeaderH) + tok::gap_xs() + tok::gap_s(), cell.w, cell.h};
     const pr::Phase ph = P.model.phase();
     if (ph == pr::Phase::kSetup || ph == pr::Phase::kStarting) {
         draw_setup(s, pos, size);
@@ -878,8 +887,6 @@ void draw_stage(App::State& s, ImVec2 pos, ImVec2 size) {
     } else {
         tok::forget(ImGui::GetID("##pair-strip"));
     }
-    const float gap = tok::gap_s();
-    const float w = (size.x - gap) * 0.5f;
     const float h = pos.y + size.y - top;
     if (w < px(40) || h < px(40))
         return;

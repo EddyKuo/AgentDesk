@@ -18,6 +18,7 @@ set(_unit_sources
     unit/protocol_test.cpp
     unit/remote_screen_test.cpp
     unit/workspace_test.cpp
+    unit/pane_size_test.cpp
     unit/chrome_logic_test.cpp
     unit/mods_test.cpp
     unit/updates_test.cpp
