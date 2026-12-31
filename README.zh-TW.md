@@ -36,7 +36,7 @@ AgentDesk 由三個程式組成：
 - **背景執行**：終端機在 agent-host 裡繼續跑，重開視窗時以快照加即時更新接回。
 - **空間、分頁、分割**：一個空間（space）是一個工作地點，通常是一個 repo。底下有多個分頁，每個分頁可以往右或往下分割、放大、拖曳交換面板。版面由 host 保存，重開後還原；同時開幾個視窗，看到的都是同一份版面。
 - **可信的 Agent 狀態**：程序狀態與 Agent 狀態分開顯示。Agent 狀態只來自結構化回報：Claude Code 2.1.295 以上的 OSC 7501（不用設定），以及 Codex CLI 透過 `agentctl hook`。沒有可信來源時顯示「未知」，AgentDesk 不從畫面文字猜。shell 重新顯示提示字元時，Agent 的狀態會被清掉。
-- **提醒與通知**：Agent 需要你時一定會響；你沒在看的 Agent 做完時標成「完成」並跳出通知，點一下就跳過去。提示音與通知可以分別關掉。
+- **提醒與通知**：Agent 需要你時一定會響；你沒在看的 Agent 做完時標成「完成」並跳出通知（在視窗角落，或用 Windows、macOS 的通知），點一下就跳過去。提示音與通知可以分別關掉。
 - **選擇 shell**：側欄的「+」列出這台電腦找到的 shell。Windows 是 PowerShell 7、Windows PowerShell、命令提示字元與各個 WSL 發行版；macOS 是登入 shell 與 `/etc/shells` 列出的 shell。
 - **資料夾追蹤**：AgentDesk 替 PowerShell、命令提示字元、WSL 的 bash、zsh 與 bash 加上提示字元鉤子，在 shell 裡 `cd` 之後，空間名稱、分支與檔案／變更面板都會跟著變。
 - **檔案與變更面板**：檔案樹加 git 狀態與唯讀預覽；未提交的變更、差異與提交。
@@ -50,7 +50,7 @@ AgentDesk 由三個程式組成：
 - **主題與 mod**：AgentDesk 自己的主題、herdr 的主題，以及為版面配好的主題。外觀可以依時間切換淺色與深色（固定時間，或依你輸入的緯度算日出日落；不連網、不用定位）。主題編輯器可以複製主題、即時預覽並檢查對比。mod 用 C++ 寫（Windows 是 `mod.dll`，macOS 是 `mod.dylib`），可以加命令、面板與通知。
 - **介面語言**：English、繁體中文、简体中文、日本語，在「設定 › 外觀 › 介面語言」切換，選了立即生效；終端機裡的內容不翻譯。
 - **貼上任何東西**：終端機裡可以貼文字、在檔案總管或 Finder 複製的檔案（貼成路徑），以及截圖等圖片（存成 PNG 後貼上路徑，Claude Code 與 Codex 會當成附加圖片）。
-- **更新不中斷終端機**：AgentDesk 可以自我更新，agent-host 也可以單獨更新：新的 host 會接手所有終端機，裡面的程式繼續執行。沒有內建的更新伺服器，要設定 `AGENTDESK_RELEASES_URL` 才會檢查；更新方式在「設定 › 更新」選自動、只通知或關閉。
+- **更新不中斷終端機**：AgentDesk 可以自我更新，agent-host 也可以單獨更新：新的 host 會接手所有終端機，裡面的程式繼續執行。新版來自這個 repo 的 GitHub release；更新方式在「設定 › 更新」選自動、只通知或關閉。
 
 上面的快速鍵是 Windows 的；macOS 把 Ctrl 換成 Cmd。
 
@@ -65,7 +65,7 @@ AgentDesk 由三個程式組成：
 
 ### Windows
 
-1. 把 `AgentDesk-<版本>-win-x64.zip` 解壓到任何地方，例如 `%LOCALAPPDATA%\Programs\AgentDesk`。不需要系統管理員權限，也不寫登錄檔。
+1. 把 `AgentDesk-<版本>-win-x64.zip` 解壓到任何地方，例如 `%LOCALAPPDATA%\Programs\AgentDesk`。不需要系統管理員權限。除非選用 Windows 通知（需要替目前使用者登記一筆程式名稱），否則不寫登錄檔。
 2. `conpty\conpty.dll` 與 `conpty\x64\OpenConsole.exe` 要留在執行檔旁邊。這是隨附的 ConPTY：Windows 內建的版本會丟掉狀態查詢的回覆，少了它 Claude Code 就不會回報狀態，agent-host 也無法單獨更新。
 3. 執行 `agent-ui.exe`。它會在背景啟動 `agent-host.exe`；第一次啟動會打開歡迎頁。
 
@@ -200,7 +200,7 @@ build/<preset>/tests/unit_tests --gtest_filter='VtEngine.*'
 
 ## 隱私與網路
 
-AgentDesk 沒有預設伺服器。只有設定 `AGENTDESK_RELEASES_URL` 才會檢查更新（`AGENTDESK_NO_UPDATE=1` 會完全關閉更新）；只有設定 `AGENTDESK_TELEMETRY_URL` 才會送出匿名的每日使用統計（「設定 › 隱私」會逐字顯示要送的內容，也可以關閉；設定 `DO_NOT_TRACK` 同樣會關閉）。意見回饋只能複製或存成檔案，不會送出。診斷紀錄不會包含你輸入的內容。
+安裝的版本每小時會問 GitHub 有沒有新版，也從那裡下載。「設定 › 更新」可以關掉檢查，`AGENTDESK_NO_UPDATE=1` 會完全關閉更新，`AGENTDESK_RELEASES_URL` 可以改用別的伺服器；自己從原始碼建置的版本不會查。AgentDesk 沒有自己的伺服器：只有設定 `AGENTDESK_TELEMETRY_URL` 才會送出匿名的每日使用統計（「設定 › 隱私」會逐字顯示要送的內容，也可以關閉；設定 `DO_NOT_TRACK` 同樣會關閉）。意見回饋只能複製或存成檔案，不會送出。診斷紀錄不會包含你輸入的內容。
 
 ## 授權
 

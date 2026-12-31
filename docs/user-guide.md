@@ -8,7 +8,7 @@ AgentDesk 是 Windows 11 x64 與 macOS（Apple Silicon，13 Ventura 以上）的
 
 **Windows**
 
-1. 解壓 `AgentDesk-<版本>-win-x64.zip` 到任意資料夾，例如 `%LOCALAPPDATA%\Programs\AgentDesk`。不需要系統管理員權限，也不寫登錄檔。
+1. 解壓 `AgentDesk-<版本>-win-x64.zip` 到任意資料夾，例如 `%LOCALAPPDATA%\Programs\AgentDesk`。不需要系統管理員權限。除非選用 Windows 通知（見「通知」），否則不寫登錄檔。
 2. 確認 `conpty\conpty.dll` 與 `conpty\x64\OpenConsole.exe` 跟執行檔放在一起。少了它們，Claude Code 的狀態回報會失效（見「限制」）。
 
 **macOS**
@@ -42,6 +42,8 @@ macOS 保留系統的紅綠燈按鈕，位置在左上角，拖曳上方列可�
 Agent 需要你時一定會播放提示音；你沒在看的 Agent 完成時也會。你沒在看那個 Agent 時，右下角會出現通知（5 秒，錯誤 8 秒），點一下就跳到那個 Agent。通知從右邊滑進來，左邊的色條代表狀態（紅色需要你、綠色完成）。AgentDesk Mac 版面的通知在右上角，舞台（Stage）版面在頂端列下面。系統設定要減少動態時（Windows 關掉「動畫效果」，macOS 打開「減少動態效果」），AgentDesk 所有的淡入、滑入與顏色漸變都直接顯示結果。內建兩段提示音，可在「設定 › 提醒（Alerts）」關閉、試聽，或在 `ui.json` 的 `sound_done`／`sound_blocked` 改成自己的 MP3。
 
 程式剛啟動就以錯誤結束時，通知會附上結束代碼和最後幾行輸出。
+
+想在別的程式裡工作時也看得到，到「設定 › 提醒（Alerts） › 通知顯示在（Show notifications in）」選「系統（Desktop）」，Agent 的提醒就改用 Windows 或 macOS 的通知，點一下會回到 AgentDesk 並跳到那個 Agent。可以先按「傳送測試通知」試試看；沒出現時，檢查系統的通知設定與勿擾模式。Windows 會替目前使用者在登錄檔登記一筆程式名稱（`HKCU\Software\Classes\AppUserModelId\org.agentdesk.AgentDesk`），不用 AgentDesk 之後可以刪掉；macOS 第一次會詢問權限。
 
 專注模式（見「版面」）的提醒方式不同：預設只亮視窗邊緣並播放提示音，不跳通知。
 
@@ -403,17 +405,21 @@ Classic 附有為它設計的主題（Phosphor Green／Phosphor Paper，另外�
 
 Ctrl+, 開啟，左側分成外觀（Look）、鍵盤（Keyboard，只有 macOS）、機器（Machines）、提醒（Alerts）、Mod（Mods）、更新（Updates）、隱私（Privacy）。每次修改都立即生效並儲存，沒有儲存鈕。
 
-- **外觀**：最上面是「介面語言」：跟隨系統、English、繁體中文、简体中文、日本語，選了立即套用；終端機裡的內容不翻譯。接著是版面與主題卡片（AgentDesk 隨附的 Midnight、Ember、Moss、Paper，加上 graphite、ink、moss、paper、atom one dark，以及隨附的 Dusk、Dawn、Phosphor Green、Phosphor Amber、Phosphor Paper；把同樣格式的主題檔放進 `%LOCALAPPDATA%\AgentDesk\themes\` 也會列出來，每個版面各自記住深色與淺色主題。排程、變色、建議主題與主題編輯器見下方「主題」）；「趣味版面（Fun layouts）」開關（見「趣味版面」）；選到終端機、舞台、Classic 版面時，各自多出幾列選項；整體縮放、介面文字大小（預設 15 px，覺得太小可以調大）、終端機字型與大小、行高、字寬、捲動速度；新終端機用的 shell、放開滑鼠就複製、keys.json、worktree 資料夾。
+設定是一個可以移動的視窗：按住空白處拖到旁邊，就能一邊改一邊看後面的變化，終端機照常可以用。按 Esc 或右上角的 ✕ 關閉，下次會開在同一個位置。新功能、意見回饋和歡迎頁也一樣能拖。
+
+- **外觀**：最上面是「介面語言」：跟隨系統、English、繁體中文、简体中文、日本語，選了立即套用；終端機裡的內容不翻譯。接著是目前的版面和它的選項，下面的「其他版面」點一下就換。再來是色彩模式與主題卡片（AgentDesk 隨附的 Midnight、Ember、Moss、Paper，加上 graphite、ink、moss、paper、atom one dark，以及隨附的 Dusk、Dawn、Phosphor Green、Phosphor Amber、Phosphor Paper；把同樣格式的主題檔放進 `%LOCALAPPDATA%\AgentDesk\themes\` 也會列出來，每個版面各自記住深色與淺色主題。排程、變色、建議主題與主題編輯器見下方「主題」）；「趣味版面（Fun layouts）」開關（見「趣味版面」）；選到終端機、舞台、Classic 版面時，各自多出幾列選項；整體縮放、介面文字大小（預設 15 px，覺得太小可以調大）、終端機字型與大小、行高、字寬、捲動速度；新終端機用的 shell、放開滑鼠就複製、keys.json、worktree 資料夾。
 - **鍵盤**：macOS 的 Option 鍵要當 Alt 還是輸入字元（見「快速鍵」）。
-- **機器**：遠端機器清單與「新增機器（Add a machine）」。
-- **提醒**：提示音開關與試聽、右下角通知開關，以及專注模式的提醒方式（「專注模式（In focus mode）」：邊緣發光、發光 + 音效、照常）。
+- **機器**：遠端機器清單；「新增機器（Add a machine）」在右上角。
+- **提醒**：提示音開關與試聽、通知開關、通知顯示在程式內還是系統，以及專注模式的提醒方式（「專注模式（In focus mode）」：邊緣發光、發光 + 音效、照常）。
 - **Mod**：啟用或停用 mod、看錯誤、重新載入。
-- **更新**：AgentDesk 與 agent-host 的版本、「新功能（What's new）」（更新後第一次啟動會自動顯示一次）、「立即檢查（Check now）」。AgentDesk 沒有內建的更新伺服器，設定環境變數 `AGENTDESK_RELEASES_URL` 後才會檢查，也才看得到「更新方式（Update mode）」：
+- **更新**：AgentDesk 與 agent-host 的版本、「新功能（What's new）」（更新後第一次啟動會自動顯示一次）、「立即檢查（Check now）」。新版來自 GitHub 上的 release。「更新方式（Update mode）」有三種：
   - 「自動（Automatic）」：每小時檢查並下載，右下角提示後按「重新啟動以更新（Restart to update）」換版，或下次結束時換。
   - 「只通知（Notify only）」：每小時檢查，有新版時提示；下載與重新啟動都由你按。
   - 「關閉（Off）」：按「立即檢查」時才檢查。
 
-  環境變數 `AGENTDESK_NO_UPDATE=1` 會完全關閉更新。agent-host 可以單獨更新，終端機裡的程式不會中斷。
+  agent-host 跟著 AgentDesk 一起更新，終端機裡的程式不會中斷。0.4.2 以前的版本不會自己檢查，要手動換一次新版。自己從原始碼建置的版本也不檢查。
+
+  環境變數 `AGENTDESK_NO_UPDATE=1` 會完全關閉更新；`AGENTDESK_RELEASES_URL` 改用你自己的更新伺服器（做法見 repo 的 `docs/release.md`），這時 agent-host 也可以單獨更新。
 - **隱私**：使用統計的開關，以及「我們傳送的內容（What we send）」逐字顯示會送出的內容。只有設定 `AGENTDESK_TELEMETRY_URL` 時才會送出；`DO_NOT_TRACK` 或 `AGENTDESK_TELEMETRY=0` 會關閉這一次執行。
 
 左下的「傳送意見回饋（Send feedback）」開一個草稿視窗，草稿最後會附上 AgentDesk 與作業系統的版本。草稿不會自己送出：按「複製（Copy）」複製，或按「存成檔案（Save to file）」存到資料夾的 `feedback`（見「資料位置」），再用你習慣的方式寄出。

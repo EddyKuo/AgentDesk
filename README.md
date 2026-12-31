@@ -36,7 +36,7 @@ They talk over a local channel limited to your own user account: a named pipe on
 - **Keeps running in the background.** Closing the window only disconnects; reopening reattaches with a snapshot followed by live updates.
 - **Spaces, tabs and splits.** A space is a place you work in, usually a repo. It holds tabs, and each tab splits right or down, zooms, and swaps panes by drag. The host keeps the layout, so it comes back when you reopen, in every window.
 - **Trustworthy agent status.** Process state and agent state are shown separately. Agent state comes only from structured reports: OSC 7501 from Claude Code 2.1.295 and later (no setup needed), and `agentctl hook` for Codex CLI. Without a trusted source the state is Unknown; AgentDesk never guesses from screen text. When the shell shows its prompt again, the agent's status is cleared.
-- **Attention and notifications.** An agent that needs you always plays a sound. An agent you are not watching that finishes is marked Done and shows a toast; click it to jump there. Sounds and toasts can be turned off separately.
+- **Attention and notifications.** An agent that needs you always plays a sound. An agent you are not watching that finishes is marked Done and shows a notification, in the window's corner or through Windows or macOS; click it to jump there. Sounds and notifications can be turned off separately.
 - **Shell picker.** The sidebar's "+" lists the shells found on the machine: PowerShell 7, Windows PowerShell, Command Prompt and each WSL distribution on Windows; your login shell and `/etc/shells` on macOS.
 - **Folder tracking.** AgentDesk adds a prompt hook to PowerShell, Command Prompt, WSL bash, zsh and bash, so `cd` updates the space name, the branch and the Files/Changes panels.
 - **Files and Changes panels.** A file tree with git status and a read-only preview, and the uncommitted changes with diffs and commit.
@@ -50,7 +50,7 @@ They talk over a local channel limited to your own user account: a named pipe on
 - **Themes and mods.** AgentDesk's own themes plus herdr's and themes made for the layouts. Appearance can switch between light and dark on a schedule (fixed times or sunrise and sunset from a latitude you type in; no network, no location service). A theme editor copies a theme, previews every change live and checks contrast. Mods are written in C++ (`mod.dll` on Windows, `mod.dylib` on macOS) and add commands, panels and notifications.
 - **Interface languages.** English, Traditional Chinese, Simplified Chinese and Japanese: Settings › Look › Language, applied at once. Terminal output is not translated.
 - **Paste anything.** Paste text, files copied in Explorer or Finder (as quoted paths), and pictures such as screenshots (saved as PNG and pasted as a path, which Claude Code and Codex attach as an image).
-- **Updates without losing terminals.** AgentDesk can update itself, and agent-host can update on its own: the new host takes over every terminal and the programs in them keep running. There is no built-in update server: set `AGENTDESK_RELEASES_URL` to enable checks, then choose automatic, notify only or off in Settings › Updates.
+- **Updates without losing terminals.** AgentDesk can update itself, and agent-host can update on its own: the new host takes over every terminal and the programs in them keep running. New versions come from this repository's GitHub releases; choose automatic, notify only or off in Settings › Updates.
 
 The shortcuts above are the Windows ones; on macOS use Cmd in place of Ctrl.
 
@@ -65,7 +65,7 @@ A step-by-step manual with screenshots is in [docs/manual/README.md](docs/manual
 
 ### Windows
 
-1. Unzip `AgentDesk-<version>-win-x64.zip` anywhere, for example `%LOCALAPPDATA%\Programs\AgentDesk`. No administrator rights and no registry writes.
+1. Unzip `AgentDesk-<version>-win-x64.zip` anywhere, for example `%LOCALAPPDATA%\Programs\AgentDesk`. No administrator rights. The registry is left alone unless you choose Windows notifications, which need one entry with the app's name for your user.
 2. Keep `conpty\conpty.dll` and `conpty\x64\OpenConsole.exe` next to the executables. This is the bundled ConPTY: the one built into Windows drops the reply to the status query, so without it Claude Code reports no status and agent-host cannot update on its own.
 3. Run `agent-ui.exe`. It starts `agent-host.exe` in the background; the first start opens a welcome page.
 
@@ -200,7 +200,7 @@ One source tree serves both platforms. Shared code has no platform `#ifdef`s: wh
 
 ## Privacy and network
 
-AgentDesk has no default server. It checks for updates only when `AGENTDESK_RELEASES_URL` is set (`AGENTDESK_NO_UPDATE=1` turns updates off altogether), and sends anonymous daily usage counts only when `AGENTDESK_TELEMETRY_URL` is set (Settings › Privacy shows exactly what would be sent and turns it off; `DO_NOT_TRACK` also turns it off). Feedback is copied or saved to a file, never sent. Diagnostic logs never contain what you type.
+An installed copy asks GitHub once an hour whether there is a newer release, and downloads it from there. Settings › Updates turns that off, `AGENTDESK_NO_UPDATE=1` turns updates off altogether, `AGENTDESK_RELEASES_URL` names another server, and a build from source never asks. AgentDesk has no server of its own: it sends anonymous daily usage counts only when `AGENTDESK_TELEMETRY_URL` is set (Settings › Privacy shows exactly what would be sent and turns it off; `DO_NOT_TRACK` also turns it off). Feedback is copied or saved to a file, never sent. Diagnostic logs never contain what you type.
 
 ## License
 

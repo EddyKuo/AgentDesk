@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.12 | 2026-12-31 | 提醒可以改走作業系統的通知（7.5、ADR-52）。設定、What's new、意見回饋與歡迎頁改成可以拖著走的視窗，不再擋住後面的終端機；設定頁重畫成卡片（7.8、7.15）。安裝的版本預設從 GitHub release 更新（5.1、ADR-51） |
 | 3.11 | 2026-12-31 | 依 herdr 的更新再補六項：agent-host 從登入環境啟動，不沿用啟動者的環境變數（3.1、ADR-48）；新終端機一開始就是面板的實際大小（4.3、7.4）；更新方式可選自動、只通知、關閉，`AGENTDESK_NO_UPDATE` 可整個關掉（5.1）；分頁列放不下時顯示兩側各隱藏幾個（7.3）；還沒有根紀錄時，等待回答的子紀錄代表整個終端機（3.5）；版面的 `veil` 與 `focus_lone`、唯讀面板的斜線（7.2、7.3）。`ui.json` 有欄位型別不對時，`telemetry` 與 `updates` 仍照檔案的值（7.8） |
 | 3.10 | 2026-12-31 | 修正打一個字就自己送出 Enter（7.9「按鍵重複」）：Windows 上只有系統送來的重複按鍵才算重複。依 herdr 的更新補上：程式查詢 win32-input-mode 時回報開關狀態（7.9）、Shift＋點擊延伸選取（7.9）、picker 的多詞搜尋與名稱（7.6）、`agent.select:<n>`（7.6）、剩一個面板時解除放大（7.4）。host 的快照等游標回來再發布，最多 100 ms（3.3） |
 | 3.9 | 2026-12-09 | 新增半透明視窗（7.27、ADR-47）：設定 › Look 的「Translucent window」與不透明度，側欄、分頁列和終端機透出模糊的桌面。只有 Windows；視窗在建立時決定能不能半透明，從不透明打開要重開 AgentDesk 才生效 |
@@ -208,6 +209,7 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 | `mods/` | UI | mod（7.14） |
 | `programs.json`、`programs.error` | UI | 程式表的覆蓋（7.11） |
 | `window.json` | UI | 視窗位置與大小（7.1） |
+| `windows.json` | UI | 設定與意見回饋視窗上次放的位置（7.15） |
 | `feedback/` | UI | 存檔的意見回饋 |
 | `telemetry/` | UI | 使用統計的報告（5.3） |
 | `ui-crash.txt` | UI | 崩潰紀錄（訊號或例外與呼叫堆疊） |
@@ -402,7 +404,7 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 
 實作在 `libs/ui/src/updates.cpp`，系統相關部分在 `updates_win.cpp`、`updates_posix.cpp`。
 
-- **啟用條件**：設了 `AGENTDESK_RELEASES_URL`，而且執行中的是發布包安裝的版本：Windows 以執行檔旁有 `THIRD_PARTY_NOTICES.md` 判斷（只有 zip 裡有），macOS 是 `AgentDesk.app` 且 `Contents/Resources` 有它。建置資料夾永遠不更新。
+- **啟用條件**：執行中的是發布包安裝的版本：Windows 以執行檔旁有 `THIRD_PARTY_NOTICES.md` 判斷（只有 zip 裡有），macOS 是 `AgentDesk.app` 且 `Contents/Resources` 有它。建置資料夾永遠不更新。
 - **更新方式**（`ui.json` 的 `updates`，設定 › Updates）：
 
   | 值 | 定時檢查 | 下載 | 安裝 |
@@ -414,7 +416,9 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
   三種方式都能按「Check now」（`app.check_updates`）檢查；下載是 `app.download_update`，失敗時同一個按鈕變成重試。改成 `notify` 或 `off` 時，還沒下載完的自動下載會停下來。從 `off` 改回其他兩種時馬上檢查一次。
 - **`AGENTDESK_NO_UPDATE`**：有值而且不是 `0` 或 `false` 時，不檢查、不下載、不安裝，也不更新 agent-host；給用套件管理工具安裝的人用。設定頁會寫明是它關掉的。
 - **時程**：啟動 10 秒後檢查，之後每小時一次，失敗 30 分鐘後重試。
-- **manifest**：`<url>/app/latest.json` = `{version, targets:{"windows-x86_64"|"darwin-aarch64":{url, sha256}}}`；`core/latest.json` 同格式，給 agent-host，只接受協定世代相同的版本。
+- **去哪裡查**（ADR-51）：預設讀 GitHub 上最新 release 的 `latest.json`（`https://github.com/EddyKuo/AgentDesk/releases/latest/download/latest.json`，CMake 的 `AGENTDESK_RELEASE_MANIFEST_URL` 可以改，設成空的就沒有預設）。設了 `AGENTDESK_RELEASES_URL` 時改讀那個伺服器的 `app/latest.json` 與 `core/latest.json`。GitHub 的 release 檔名不能有 `/`，所以只有一個檔，也不另外查 agent-host：zip 會一起帶來。建置資料夾只有在設了 `AGENTDESK_RELEASES_URL` 時才查，而且只查 agent-host。
+- **manifest**：`{version, targets:{"windows-x86_64"|"darwin-aarch64":{url, sha256}}}`，由 `scripts/release_manifest.sh` 在發布時產生。`core/latest.json` 同格式，只接受協定世代相同的版本。
+- **傳輸**：manifest 走 https 時，下載網址也必須是 https，curl 只跟隨 https 的重新導向。sha256 和 zip 放在同一個 release，擋得住下載損壞，擋不住有人拿到發布權限；程式還沒有簽章（12.1）。
 - **流程**：
   1. 用系統的 curl 下載到 `<安裝>.download`，比對 sha256，用系統的 tar 解壓（zip 裡是 `AgentDesk-<版本>-win-x64/` 或 `AgentDesk-<版本>-macos-arm64/AgentDesk.app`）。
   2. 確認解出的 agent-ui `--version` 相符，改名為 `<安裝>.new` 並寫入 `<安裝>.new.json`。
@@ -575,7 +579,9 @@ sequenceDiagram
 - **提醒的內容**：`sounds` 開啟時播放提示音（Needs you 用 `request.mp3`、完成用 `done.mp3`，或 `sound_blocked`、`sound_done` 指定的 MP3；檔案不在時播系統聲音）；收起的分頁回到分頁列；沒在看而且 `toasts` 開啟時，右下角跳出通知「<標題> needs you／finished」加「<space> / <分頁>」，點了跳到該面板。
 - **通知**：340×72，右下角堆疊，顯示 5 秒（Needs you 與 Working 8 秒）。另外，程式啟動 2 秒內以非 0 結束（127 不限時間）時顯示「Terminal failed to start」10 秒，附 exit code 與最後 5 行。
 - 分頁與 space 顯示其中最緊急的等級；Agents 清單依等級、最後變動時間、建立時間排序。
-- 不使用作業系統的通知中心。
+- **系統通知**（`notifications: system`，ADR-52）：上面的提醒改由 Windows 或 macOS 顯示，內容相同，不附聲音，提示音照舊由 AgentDesk 播放。點通知會把視窗叫到最前面並跳到那個 Agent；每次執行最多記住 256 則，更舊的會收回。其他訊息（命令失敗、更新提示等）仍在視窗角落。Windows 或 macOS 不讓顯示時，原因會寫在角落通知裡。設定 › Alerts 的「Send a test notification」（`app.test_notification`）可以先試。
+  - Windows：以 WinRT 的 toast 顯示。Windows 需要一個有名稱的程式識別，所以第一次用到時在 `HKCU\Software\Classes\AppUserModelId\org.agentdesk.AgentDesk` 寫入 `DisplayName`；沒選系統通知就不寫。程式本身不套用這個識別，否則工作列上釘選的圖示會和視窗分開。
+  - macOS：用 `UNUserNotificationCenter`，第一次會詢問權限；只有從 `AgentDesk.app` 啟動才能用。
 
 ### 7.6 命令
 
@@ -588,7 +594,7 @@ sequenceDiagram
 | 分頁與 space | `tab.rename`、`space.rename`、`tab.close`（最後一個分頁先問「Close space?」）、`space.close`（先確認）、`space.move:<n>`、`tab.goto`、`tab.move:left\|right`、`tab.settle`、`tab.unsettle`、`tab.next\|prev`、`tab.select:<n>`、`space.next\|prev`、`space.select:<n>`、`panel[:files\|changes]` |
 | Agent | `agent.next\|prev`、`agent.select:<n>`（同一個順序的第 n 個，從 1 起算；沒有那一個時不動作）、`agent.focus:<id>`、`agent.peek:<id>`、`agent.keep:<id>`（子 Agent 開成面板） |
 | worktree | `worktree.new`、`worktree.open`、`worktree.open_at`、`worktree.remove`（主 checkout 拒絕；有未提交的變更或子模組有未推送的 commit 時警告）、`worktree.remove_now\|remove_force` |
-| 程式與視窗 | `app.picker`、`app.palette`、`app.help`、`app.settings[:頁]`、`app.zoom_in\|out\|reset`、`app.keys`、`app.reset`（`keys.json` 改名為 `keys.json.aside`，回到 workspace 版面）、`app.exit_all`、`app.welcome`、`app.whats_new`、`app.feedback`、`app.check_updates`、`app.download_update`、`app.update`、`app.update_core`、`app.hide`、`app.hide_others`（macOS）、`window.minimize\|maximize\|close`、`machine.add`、`sidebar.toggle`、`sidebar.rail`、`details.toggle`、`theme:<id>`、`overlay.close` |
+| 程式與視窗 | `app.picker`、`app.palette`、`app.help`、`app.settings[:頁]`、`app.zoom_in\|out\|reset`、`app.keys`、`app.reset`（`keys.json` 改名為 `keys.json.aside`，回到 workspace 版面）、`app.exit_all`、`app.welcome`、`app.whats_new`、`app.feedback`、`app.test_notification`、`app.check_updates`、`app.download_update`、`app.update`、`app.update_core`、`app.hide`、`app.hide_others`（macOS）、`window.minimize\|maximize\|close`、`machine.add`、`sidebar.toggle`、`sidebar.rail`、`details.toggle`、`theme:<id>`、`overlay.close` |
 | 版面與 mod | `layout:<名稱>`、`layout.switch`、`layout.clone`、`layout.reset`、`layout.toggle\|show\|hide\|resize\|select`、`mod.clone`、`mods.reload`、`mods.folder`、`mod:<mod>:<命令>` |
 
 **命令面板**：寬 620、距頂端 60 px。內容依序是具名項目、每個主題、每個版面、其餘命令、mod 的命令。模糊比對：每個字母 +1、在字首 +6、連續字母 +3×長度、每個間隔 −0.3、標題每個字 −0.02；群組與命令名稱的備用比對少 4 分。沒有輸入時先列最近用過的 5 個（記 20 個），再依群組列出。
@@ -659,7 +665,8 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 | `copy_on_select` | true | 放開即複製 |
 | `worktree_dir` | 空 | 空的時候是家目錄的 `.agentdesk/worktrees` |
 | `sounds`、`sound_done`、`sound_blocked` | true、空、空 | 提示音 |
-| `toasts` | true | Agent 提醒的角落通知 |
+| `toasts` | true | Agent 提醒的通知 |
+| `notifications` | in_app | 通知顯示在哪裡：in_app（視窗角落）、system（作業系統，7.5） |
 | `option_as_alt` | auto | macOS：auto、on、off、left、right |
 | `machines` | [] | `{name, target, ctl}` |
 | `mods_enabled` | [] | 啟用的 mod |
@@ -674,14 +681,14 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 
 另外還讀寫舊版的 `sidebar`、`sidebar_width`、`spaces_share`、`panel_width`、`theme`（只用來轉換）。
 
-**設定頁**：
+**設定視窗**：最大 920×740（高不超過視窗的 86%），左邊 188 px 的頁面清單（視窗窄於 700 px 時 144 px），右邊是內容，最寬 736 px。每一頁由幾組「標題加卡片」組成，卡片裡一列一個設定，列高至少 44 px；文字剩不到 130 px 時，控制項換到文字下面。每頁記住自己的捲動位置。顏色由主題推算（`libs/ui/src/settings_palette.cpp`），深色、淺色主題都不用另外指定。`app.settings:<頁>` 在視窗已經開著時會移到最前面並切到那一頁。視窗怎麼移動見 7.15。
 
 | 頁 | 內容 |
 |---|---|
-| Look | 版面卡片；外觀（系統、淺色、深色）與每個版面的深淺主題卡片；縮放、介面文字、終端機字型、字級、字重、行高、格寬、捲動速度、介面字型；預設 shell、放開即複製、編輯 keys.json 與錯誤列表、worktree 資料夾 |
+| Look | 語言；目前的版面（大圖、名稱與它自己的選項）、提示卡、好玩的版面；其他版面（小圖，點了就換）；外觀（系統、淺色、深色、排程）、視窗按鈕、半透明、依狀態染色；每個版面的深淺主題；縮放、介面文字、終端機字型、字級、字重、行高、格寬、捲動速度、介面字型；預設 shell、放開即複製、編輯 keys.json 與錯誤列表、worktree 資料夾 |
 | Keyboard | 只在 macOS：Option 鍵的五種設定 |
-| Machines | 這台電腦與 agent-host 版本；每台機器的狀態、版本、改名、移除（移除後那台的終端機照常執行）；Add a machine |
-| Alerts | 提示音開關、通知開關（Show notes），兩種提示音的試聽 |
+| Machines | 這台電腦與 agent-host 版本；每台機器的狀態、版本、改名、移除（移除後那台的終端機照常執行）；標題列上的「Add a machine」 |
+| Alerts | Sounds：提示音開關、兩種提示音的試聽。Notifications：通知開關、顯示在程式內或系統、傳送測試通知、專注模式的提醒方式 |
 | Mods | 每個 mod 一個開關與說明；打開前先說明權限，按「Turn on」才啟用；錯誤顯示在該 mod 下面；重新載入、開啟 mods 資料夾 |
 | Updates | AgentDesk 的版本、狀態、What's new、檢查與重新啟動；agent-host 的版本與「Update agent-host」 |
 | Privacy | 使用統計開關；「What we send」逐字顯示會送出的內容 |
@@ -752,12 +759,20 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 
 ### 7.15 對話框與其他畫面
 
+**可移動的視窗**（`apps/desktop/float_window.cpp`）：設定、What's new、意見回饋、歡迎頁。它們不壓暗也不擋住後面，終端機、側欄與分頁照常可以用。
+
+- 在任何沒有控制項的地方按住就能拖，移動超過 4 px 才算拖曳。視窗至少有 48 px 留在畫面裡，上緣不會跑到畫面外。
+- 最後按到的在最上面；角落通知、選單與對話框在它們之上。
+- Esc 只關正在使用的那一個，而且先離開輸入框或關掉展開的清單。點視窗外面、切換版面都不會關掉它。關掉後鍵盤回到終端機。
+- 設定與意見回饋記住放開時的位置（`windows.json`，以 100% DPI 的座標存），其他兩個每次置中。
+- 確認、改名、新增機器、主題編輯器、說明等仍是對話框，會擋住後面。
+
 | 畫面 | 內容 |
 |---|---|
 | 快捷鍵說明（`app.help`） | 640×520，依 spaces、tabs、panes、agents、terminal、window 分組列出所有按鍵，可篩選 |
 | 啟動器（`agent.new`） | 資料夾、名稱（選填）、機器（有遠端機器時）；每個 profile 一列，按 1～9 直接啟動；New git worktree…；說明「在 agent-host 裡執行，關掉視窗也會繼續」 |
 | 改名 | 寬 380，用於分頁、space、面板與 mod.clone；清空就回到自動名稱 |
-| What's new | 更新後第一次啟動顯示一次（`seen_version`），內容是固定的條列（不分平台） |
+| What's new | 寬 560，高度依內容，太長時捲動；更新後第一次啟動顯示一次（`seen_version`），內容是固定的條列（不分平台） |
 | Send feedback | 680×650；只有 Copy 與 Save to file（`feedback/feedback-<時間>.md`），草稿附上版本、作業系統與版面 |
 | 確認 | 關閉 space、移除 worktree |
 | 結束並停止全部（`app.exit_all`） | 列出執行中的 session，確認後請 host 停止全部並結束 |
@@ -1039,7 +1054,8 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 | mod | 沒有沙盒，以使用者權限執行；只載入已啟用的 mod，啟用前說明權限；範例預設不啟用 |
 | 診斷紀錄 | host.log 與 ui-crash.txt 只記 ID、事件類型、錯誤碼、耗時與資源數，不記輸入文字或完整環境變數；損毀的設定紀錄只記檔名與位置 |
 | Agent 的登入 | 由 CLI 自己處理；AgentDesk 不複製 token、不繞過權限確認，`agentctl hook` 也不代替使用者回答 |
-| 網路 | 只有設了 `AGENTDESK_RELEASES_URL`、`AGENTDESK_TELEMETRY_URL` 才連線；下載檔比對 sha256 與 `--version`；意見回饋不自動送出 |
+| 網路 | 安裝的版本每小時向 GitHub 查一次新版（5.1），設定 › Updates 或 `AGENTDESK_NO_UPDATE` 可以關掉，建置資料夾不查；下載檔比對 sha256 與 `--version`。設了 `AGENTDESK_TELEMETRY_URL` 才送使用統計；意見回饋不自動送出 |
+| 登錄檔（Windows） | 只在使用系統通知時寫一筆目前使用者的顯示名稱（7.5） |
 | 歷史 | 只在記憶體；host 重啟後不恢復畫面，不寫磁碟 transcript |
 
 ## 9. Windows 與 macOS 的差異
@@ -1064,6 +1080,7 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 | 程式資源 | 執行檔旁的 `fonts\`、`sounds\`、`programs\`、`themes\`、`mods\` | `AgentDesk.app/Contents/Resources/` |
 | 更新 | `windows-x86_64`；PowerShell 重開 | `darwin-aarch64`；`/bin/sh` 加 `open` 重開 |
 | 打包 | zip（含 `conpty\`） | `.app`（ad-hoc 簽章）加 zip |
+| 系統通知 | WinRT toast，要在 HKCU 登記名稱 | `UNUserNotificationCenter`，第一次詢問權限 |
 | 半透明視窗 | DirectComposition＋acrylic 模糊（7.27） | 還沒有，設定不出現 |
 | 只有一邊有的 | WSL 發行版、隨附 ConPTY、Ctrl+Esc 攔截 | 設定 › Keyboard、⌘H／⌥⌘H |
 
@@ -1164,6 +1181,8 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-46 | 介面多語系，翻譯內建在 agent-ui（2026-12-01） | 使用者要求英文、繁中、簡中、日文，在介面上選了就換。翻譯表用一份 CSV（試算表能直接編輯，git diff 看得懂），建置時編進執行檔，所以不會缺檔；資料夾的 `lang/*.json` 可以覆蓋，改字不必重建。ImGui 元件的 id 原本由標籤文字算出來，換語言會讓 id 改變（彈出視窗關掉、狀態遺失、兩個標籤譯成同一個字時衝突），所以標籤一律用 `文字###key`。key 用字串加 ctest 檢查，不用產生 enum：少一個建置工具，改譯文只重編一個檔。英文是原文，畫面和之前完全相同；herdr 只有英文，其他語言是 AgentDesk 自己的延伸（ADR-15 的例外）。代價：key 打錯要到跑 ctest 才知道 |
 | ADR-47 | 半透明視窗用 DirectComposition，啟動時決定（2026-12-09） | 使用者要求加上半透明效果。考慮過的做法：(1) `DwmExtendFrameIntoClientArea` 加上 HWND swap chain：flip model 的 HWND swap chain 不理會 alpha，畫面還是不透明；(2) 分層視窗（`WS_EX_LAYERED`）：整個視窗一起變淡，文字也跟著淡，而且和 DX11 flip model 不相容；(3) DirectComposition swap chain 加系統模糊，也就是 herdr 的 GPUI 外殼的做法，選這個。執行中切換 swap chain 時，舊的 HWND swap chain 最後一格會留在 composition visual 下面，實測整片不透明，所以改成視窗建立時決定，不透明的視窗打開設定後要重開。不透明的視窗完全不走新路徑，截圖與 QA 工具照舊。模糊用的 `SetWindowCompositionAttribute` 沒有公開文件，找不到時只透明、不模糊。代價：從不透明打開要重開；macOS 還沒做；半透明時拖拉視窗邊緣，畫面會暫時拉伸到下一格畫好；高對比、亮色桌面下的可讀性要人工驗收。7.27 |
 | ADR-48 | agent-host 從登入環境啟動（2026-12-31） | host 的環境會傳給它之後開的每個終端機，但啟動它的可能是任何程式：在 Claude Code 裡執行 `agentctl` 時帶起來的 host，會讓所有終端機都帶著 `CLAUDE_CODE_*`；在啟用虛擬環境的 shell 裡啟動也一樣。照 herdr-core 的做法改成從登入環境啟動，只保留 AgentDesk 自己的設定與代理伺服器設定。和 herdr 的差異：(1) 經 ssh 啟動時，不另外合併呼叫者的環境；(2) 沒有「用目前 shell 的環境啟動 host」的命令，需要的變數請設在使用者環境變數或 shell 設定檔；(3) macOS 沒有補 `LANG` 預設值（終端機啟動時已經處理，3.6），也沒有處理 launchd coalition。代價：macOS 啟動 host 前要先跑一次登入 shell，設定檔慢時會多等，上限 5 秒 |
+| ADR-51 | 安裝的版本預設從 GitHub release 更新（2026-12-31） | 使用者問能不能用 GitHub 的 release 更新。更新流程原本就完整，只是沒有預設伺服器（ADR-18），一般使用者等於收不到新版。改成預設讀最新 release 附的 `latest.json`，由 `release.yml` 產生。取代 ADR-18 裡「更新沒有預設伺服器」的部分，使用統計仍然沒有。考慮過：(1) 用 GitHub Pages 放 `app/latest.json`，不必改程式，但多一個要維護的地方，也可能和 release 對不上；(2) 呼叫 GitHub 的 releases API，匿名呼叫有次數限制，回傳的也不是我們的格式。代價：安裝的版本會定時連 GitHub；0.4.2 以前的版本沒有這個網址，要手動換一次；沒有簽章，信任建立在 GitHub 帳號與 https 上 |
+| ADR-52 | 系統通知是選項，不是預設（2026-12-31） | herdr 加了作業系統通知，使用者要求跟進。預設維持視窗角落，因為系統通知在 Windows 要寫登錄檔、在 macOS 要權限。和 herdr 的差異：Windows 上不把識別套用到整個程式，只交給通知使用，避免視窗和釘選在工作列的圖示分開；登錄檔到真的要用時才寫 |
 
 ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提到的「設計文件 2.4」等章節編號是 v2.21 的，對照舊版 `docs/archive/AgentDesk_Design_v2.21.md`。
 
@@ -1182,7 +1201,8 @@ ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提�
 | hook 漏報狀態轉換 | 顯示來源與經過時間；不把舊狀態當成現況 |
 | mod 沒有沙盒 | 只載入已啟用的 mod，啟用前說明；當掉就停用 |
 | 交接依賴隨附 ConPTY 的內部結構 | 讀 HPCON 前檢查型別；升級 ConPTY 時重新確認；ready 之前任何失敗都由舊 host 接回 |
-| 更新或統計連到不該連的伺服器 | 沒有預設網址；下載檔比對 sha256 與 `--version` |
+| 更新或統計連到不該連的伺服器 | 更新只連這個 repo 的 GitHub release 或使用者指定的伺服器，統計沒有預設網址；下載檔比對 sha256 與 `--version` |
+| 有人冒用發布權限，把惡意版本推給安裝的版本 | 目前只靠 GitHub 帳號與 tag 的權限管理；sha256 和 zip 在同一個 release，擋不住這種情況。要真的擋下來，需要程式碼簽章，或用另外保管的金鑰簽 manifest |
 | 兩個平台的程式在一邊改了另一邊沒編譯 | 共用程式沒有平台判斷，兩邊都會編譯；`*_win.cpp` 只在 Windows 編譯，合併前要在 Windows 上建置並跑全部測試 |
 
 ### 12.2 待人工驗收
@@ -1193,6 +1213,8 @@ ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提�
 | macOS | 注音輸入（組字顯示、選字窗位置、組字中的按鍵不送進程式）、Option 鍵的五種設定、實際的 Claude Code／Codex 狀態顯示、Retina 與外接螢幕之間移動、紅綠燈位置與拖曳上方列、通知音效、mod 啟用、實際 ssh 連線 |
 | macOS | 實際視窗裡各版面頂端列與紅綠燈的位置（含 Focus）、新版面的快捷鍵、減少動畫與增加對比 |
 | Windows | 半透明視窗（7.27）：亮色與深色桌布下各主題的可讀性、高對比模式、多螢幕間拖曳、拖拉邊緣時的畫面 |
+| Windows、macOS | 系統通知（7.5）：點通知回到視窗與那個 Agent、勿擾模式、macOS 的權限詢問 |
+| Windows、macOS | 從 GitHub release 更新（5.1）：要等第一個附有 `latest.json` 的 release 發布後才能實測 |
 
 ### 12.3 待決事項
 
