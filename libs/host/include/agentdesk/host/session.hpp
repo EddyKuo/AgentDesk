@@ -33,6 +33,7 @@ struct SessionConfig {
     terminal::VtEngineOptions engine;
     std::chrono::milliseconds snapshot_interval{8};       // UI updates are coalesced, VT bytes never
     std::chrono::milliseconds interrupt_grace{5000};      // design doc 3.2
+    std::chrono::milliseconds cursor_hide_grace{100};     // a shorter cursor hide is not shown
     std::size_t output_queue_limit = 8u * 1024u * 1024u;  // design doc 3.3: 8 MiB, then backpressure
 };
 
@@ -197,6 +198,8 @@ private:
     void refresh_agent_from_engine();
     void queue_pty_bytes(std::string bytes);
     void publish(bool force);
+    // While a hidden cursor may still be part of a redraw: when publishing may go ahead.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> cursor_hold_until() const;
     void publish_info();
     // Adds a timeline mark when the agent or process state changed; state_mutex_ held.
     void note_state_locked();
@@ -244,6 +247,10 @@ private:
     std::uint64_t published_seq_ = 0;                  // actor thread only
     std::chrono::steady_clock::time_point last_publish_{};
     std::optional<std::chrono::steady_clock::time_point> interrupt_deadline_;
+    // Since when the program has kept its cursor hidden (actor thread only). A short hide is how
+    // ConPTY and full-screen programs bracket every redraw; publishing in the middle of one makes
+    // the cursor flash at random. Such a snapshot waits until the cursor is back or the grace ends.
+    std::optional<std::chrono::steady_clock::time_point> cursor_hidden_since_;
     mutable std::condition_variable exit_cv_;
 
     std::thread writer_;

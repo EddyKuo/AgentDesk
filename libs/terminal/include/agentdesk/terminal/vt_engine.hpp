@@ -199,6 +199,7 @@ public:
 
     [[nodiscard]] ScreenSnapshot snapshot() const;
     [[nodiscard]] std::uint64_t seq() const noexcept { return seq_; }
+    [[nodiscard]] const CursorState& cursor() const noexcept { return cursor_; }
     [[nodiscard]] std::size_t pending_utf8_bytes() const noexcept { return utf8_carry_.size(); }
     [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
     [[nodiscard]] const std::deque<HistoryLine>& history() const noexcept { return history_; }

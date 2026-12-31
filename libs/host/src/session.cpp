@@ -68,8 +68,11 @@ void Session::wake_actor() {
 
 void Session::wait_for_work(bool& root_exited) {
     std::optional<Clock::time_point> wake_at;
-    if (engine_->seq() != published_seq_)
+    if (engine_->seq() != published_seq_) {
         wake_at = last_publish_ + config_.snapshot_interval;
+        if (const auto held = cursor_hold_until(); held && *held > *wake_at)
+            wake_at = held;
+    }
     if (interrupt_deadline_)
         wake_at = wake_at ? std::min(*wake_at, *interrupt_deadline_) : *interrupt_deadline_;
     {
@@ -531,6 +534,14 @@ void Session::publish(bool force) {
     const auto now = Clock::now();
     if (!force && now - last_publish_ < config_.snapshot_interval)
         return;
+    if (!force) {
+        if (engine_->cursor().visible)
+            cursor_hidden_since_.reset();
+        else if (!cursor_hidden_since_)
+            cursor_hidden_since_ = now;
+        if (const auto held = cursor_hold_until(); held && now < *held)
+            return;  // probably the middle of a redraw; wait_for_work wakes us at `held`
+    }
     auto snap = std::make_shared<const terminal::ScreenSnapshot>(engine_->snapshot());
     published_seq_ = engine_->seq();
     last_publish_ = now;
@@ -542,6 +553,12 @@ void Session::publish(bool force) {
     }
     if (listener_.on_snapshot)
         listener_.on_snapshot(std::move(snap));
+}
+
+std::optional<Clock::time_point> Session::cursor_hold_until() const {
+    if (!cursor_hidden_since_ || engine_->cursor().visible)
+        return std::nullopt;
+    return *cursor_hidden_since_ + config_.cursor_hide_grace;
 }
 
 void Session::note_state_locked() {
