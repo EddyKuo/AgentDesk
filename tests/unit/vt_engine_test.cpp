@@ -443,3 +443,22 @@ TEST(VtEngine, ShellPromptOsc133DropsEveryRecord) {
         EXPECT_EQ(e.status().root(), nullptr) << state;
     }
 }
+
+// A program's scroll region can lie below the last row of a window made lower.
+TEST(VtEngine, AScrollRegionOutsideALowerScreenIsDropped) {
+    VtEngineOptions o;
+    o.rows = 20;
+    o.cols = 40;
+    VtEngine e(o);
+    e.feed("\x1b[10;20r\x1b[1;1Hfirst");
+    e.resize(6, 40);
+    e.feed("\x1b[6;1Hlast\nnext");
+    EXPECT_EQ(e.snapshot().row_text(4), "last");
+    EXPECT_EQ(e.snapshot().row_text(5), "    next");
+    // The same across: margins (DECSLRM) right of a narrower screen's last column.
+    e.resize(6, 100);
+    e.feed("\x1b[?69h\x1b[60;90s");
+    e.resize(6, 40);
+    e.feed("\x1b[6;1Hwide\n\x1b[2L\x1b[2M");
+    EXPECT_EQ(e.snapshot().rows, 6);
+}
