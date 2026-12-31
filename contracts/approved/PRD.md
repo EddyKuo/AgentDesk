@@ -1,6 +1,6 @@
 ---
 contract_type: PRD
-version: 5.3.0
+version: 5.4.0
 status: approved
 author_agent: PM
 sprint: 11
@@ -16,6 +16,8 @@ downstream_consumers:
   - RD
   - QA
 change_summary: |
+  5.4.0（Minor）：預設版面換成 AgentDesk Sheet（使用者 2026-12-31 要求做完的四項之一，ADR-50）。新增 FR-62；
+  FR-27 的內建版面改為十個；FR-29 的元件清單註明適用的版面。設計文件仍是 v3.12。上一版保存在 `contracts/deprecated/PRD_v5.3.0.md`。
   5.3.0（Minor）：使用者 2026-12-31 要求把 herdr 剩下的四項更新全部做完，並改從 GitHub release 更新。
   FR-21 加上系統通知；FR-35 改為安裝的版本預設從 GitHub release 更新（ADR-51），網路與範圍的描述跟著改；
   新增 FR-61（可移動的視窗）；US-03 改為重新啟動後面板裡的終端機會回來（ADR-49，取代 ADR-07）。本契約改鎖定設計文件 v3.12。上一版保存在 `contracts/deprecated/PRD_v5.2.0.md`。
@@ -185,7 +187,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 
 #### FR-29 介面與行為依 herdr-app 複刻
 **優先級**：P1
-**描述**：版面尺寸、互動、狀態與提醒規則、picker、命令面板、設定、歡迎頁、worktree 對話框都照 herdr-app 的行為。實作的元件：
+**描述**：版面尺寸、互動、狀態與提醒規則、picker、命令面板、設定、歡迎頁、worktree 對話框都照 herdr-app 的行為。以下元件以 `workspace` 版面為準；Sheet 的畫法不同、行為相同（FR-62）。實作的元件：
 - 側欄：品牌列、Spaces（字母頭像、`repo · branch`、↑N／↓N、worktree 樹狀、拖曳排序、遠端機器標頭）、Agents（依優先度或依 space 分組、釘選、子 Agent 樹、上次變動時間）、底部的 Settings 與 Add machine。側欄預設 268 px，可拖曳在 44～480 px 之間，窄於 160 px 改成窄欄。
 - 分頁列：膠囊分頁、新增選單、Files／Changes 按鈕；Windows 的視窗按鈕畫在分頁列右端，macOS 保留系統紅綠燈。
 - 面板：圓角外框、標題列（程式圖示、名稱、資料夾、狀態）、滑鼠移上才出現的分割／放大／關閉按鈕、拖曳把手。
@@ -330,7 +332,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 #### FR-27 版面與 mod
 **優先級**：P2
 **描述**：
-- **版面**：內建九個版面（workspace 為預設，七個列出、兩個好玩的，見 2.11），另可放自訂的 JSON 版面；使用者的拖曳與開關另存，不改版面檔。可複製與重設內建版面。
+- **版面**：內建十個版面（Sheet 為預設，見 FR-62；八個列出、兩個好玩的，見 2.11），另可放自訂的 JSON 版面；使用者的拖曳與開關另存，不改版面檔。可複製與重設內建版面。
 - **mod**：C++ 動態函式庫（Windows `mods/<名稱>/mod.dll`、macOS `mods/<名稱>/mod.dylib`），透過純 C 介面加入命令、面板、通知，以及分頁與 Agent 旁的裝飾文字（ADR-17）。只載入已啟用的 mod；啟用前先說明權限；mod 當掉就停用，AgentDesk 照常執行。隨附三個範例 mod，預設不啟用。
 
 **驗收**：
@@ -381,6 +383,18 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 - Given 使用者把設定拖到某個位置後關掉，When 再打開，Then 在同一個位置，且至少有一部分留在畫面內。
 
 **驗證**：`FloatWindow.*`；截圖重播（status 2026-12-31）。
+
+#### FR-62 AgentDesk Sheet 版面（預設）
+**優先級**：P1
+**描述**：預設的版面。目前的分頁和它的面板是同一片圓角表面，沒有狀態列。側欄最上面是搜尋（開命令面板），中間是空間與 Agent，底部是機器選單與設定。程式在全螢幕畫面用自己的底色時，面板邊緣、標題列與分頁換成同一個顏色。設定 › Look 有四個選項：面板間距（關閉、4、8、12）、側欄按鈕（收成窄欄、隱藏）、空間標記（顏色、字母）、子 Agent（顯示、收合）。原本的預設版面 `workspace`（顯示為 AgentDesk）保留，可以隨時切回。
+**驗收**：
+- Given 全新安裝，When 第一次啟動，Then 顯示 AgentDesk Sheet。
+- Given 從 0.4.2 以前升級、顯示的是 `workspace`、沒有自己的 `workspace.json`，When 第一次啟動，Then 換成 Sheet，側欄寬度與主題照舊；之後切回 `workspace` 就不會再換。
+- Given 有自己的 `layouts/workspace.json`，或顯示的是其他版面，When 升級後啟動，Then 版面不變。
+- Given 全螢幕程式的同一個底色占 80% 以上的格子，When 畫面更新，Then 面板內距與標題列用那個顏色；分頁只有一個面板時分頁也一起換。
+- Given `keys.json` 只有 `layout:workspace` 區段，When 使用 Sheet，Then 那些按鍵照樣有效。
+
+**驗證**：`Sheet*` 單元測試、隔離 UI 的截圖（status.md 2026-12-31）。半透明視窗與 macOS 待人工驗收。
 
 ### 2.9 更新與使用統計
 
@@ -767,4 +781,5 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 | FR-41～FR-59 | 7.16～7.25 版面與主題 |
 | FR-60 | 7.26 介面語言 |
 | FR-61 | 7.8 設定、7.15 對話框與其他畫面 |
+| FR-62 | 7.2 版面引擎、7.28 Sheet 版面 |
 | FR-39 | 2.3 平台分離、9 平台差異 |

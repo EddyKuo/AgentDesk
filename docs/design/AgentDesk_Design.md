@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.11｜日期：2026-12-31｜產品版本 0.4.2｜需求契約：`contracts/approved/PRD.md` 5.2.0
+版本 v3.12｜日期：2026-12-31｜產品版本 0.5.0｜需求契約：`contracts/approved/PRD.md` 5.4.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,7 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
-| 3.12 | 2026-12-31 | 提醒可以改走作業系統的通知（7.5、ADR-52）。設定、What's new、意見回饋與歡迎頁改成可以拖著走的視窗，不再擋住後面的終端機；設定頁重畫成卡片（7.8、7.15）。安裝的版本預設從 GitHub release 更新（5.1、ADR-51）。面板裡的終端機在 agent-host 或電腦重新啟動後會回來：回到原資料夾開新 shell，用 OSC 7577 回報過命令的程式會重新啟動（7.12、ADR-49，取代 ADR-07） |
+| 3.12 | 2026-12-31 | 提醒可以改走作業系統的通知（7.5、ADR-52）。設定、What's new、意見回饋與歡迎頁改成可以拖著走的視窗，不再擋住後面的終端機；設定頁重畫成卡片（7.8、7.15）。安裝的版本預設從 GitHub release 更新（5.1、ADR-51）。面板裡的終端機在 agent-host 或電腦重新啟動後會回來：回到原資料夾開新 shell，用 OSC 7577 回報過命令的程式會重新啟動（7.12、ADR-49，取代 ADR-07）；一個資料資料夾只有一個 host 能這樣做（1.3 的 `host.lock`）。新增 Sheet 版面並改為預設（7.2、7.3、7.25、7.28、ADR-50）：目前的分頁和它的面板是同一片圓角表面，全螢幕程式的底色延伸到面板邊緣、標題列與分頁。原本用舊預設版面的人第一次啟動時換到 Sheet；有自己的 `workspace.json` 或用其他版面的人不受影響 |
 | 3.11 | 2026-12-31 | 依 herdr 的更新再補六項：agent-host 從登入環境啟動，不沿用啟動者的環境變數（3.1、ADR-48）；新終端機一開始就是面板的實際大小（4.3、7.4）；更新方式可選自動、只通知、關閉，`AGENTDESK_NO_UPDATE` 可整個關掉（5.1）；分頁列放不下時顯示兩側各隱藏幾個（7.3）；還沒有根紀錄時，等待回答的子紀錄代表整個終端機（3.5）；版面的 `veil` 與 `focus_lone`、唯讀面板的斜線（7.2、7.3）。`ui.json` 有欄位型別不對時，`telemetry` 與 `updates` 仍照檔案的值（7.8） |
 | 3.10 | 2026-12-31 | 修正打一個字就自己送出 Enter（7.9「按鍵重複」）：Windows 上只有系統送來的重複按鍵才算重複。依 herdr 的更新補上：程式查詢 win32-input-mode 時回報開關狀態（7.9）、Shift＋點擊延伸選取（7.9）、picker 的多詞搜尋與名稱（7.6）、`agent.select:<n>`（7.6）、剩一個面板時解除放大（7.4）。host 的快照等游標回來再發布，最多 100 ms（3.3） |
 | 3.9 | 2026-12-09 | 新增半透明視窗（7.27、ADR-47）：設定 › Look 的「Translucent window」與不透明度，側欄、分頁列和終端機透出模糊的桌面。只有 Windows；視窗在建立時決定能不能半透明，從不透明打開要重開 AgentDesk 才生效 |
@@ -105,7 +105,7 @@ flowchart TD
 
 | 路徑 | 內容 |
 |---|---|
-| `apps/desktop` | agent-ui。共用的視窗內容依功能分檔：`app`、`frame`（每幀流程與版面繪製）、`sidebar`、`tab_bar`、`terminals_layout`、`panes`、`files_changes`、`side_panels`、`code_preview`、`overlays`（命令面板、picker、說明、啟動器、改名）、`notices`（通知、peek、更新提示）、`notes`（What's new、意見回饋、確認、結束）、`welcome`、`machine_add`、`worktrees`、`settings_dialog`、`settings_pages`、`settings_store`（ui.json）、`layouts`、`themes`、`programs`、`commands`、`sessions`、`git_cache`、`chrome`。共用宣告在 `app_internal.hpp`、`overlay_kit.hpp`。系統相關：`desktop_os.hpp`、`window_ops.hpp`；Windows 外殼 `win/`（入口 `win/main_win.cpp`）；macOS 外殼 `macos/` |
+| `apps/desktop` | agent-ui。共用的視窗內容依功能分檔：`app`、`frame`（每幀流程與版面繪製）、`sidebar`、`tab_bar`、`sheet_layout`（Sheet 的分頁列、面板、底色與設定列）、`sheet_side`（Sheet 的側欄）、`terminals_layout`、`panes`、`files_changes`、`side_panels`、`code_preview`、`overlays`（命令面板、picker、說明、啟動器、改名）、`notices`（通知、peek、更新提示）、`notes`（What's new、意見回饋、確認、結束）、`welcome`、`machine_add`、`worktrees`、`settings_dialog`、`settings_pages`、`settings_store`（ui.json）、`layouts`、`themes`、`programs`、`commands`、`sessions`、`git_cache`、`chrome`。共用宣告在 `app_internal.hpp`、`overlay_kit.hpp`。系統相關：`desktop_os.hpp`、`window_ops.hpp`；Windows 外殼 `win/`（入口 `win/main_win.cpp`）；macOS 外殼 `macos/` |
 | `apps/host` | agent-host 入口：Windows `main_win.cpp`、macOS `main_posix.cpp` |
 | `apps/cli` | agentctl：共用的指令在 `main.cpp`，入口與系統相關部分在 `cli_win.cpp`、`cli_posix.cpp` |
 | `libs/platform` | 平台層。`include/agentdesk/platform/` 是兩個平台共用的介面（`pty.hpp`、`process.hpp`、`ipc_transport.hpp`、`system.hpp`、`dynamic_library.hpp`、`text.hpp`）；`windows/`、`posix/` 各是一份實作，CMake 只建其中一份，目標名稱都是 `agentdesk::platform` |
@@ -113,7 +113,7 @@ flowchart TD
 | `libs/protocol` | 分幀、訊息封包、錯誤碼、畫面編碼 |
 | `libs/ipc` | 本機通道的伺服器與 client、啟動或連上 host、ssh 轉接。走平台層的位元組串流，兩個平台同一份程式 |
 | `libs/host` | Session、SessionManager、狀態、持久化（store）、git 工具、交接（`handover.cpp`）。系統相關在 `host_os.hpp`（`host_os_win.cpp`、`host_os_posix.cpp`）與 `handover_os.hpp`（`handover_win.cpp`、`handover_posix.cpp`） |
-| `libs/ui` | TerminalView、Workspace、版面引擎（`layout`）、Keymap、keyboard、ModHost（`mods`）、程式表、sprites、字型、連結、剪貼簿、git_info、HostClient、遠端畫面、更新、使用統計、視窗位置。唯一碰 `imgui_internal.h` 的是 `imgui_adapter.cpp` |
+| `libs/ui` | TerminalView、Workspace、版面引擎（`layout`）、Sheet 版面的規則（`sheet`）、Keymap、keyboard、ModHost（`mods`）、程式表、sprites、字型、連結、剪貼簿、git_info、HostClient、遠端畫面、更新、使用統計、視窗位置。唯一碰 `imgui_internal.h` 的是 `imgui_adapter.cpp` |
 | `libs/modapi`、`mods/` | mod 介面（純 C 的 `mod_api.h`、header-only 的 `mod_sdk.hpp`、SDK 建置檔）與三個範例 mod |
 | `tools/` | 開發與量測工具，不出貨：`vt_probe`（兩平台）、`pty_run`、`session_bench`、`soak`、`qa`、`fetch_conpty`、`make_fixtures`、`package`、`devkit`（後面這些只在 Windows） |
 | `tests/` | `unit`（共用）、`unit/win`、`unit/posix`、`integration/windows`、`integration/posix`、`fixtures` |
@@ -532,25 +532,33 @@ sequenceDiagram
 | `workspace-chrome` | 品牌列與側欄底部 |
 | `spaces`、`agents` | 側欄的兩個清單 |
 | `tabs` | 分頁列 |
+| `sheet-side` | Sheet 的側欄，`props.part` 是 `top`、`spaces`、`agents`、`foot` 其中之一 |
+| `sheet-tabs` | Sheet 的分頁列 |
 | `terminals-bar` | terminals 版面的上方列 |
 | `workspace-status` | 狀態列 |
 | `files`、`changes` | 右側面板 |
 | `pane` | 面板標題列 |
 | 其他名稱 | 同名 mod 的面板 |
 
-- **內建版面**共九個，完整清單與各版面的 mod、style 在 7.25，各版面的設計在 7.16～7.24。以下兩個來自 herdr（`third_party/herdr/layouts/`，建置時編進程式），其餘在 `libs/ui/layouts/`：
-  - `workspace`（herdr 的 main，預設）：側欄 268 px（44～480）裡有品牌列 46 px、Spaces 與 Agents（各占一份，最小 90）、底部 69 px；工作區有分頁列 42 px、窗格與右側面板（預設隱藏，368 px，280～900）、狀態列 28 px。面板外框圓角 10、1 px 邊框、目前面板用強調色、標題列 30 px。其他面板淡化 0.15（`veil`）：herdr 目前的預設版面是這個值，而我們隨附的版面檔取自較早的版本，沒有這個欄位，所以由 `layout::builtin` 補上。
+- **內建版面**共十個，完整清單與各版面的 mod、style 在 7.25，各版面的設計在 7.16～7.24 與 7.28。`workspace` 與 `terminals` 的版面檔來自 herdr（`third_party/herdr/layouts/`，建置時編進程式），其餘在 `libs/ui/layouts/`：
+  - `sheet`（預設，`libs/ui/layouts/sheet.json`）：側欄 268 px（44～480）分成最上面的 46 px、Spaces 與 Agents（各占一份，最小 90）、底部 32 px；工作區有分頁列 46 px 和一片圓角 11 的表面，左、右、下各留 8 px（側欄顯示時左邊不留）。面板與右側面板（368 px，280～900）都在這片表面上，中間隔 1 px 的線。面板標題列 32 px，終端機內距左右 6、上下 18，沒選到的面板淡化 0.15，只有一個面板時不畫焦點線。沒有狀態列。畫法見 7.28。
+  - `workspace`（herdr 較早版本的 main，0.4.2 以前的預設）：側欄 268 px（44～480）裡有品牌列 46 px、Spaces 與 Agents（各占一份，最小 90）、底部 69 px；工作區有分頁列 42 px、窗格與右側面板（預設隱藏，368 px，280～900）、狀態列 28 px。面板外框圓角 10、1 px 邊框、目前面板用強調色、標題列 30 px。其他面板淡化 0.15（`veil`）：herdr 目前的預設版面是這個值，這個版面檔取自較早的版本，沒有這個欄位，所以由 `layout::builtin` 補上。
   - `terminals`：上方列 38 px 加窗格，沒有側欄與狀態列，面板標題列 38 px，自帶 graphite 主題與 15 px 字級。
 - **自訂版面**：`layouts/<名稱>.json` 新增版面，或取代同名的內建版面；檔案壞了就顯示內建版面並列出錯誤。版面的 `theme`、`font_size` 優先於使用者設定。
 - **面板外框的選項**（`pane` 裡，任何版面都能用）：
   - `veil`（0～1，沒寫就是 0）：沒選到的面板淡化多少。做法是在標題列以下蓋一層終端機背景色，顏色跟著主題；只是畫上去的，點擊照樣穿過。分頁只有一個面板或放大時不淡化；對話框拿走鍵盤時，選到的面板也不淡化。
   - `focus_lone`（預設 true）：設成 false 時，分頁只有一個面板或放大時不畫焦點線，用一般的邊框。
+  - `corners`：四角的圓角半徑（左上、右上、右下、左下）與外側的顏色，例如 `{"radii": [11, 11, 11, 11], "outside": "chrome"}`；row、column、stack 也能設。做法是所有內容畫完後，用外側顏色蓋住方角，再把面板的邊線沿著弧線接起來。半徑上限 13 px。半透明視窗不切圓角，因為再塗一層就會看得出來。
+  - `header.program_background`（預設 false）：標題列改用全螢幕程式的底色，規則見 7.28。目前只有 Sheet 的面板會畫。
+- **分隔線**：`divider` 除了一般的顏色，還可以寫 `hover` 與 `active` 的顏色，滑鼠移上去和拖曳時使用。
 - **使用者的改動**（大小、隱藏、stack 選哪個子節點、浮動位置）存到 `layouts/.state/<名稱>.json`，不改版面檔。第一次啟動時，`ui.json` 舊的 `sidebar_width`、`panel_width`、`spaces_share`、`sidebar` 轉成 workspace 的 `.state`。
 - **舊格式**（有 `sidebar`、`tab_bar` 等鍵、沒有樹）讀成同 style 的內建版面再隱藏關掉的部分。`ui.json` 存的版面找不到時顯示第一個版面。
 - **命令**：`layout.toggle|show|hide:<id>`、`layout.resize:<id>=<px>`、`layout.select:<stack>=<子節點>`、`layout.switch`、`layout.clone`（複製成 `<名稱>-copy`，已存在就失敗）、`layout.reset`（只接受內建版面，使用者的同名檔改名為 `.old-<時間>`）。
 - **還沒做**：版面裡的 terminal 與 agent 區塊不畫（終端機只在分頁裡）；`layout.set`；背景圖片；`shadow`、`window_drag`、`titlebar`、`traffic_lights`、`peek` 只讀不用；版面指定 AgentDesk 沒有的主題時不套用。
 
 ### 7.3 畫面區域
+
+以下描述 `workspace` 版面的各區域。Sheet 的分頁列、側欄與面板標題列另見 7.28；選單、拖曳、改名、溢出膠囊與 Agent 的排序規則兩者相同，用的是同一份程式。
 
 - **品牌列**：標記與名稱、搜尋（picker）、側欄收合鈕；macOS 先讓出紅綠燈。
 - **Spaces**：標題旁的「+」開 shell 選單（FR-32）。有遠端機器時每台機器一個標頭（圖示、名稱、狀態、「+」、連線點、摺疊）。每列 30 px（worktree 28 px）：彩色字母頭像、名稱、`repo · branch ↑N ↓N`；linked worktree 掛在同 repo 的主 checkout 下面；可拖曳排序（只在同一台機器內）；右鍵選單有改名、worktree、關閉。窄欄模式每格只顯示編號與狀態點。沒有 space 的機器顯示「New space there」或「Loading…」。
@@ -560,7 +568,7 @@ sequenceDiagram
 - **新增選單**：Terminal 與這台機器的其他 shell；「Start an agent」（已安裝的 Agent，按 1～9 直接啟動，加最多兩個沒安裝的已知 Agent，灰色）；New space、New worktree…、Open worktree…。
 - **面板**：標題列（程式圖示、名稱、狀態：spinner、Needs you 標籤或完成點、資料夾）；滑鼠移上時出現往右分割、往下分割、放大、關閉。兩個以上面板時出現拖曳把手：放在目標外側 25% 移到那一側，放在中間互換，Esc 取消。斷線、Lost、已結束、或由別的視窗控制時，終端機上方顯示橫幅。由別的視窗控制、而且終端機比面板小時，終端機的邊界畫一條線，沒用到的部分畫斜線（`ui::unused_area`）。右鍵選單：分割、放大、改名、右鍵交給程式或開選單、「Send back to <父 Agent>」、關閉。沒有分頁時顯示 New terminal 與 Start a program 卡片。
 - **Files／Changes**：見 7.13。
-- **Details 欄**（AgentDesk 自己的，只在 workspace 版面，`details.toggle`）：Agent 狀態與來源、程序、程式、資料夾、標籤、子終端機；按鈕 Ctrl+C、Stop、Force stop、Restart here、Take control。
+- **Details 欄**（AgentDesk 自己的，在 workspace 與 Sheet 版面，`details.toggle`；Sheet 沒有間距時它是表面的一部分，有間距時是一張卡片）：Agent 狀態與來源、程序、程式、資料夾、標籤、子終端機；按鈕 Ctrl+C、Stop、Force stop、Restart here、Take control。
 - **狀態列**：機器（「This computer」）、目前面板的分支、「N agents · M need you」；host 斷線時顯示原因與「Start host」，host 會隨啟動終端機結束時提示；右側是命令面板的按鍵提示，點了開命令面板。
 - **terminals 版面的上方列**：「顯示側欄」按鈕（切到有側欄的版面，ADR-27）、目前的 space（點了開 picker）、分頁、設定（ADR-25）、命令面板、新分頁。
 
@@ -607,7 +615,7 @@ sequenceDiagram
 | 分頁與 space | `tab.rename`、`space.rename`、`tab.close`（最後一個分頁先問「Close space?」）、`space.close`（先確認）、`space.move:<n>`、`tab.goto`、`tab.move:left\|right`、`tab.settle`、`tab.unsettle`、`tab.next\|prev`、`tab.select:<n>`、`space.next\|prev`、`space.select:<n>`、`panel[:files\|changes]` |
 | Agent | `agent.next\|prev`、`agent.select:<n>`（同一個順序的第 n 個，從 1 起算；沒有那一個時不動作）、`agent.focus:<id>`、`agent.peek:<id>`、`agent.keep:<id>`（子 Agent 開成面板） |
 | worktree | `worktree.new`、`worktree.open`、`worktree.open_at`、`worktree.remove`（主 checkout 拒絕；有未提交的變更或子模組有未推送的 commit 時警告）、`worktree.remove_now\|remove_force` |
-| 程式與視窗 | `app.picker`、`app.palette`、`app.help`、`app.settings[:頁]`、`app.zoom_in\|out\|reset`、`app.keys`、`app.reset`（`keys.json` 改名為 `keys.json.aside`，回到 workspace 版面）、`app.exit_all`、`app.welcome`、`app.whats_new`、`app.feedback`、`app.test_notification`、`app.check_updates`、`app.download_update`、`app.update`、`app.update_core`、`app.hide`、`app.hide_others`（macOS）、`window.minimize\|maximize\|close`、`machine.add`、`sidebar.toggle`、`sidebar.rail`、`details.toggle`、`theme:<id>`、`overlay.close` |
+| 程式與視窗 | `app.picker`、`app.palette`、`app.help`、`app.settings[:頁]`、`app.zoom_in\|out\|reset`、`app.keys`、`app.reset`（`keys.json` 改名為 `keys.json.aside`，回到預設版面 Sheet）、`app.exit_all`、`app.welcome`、`app.whats_new`、`app.feedback`、`app.test_notification`、`app.check_updates`、`app.download_update`、`app.update`、`app.update_core`、`app.hide`、`app.hide_others`（macOS）、`window.minimize\|maximize\|close`、`machine.add`、`sidebar.toggle`、`sidebar.rail`、`details.toggle`、`theme:<id>`、`overlay.close` |
 | 版面與 mod | `layout:<名稱>`、`layout.switch`、`layout.clone`、`layout.reset`、`layout.toggle\|show\|hide\|resize\|select`、`mod.clone`、`mods.reload`、`mods.folder`、`mod:<mod>:<命令>` |
 
 **命令面板**：寬 620、距頂端 60 px。內容依序是具名項目、每個主題、每個版面、其餘命令、mod 的命令。模糊比對：每個字母 +1、在字首 +6、連續字母 +3×長度、每個間隔 −0.3、標題每個字 −0.02；群組與命令名稱的備用比對少 4 分。沒有輸入時先列最近用過的 5 個（記 20 個），再依群組列出。
@@ -618,7 +626,7 @@ sequenceDiagram
 
 `keys.json`（資料資料夾）不存在時寫入預設值，改了就重新載入。任何一項有錯時整份不套用，錯誤寫在 `keys.error` 並列在設定 › Look。
 
-- **區段**：`global`、`terminal`、`layout:<版面>`（顯示該版面時優先於 global）、`mod:<名稱>`。終端機有焦點時 `terminal` 區段優先。
+- **區段**：`global`、`terminal`、`layout:<版面>`（顯示該版面時優先於 global）、`mod:<名稱>`。終端機有焦點時 `terminal` 區段優先。版面是 Sheet、而 `keys.json` 沒有 `layout:sheet` 區段時，沿用 `layout:workspace` 的按鍵，所以舊預設版面的自訂按鍵不必搬。
 - **和弦**：`ctrl|alt|shift[|cmd]-<鍵>`；鍵為 a–z、0–9、f1–f12、tab、enter、esc、space、backspace、insert、delete、home、end、pageup、pagedown、方向鍵與 `/ ? , . = + - [ ] ; \``。
 - **值**：空字串或 null 取消綁定；命令字串；`{"command", "args"}` 變成 `命令:參數`；`send:<文字>` 送出文字；`terminal` 把按鍵交給程式。
 - **舊名稱轉換**：`project.*` → `space.*`、`context.*` → `tab.*`、`mod.open:start` → `tab.new`、`layout.toggle:sidebar` → `sidebar.toggle`、`mod.open:picker` → `app.picker`。
@@ -666,7 +674,13 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 
 | 鍵 | 預設 | 說明 |
 |---|---|---|
-| `layout` | `workspace` | 顯示的版面 |
+| `layout` | `sheet` | 顯示的版面 |
+| `layout_default` | 空 | 這份設定知道的預設版面。空的代表是 Sheet 之前的版本寫的，啟動時處理一次（7.28），之後固定寫入 `sheet` |
+| `sheet_pane_gaps` | off | Sheet 的面板間距：off、4、8、12 |
+| `sheet_sidebar_button` | rail | 側欄按鈕的動作：rail（收成窄欄）、hide（隱藏） |
+| `sheet_space_marks` | color | 空間標記：color、letter |
+| `sheet_helpers` | show | 子 Agent 一開始展開（show）或收合（folded） |
+| `sheet_idle_open`、`sheet_helper_folds` | false、{} | 閒置群組是否展開；使用者對個別 Agent 的收合 |
 | `appearance` | `system` | system、light、dark |
 | `theme_dark`、`theme_light`、`layout_themes` | midnight、paper、{} | 每個版面各自的深淺主題 |
 | `zoom` | 1.0 | 0.5～3；第一次啟動依系統決定 |
@@ -711,6 +725,7 @@ macOS 上 ImGui 互換 Cmd 與 Ctrl：`keys.json` 的 `cmd` 是 ImGui 的 Ctrl�
 `libs/ui/src/terminal_view.cpp`。
 
 - **繪製**：用 ImDrawList 畫背景、字形、選取與游標，只畫可見的列。格寬取字型真實的 advance（終端機字型開 PixelSnapH），不用 `CalcTextSize`（它無條件進位，游標會越往右越偏）。每格各自定位；寬字元放大填滿兩格並置中，右半格用左格的背景色。框線、方塊、點字、Powerline 與 ⏺ 由 sprites 依格子的像素邊界畫成圖形（`sprites.cpp`）。格子記住它是 16 個 ANSI 色中的哪一個時，用主題的色表畫。
+- **點外框之後的鍵盤**：按一下側欄、分頁列、分隔線或關掉一個選單，只要沒有別的東西拿走鍵盤，鍵盤就還給目前的面板，下一個字直接進終端機（`keyboard_after_click`）。輸入框、檔案預覽（Ctrl+A、Ctrl+C）、Inbox 的佇列、開著的視窗（7.15）與搜尋列拿到鍵盤後就歸它們。
 - **按鍵處理順序**：（1）綁定的和弦（terminal 區段優先），交給 AgentDesk，不送進程式；（2）Windows 上有選取時 Ctrl+C 複製；（3）具名按鍵依修飾鍵編碼；（4）Ctrl 或 Alt 加字元；（5）可列印文字（含輸入法確定的文字）只從 ImGui 的字元佇列取得，避免同一個字送兩次，控制字元過濾掉。AltGr（Windows 的 Ctrl+Alt 加字元）當成文字。macOS 上 Cmd 和弦不送進程式，Option 依 `option_as_alt` 決定是 Alt 還是輸入字元（auto：美式與 ABC 鍵盤配置時是 Alt，每次按鍵時查目前的輸入來源）。
 - **按鍵重複**：Windows 上，終端機只在系統送來重複的 `WM_KEYDOWN` 時重複按鍵，不用 ImGui 依自己時鐘算出來的重複。按鍵的放開訊息可能遺失（遠端桌面漏傳、焦點移走、被輸入法改掉），ImGui 會一直當它按著；UI 閒置後被下一個字喚醒時，就會把 Enter 當成自動重複再送一次。shell 對每個 key-down 呼叫 `adapter::note_key_down`：新按下的鍵會先放開 ImGui 以為還按著的其他鍵（修飾鍵除外）。ImGui 一個 frame 只處理一部分輸入，所以佇列還沒清空時主迴圈會再畫一個 frame。macOS 沿用 ImGui 的重複。
 - **win32-input-mode**（DECSET 9001，ConPTY 啟動時要求）：開啟後，帶修飾鍵的 Enter 與 Esc 以 win32 按鍵事件送出。程式查詢 `CSI ? 9001 $ p` 時，依查詢在輸出中的位置回 1（開）或 2（關）；從沒開過就回 0（不認得）。Codex 要收到 1 或 2，才會在 ConPTY 下啟用 bracketed paste。
@@ -1011,11 +1026,12 @@ Stage 的構想是 `docs/design/ideas.md` 第二輪的 C2，實作與差異在 `
 
 ### 7.25 內建版面與 style 對照表（v2.27 的 2.4）
 
-內建九個版面，依 `builtin_names()` 的順序。前七個是一般版面，後兩個是好玩的版面（Fun layouts，7.19）：
+內建十個版面，依 `builtin_names()` 的順序。前八個是一般版面，後兩個是好玩的版面（Fun layouts，7.19）：
 
 | 名稱 | 顯示名稱 | 說明 |
 |---|---|---|
-| `workspace` | AgentDesk | herdr 的 main，預設 |
+| `sheet` | AgentDesk Sheet | 預設，7.28、ADR-50 |
+| `workspace` | AgentDesk | herdr 較早版本的 main，0.4.2 以前的預設 |
 | `terminals` | Terminals | herdr 的 terminals；可選直角、間距與鍵盤調整大小（7.19、ADR-37） |
 | `stage` | Stage | 主舞台加底片條，7.17、ADR-38 |
 | `inbox` | Inbox | 需要你的 Agent 收件匣，7.22、ADR-39 |
@@ -1036,6 +1052,7 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
   | style | mod 名稱 |
   |---|---|
   | `mac` | `mac-menubar`、`mac-window-title`、`mac-dock` |
+  | `sheet` | `sheet-side`、`sheet-tabs`、`sheet-pane` |
   | `terminals` | `terminals-bar`、`terminals-pane` |
   | `focus` | `focus-strip` |
   | `stage` | `stage-bar`、`stage-strip`、`stage-empty` |
@@ -1045,11 +1062,11 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
   | `classic` | `classic-menubar`、`classic-tabs`、`classic-status`、`classic-sidebar`、`classic-pane` |
   | `garden` | `garden-bar`、`garden-scene` |
 
-  Terminals 的選項、Stage、Pair、Classic、Garden 的繪製由 `apps/desktop/style_layouts.cpp` 集中分派（區塊、調整過的樹、背景、最上層、每幀維護、設定列與版面卡片的預覽）。
+  Sheet、Terminals 的選項、Stage、Pair、Classic、Garden 的繪製由 `apps/desktop/style_layouts.cpp` 集中分派（區塊、調整過的樹、背景、最上層、每幀維護、設定列與版面卡片的預覽）。
 
   面板讀版面 pane 的 `radius`、`border`、`focus`、`header.height`、`gap`、`focus_lone`、`veil`（`ui::styles::pane_look`，各 style 有預設）；通知位置由 `ui::styles::toast_area` 決定。既有三個版面改走這張表後，截圖逐像素相同（只差時鐘）。
 - 每個版面各自記住一組深色與淺色主題（`ui.json` 的 `layout_themes`）。主題有我們的四套，加上 herdr 的 graphite、ink、moss、paper、atom-one-dark，AgentDesk 隨附的主題檔（`libs/ui/themes`，建置時複製到執行檔旁的 `themes\`：`mac-dusk`、`mac-dawn`、`phosphor-green`、`phosphor-amber`、`phosphor-paper`；`cockpit-night`、`cockpit-day` 隨 Cockpit 拿掉，選了它們的人載入時退回預設主題），以及使用者放進資料夾 `themes\` 或用主題編輯器存的主題檔；介面顏色照 herdr 的 resolve() 從主題推算（推算移到 `libs/ui` 的 `theme_file`，數值不變）。主題檔可選填 `name`（卡片顯示的名稱）與 `colors.info`（預設等於 accent）。
-- 版面檔可選填 `suggested_themes: {"dark": id, "light": id}`，是為這個版面配好的一組主題；沒寫時查內建表（workspace → midnight／paper、terminals → preset-graphite／preset-paper、mac → mac-dusk／mac-dawn、classic → phosphor-green／phosphor-paper；stage、inbox、review、pair、garden 沒有）。建議只出現在設定頁，**不會自動套用**（7.20、ADR-35）。
+- 版面檔可選填 `suggested_themes: {"dark": id, "light": id}`，是為這個版面配好的一組主題；沒寫時查內建表（sheet 與 workspace → midnight／paper、terminals → preset-graphite／preset-paper、mac → mac-dusk／mac-dawn、classic → phosphor-green／phosphor-paper；stage、inbox、review、pair、garden 沒有）。建議只出現在設定頁，**不會自動套用**（7.20、ADR-35）。
 
 ### 7.26 介面語言（ADR-46）
 
@@ -1069,11 +1086,66 @@ herdr-app 的 `main.json`、`terminals.json` 原檔放在 `third_party/herdr/lay
 使用者要求加上半透明效果（2026-12-09）。herdr 的做法是 `window_blur` 加上 `terminal_opacity`，背景透明、介面外框帶一點透明度（觀察自 herdr 的設定說明，見 `docs/research/herdr-updates-2026-12.md`）。AgentDesk 的做法如下：
 
 - **設定**：`ui.json` 的 `translucent`（預設 `false`）與 `window_opacity`（0.3～1.0，預設 0.8）。設定 › Look 的「Translucent window」開關，打開後多一列「Opacity」（每次 5%）。只在 Windows 出現（`window_offers_translucency()`）。
-- **畫在哪裡**：調色盤裡只有 `sidebar` 與 `term_bg` 乘上不透明度（`theme_commands.cpp` 的 `translucent_palette`）；根視窗不填底色，版面樹裡背景是 `canvas` 的節點不畫，終端機不再自己鋪一層底色（`TerminalTheme::fill_background`）。原因：半透明的顏色疊兩層就幾乎不透明，所以每塊區域只上一層。卡片、選單、對話框和提示維持不透明，文字才讀得清楚。
+- **畫在哪裡**：調色盤裡只有 `sidebar` 與 `term_bg` 乘上不透明度（`theme_commands.cpp` 的 `translucent_palette`）；根視窗不填底色，版面樹裡背景是 `canvas` 的節點不畫（Sheet 的底色由它自己畫，扣掉上面的區域，一樣只有一層，7.28），終端機不再自己鋪一層底色（`TerminalTheme::fill_background`）。原因：半透明的顏色疊兩層就幾乎不透明，所以每塊區域只上一層。卡片、選單、對話框和提示維持不透明，文字才讀得清楚。
 - **Windows 的做法**：視窗用 DirectComposition 的 swap chain（`CreateSwapChainForComposition`，預乘 alpha），加上 `WS_EX_NOREDIRECTIONBITMAP`，底下就沒有會顯示成黑色的 redirection surface；模糊用 `SetWindowCompositionAttribute` 的 acrylic accent，顏色幾乎全透明，色調交給主題。每一格先清成全透明，ImGui 的混合方式畫在透明黑上正好是預乘的顏色。
 - **只在啟動時決定**：HWND swap chain 換成 composition 之後，前一個 swap chain 的最後一格會留在畫面上蓋住模糊，所以視窗建立時讀 `ui.json`（`saved_translucent()`）決定要哪一種。啟動時是半透明的視窗，執行中關掉或打開都在下一格生效；啟動時是不透明的視窗，打開後設定列改顯示「下次啟動 AgentDesk 時生效」。
 - **不透明時完全照舊**：沒打開的視窗仍用 HWND swap chain（`DXGI_SCALING_NONE`、拖拉時的填色），`screenshot_ui` 用的 PrintWindow 也讀得到；截圖和改動前相同（只差在畫面上的分支名稱）。composition 建立失敗時退回 HWND swap chain，設定列顯示要重開，畫面維持不透明。
 - **`--report`** 多一個 `translucent`：這個視窗現在是否半透明。
+
+### 7.28 Sheet 版面（ADR-50）
+
+herdr-app 在 0.1.19 換掉預設版面（`docs/research/herdr-updates-2026-12.md` 1.1），Sheet 照它的版面檔與程式移植。與畫面無關的規則在 `libs/ui` 的 `sheet.hpp`，由 `tests/unit/sheet_test.cpp` 測試；繪製在 `apps/desktop/sheet_layout.cpp` 與 `sheet_side.cpp`。
+
+**分頁列**（`plan_tab_row`、`tab_width`）
+
+- 分頁高 35，貼在分頁列下緣。目前分頁和表面同色，左右各有 9 px 的弧線接到表面；名稱最多 170 px，後面依序是放大標記、spinner 或狀態點、✕。
+- 「+」跟在最後一個分頁後面。Files 與 Changes 按鈕依剩下的寬度顯示圖示加文字、只有圖示（32 px），或不顯示。
+- 幾乎沒有空間時改成緊湊：視窗按鈕縮小、分頁不畫弧線，目前分頁只留圖示與名稱。
+- 側欄隱藏時，最左邊多一顆顯示側欄的按鈕。
+
+**側欄**
+
+- 最上面是搜尋欄（開命令面板）與側欄按鈕；圓形視窗按鈕在左上角時，搜尋欄移到下一列。
+- 空間以 9 px 的顏色方塊標記；選「字母」時改成 18 px 的方塊加第一個字。名稱以 emoji 開頭時，兩種都改用那個 emoji。右鍵選單多一列「顏色」，展開後可選六種。
+- Agents 標題旁顯示總數。有子 Agent 的列多一個收合鈕；子 Agent 需要你時一定展開。使用者自己收合或展開的會記住，Agent 不在了就清掉。
+- 底部一列是機器與設定齒輪。機器選單列出這台電腦與各遠端機器的狀態，並有「新增機器」「管理機器」；host 斷線、或 host 會隨啟動終端機結束時，提示與「啟動 host」也在這裡。有更新時齒輪旁出現一個點。
+- 窄於 160 px 時是窄欄。
+
+**面板**
+
+- 標題列 32 px：圖示、名稱、「已放大 · N 個面板」膠囊（點了還原）、`資料夾 · 分支`、狀態；滑鼠移上去時出現分割、放大、關閉。
+- 終端機只畫整數格，多出來的高度平均分到上下。
+
+**全螢幕程式的底色**（`screen_background`、`edge_runs`）
+
+- 程式在 alternate screen、而且同一個底色占全部格子 80% 以上時，面板的內距與標題列改用那個顏色；分頁只有一個面板（或放大）時，分頁也一起換色。
+- 換上之後，這個顏色在最外圈的格子還有 80%，或在全部格子還有 70%，就維持不變。彈出視窗或捲動中的清單因此不會讓邊緣閃爍。
+- 貼著邊緣的滿寬或滿高色條延伸到面板邊緣；只占一部分的不延伸。
+- 標題列與分頁的文字依底色亮度選黑或白（`ink_on`）。
+- 每個畫面只算一次，快照或配色沒變就沿用上次的結果。
+
+**選項**（設定 › Look，使用中的版面下方）
+
+| 選項 | 值 | 效果 |
+|---|---|---|
+| 面板間距 | 關閉、4、8、12 | 有間距時，每個面板與右側面板各自成為圓角卡片，之間露出外框底色 |
+| 側欄按鈕 | 收成窄欄、隱藏 | 切換時，已收成窄欄的側欄改成隱藏，反過來也一樣 |
+| 空間標記 | 顏色、字母 | 見上面的側欄 |
+| 子 Agent | 顯示、收合 | 沒有自己收合過的 Agent 用這個值 |
+
+選項套用在 style 是 `sheet` 的任何版面樹，所以用 `layout.clone` 複製出來的版面也有效。
+
+**換到新的預設版面**（`take_new_default_layout`，`ui.json` 沒有 `layout_default` 時執行一次）
+
+| 原本的情況 | 結果 |
+|---|---|
+| 顯示 `workspace`，沒有自己的 `workspace.json` 與 `sheet.json` | 換成 Sheet。側欄與右側面板的寬度、兩個清單的比例、是否隱藏、這個版面選的主題都帶過去；原本的 `.state/workspace.json` 不動 |
+| 有自己的 `layouts\workspace.json` | 留在原版面，檔案不動 |
+| 有自己的版面檔叫 `sheet` | 留在原版面；那個檔案照樣取代內建的 Sheet |
+| 顯示其他版面 | 不變。`layout_return` 記的是 `workspace` 時改成 `sheet` |
+| 之後自己切回 `workspace` | 維持使用者的選擇，不會再換 |
+
+**半透明視窗**（7.27）：Sheet 自己畫版面底色（`draw_sheet_backgrounds`），每塊底色先扣掉上面的區域再塗，所以仍然只有一層。圓角維持方角，和 herdr 相同。
 
 ## 8. 安全與隱私
 
@@ -1218,6 +1290,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-47 | 半透明視窗用 DirectComposition，啟動時決定（2026-12-09） | 使用者要求加上半透明效果。考慮過的做法：(1) `DwmExtendFrameIntoClientArea` 加上 HWND swap chain：flip model 的 HWND swap chain 不理會 alpha，畫面還是不透明；(2) 分層視窗（`WS_EX_LAYERED`）：整個視窗一起變淡，文字也跟著淡，而且和 DX11 flip model 不相容；(3) DirectComposition swap chain 加系統模糊，也就是 herdr 的 GPUI 外殼的做法，選這個。執行中切換 swap chain 時，舊的 HWND swap chain 最後一格會留在 composition visual 下面，實測整片不透明，所以改成視窗建立時決定，不透明的視窗打開設定後要重開。不透明的視窗完全不走新路徑，截圖與 QA 工具照舊。模糊用的 `SetWindowCompositionAttribute` 沒有公開文件，找不到時只透明、不模糊。代價：從不透明打開要重開；macOS 還沒做；半透明時拖拉視窗邊緣，畫面會暫時拉伸到下一格畫好；高對比、亮色桌面下的可讀性要人工驗收。7.27 |
 | ADR-48 | agent-host 從登入環境啟動（2026-12-31） | host 的環境會傳給它之後開的每個終端機，但啟動它的可能是任何程式：在 Claude Code 裡執行 `agentctl` 時帶起來的 host，會讓所有終端機都帶著 `CLAUDE_CODE_*`；在啟用虛擬環境的 shell 裡啟動也一樣。照 herdr-core 的做法改成從登入環境啟動，只保留 AgentDesk 自己的設定與代理伺服器設定。和 herdr 的差異：(1) 經 ssh 啟動時，不另外合併呼叫者的環境；(2) 沒有「用目前 shell 的環境啟動 host」的命令，需要的變數請設在使用者環境變數或 shell 設定檔；(3) macOS 沒有補 `LANG` 預設值（終端機啟動時已經處理，3.6），也沒有處理 launchd coalition。代價：macOS 啟動 host 前要先跑一次登入 shell，設定檔慢時會多等，上限 5 秒 |
 | ADR-49 | 面板裡的終端機在重新啟動後回來，程式以 OSC 7577 回報的命令接回（2026-12-31，取代 ADR-07） | 使用者要求做完 herdr 的四項功能，這是其中一項。原程序仍然救不回來，改成開新的終端機；以前「不會重跑任何東西」只放寬一處：程式自己用這個終端機的 token 簽過的命令。建立時的命令與 prompt 仍然不重跑，也不憑 PID 接管程序。行為照 herdr-core 的 `resume.rs`，差異與理由：(1) token 不存檔。host 結束時程式也跟著結束，存了也沒人用；只有換版交接時走私有通道帶過去。(2) `.cmd`、`.bat` 一律拒絕，沿用啟動程式的既有規則；代價是用 npm 的 `.cmd` 入口啟動的程式在 Windows 上接不回來，只會開 shell。(3) 以名稱找程式時只看 PATH 裡的絕對路徑，不看目前資料夾，免得資料夾裡放一個同名檔案就被執行。(4) 不還原畫面，因為本專案不把終端機內容寫進磁碟。(5) 沒有 herdr 的 holder 程序，所以「失去」只有三種：host 不見了、host 被停止、系統正在關機；macOS 另外看結束的訊號。Windows 上程式自己當掉算結束。(6) 命令和一般紀錄分兩個檔案存，`sessions.json` 裡沒有命令。(7) `keep` 由 UI 依有沒有面板決定，`agentctl` 開的 session 預設不留。(8) host 最多延後 4 秒開始服務，讓 client 第一次看到的清單裡終端機已經回來。(9) macOS 上經過換版交接的終端機，根程序的結束訊號查不到，當成一般結束。(10) 只有 WSL 與 Git Bash 採用 OSC 7 印出的資料夾。(11) 兩個 host 共用資料資料夾時，只有先到的那個會帶回終端機。代價：host 當掉後，面板裡會多出新的 shell，不再自動關掉；電腦重開後，如果先從 ssh 登入啟動了 host，終端機會回到那個 host，桌面上的 AgentDesk 看不到 |
+| ADR-50 | Sheet 版面，並改為預設（2026-12-31） | 使用者要求補齊 herdr 這一輪更新的功能，新預設版面是其中一項。**做法**：新增內建版面 `sheet`，和 `workspace` 並存；`workspace` 不改，想留在舊畫面的人可以切回去。**升級**：herdr 直接換掉 `main`，使用者改過的檔案另存成 `main-edited`，畫面仍是新的 `main`。AgentDesk 的版面有名字，所以改成換使用者顯示的版面；有自己 `workspace.json` 的人留在原地，這比 herdr 保守，因為換走等於丟掉他們正在用的畫面。**和 herdr 的差異**：(1) 沒有做「版面檔宣告 `options`、由設定頁產生選項」的通用機制，四個選項寫在程式裡，和 Terminals 的選項相同；目前沒有第三方版面需要它。(2) 用詞是「子 Agent」，herdr 叫 helpers。(3) Sheet 沒有狀態列，AgentDesk 原本放在狀態列的 host 斷線與 host 會隨終端機結束的提示，移到側欄底部的機器選單。(4) 保留 AgentDesk 自己的 Details 欄。(5) 色塊選單按 Esc 直接關掉整個選單，herdr 先收起色塊。(6) 視窗關閉鈕的 hover 用主題的關閉色。(7) 閒置群組以外的群組收合只記在這次執行，不寫入設定。(8) 沒做 herd 探索、釘選與發布佇列、機器登入碼的複製鈕，AgentDesk 沒有對應的功能。(9) 按鍵：沒有 `layout:sheet` 區段時沿用 `layout:workspace`。**代價**：分頁列與側欄各有兩份畫法，共用選單、拖曳與排序的程式；改這些行為時兩個版面都要看 |
 | ADR-51 | 安裝的版本預設從 GitHub release 更新（2026-12-31） | 使用者問能不能用 GitHub 的 release 更新。更新流程原本就完整，只是沒有預設伺服器（ADR-18），一般使用者等於收不到新版。改成預設讀最新 release 附的 `latest.json`，由 `release.yml` 產生。取代 ADR-18 裡「更新沒有預設伺服器」的部分，使用統計仍然沒有。考慮過：(1) 用 GitHub Pages 放 `app/latest.json`，不必改程式，但多一個要維護的地方，也可能和 release 對不上；(2) 呼叫 GitHub 的 releases API，匿名呼叫有次數限制，回傳的也不是我們的格式。代價：安裝的版本會定時連 GitHub；0.4.2 以前的版本沒有這個網址，要手動換一次；沒有簽章，信任建立在 GitHub 帳號與 https 上 |
 | ADR-52 | 系統通知是選項，不是預設（2026-12-31） | herdr 加了作業系統通知，使用者要求跟進。預設維持視窗角落，因為系統通知在 Windows 要寫登錄檔、在 macOS 要權限。和 herdr 的差異：Windows 上不把識別套用到整個程式，只交給通知使用，避免視窗和釘選在工作列的圖示分開；登錄檔到真的要用時才寫 |
 
@@ -1250,6 +1323,7 @@ ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提�
 | macOS | 注音輸入（組字顯示、選字窗位置、組字中的按鍵不送進程式）、Option 鍵的五種設定、實際的 Claude Code／Codex 狀態顯示、Retina 與外接螢幕之間移動、紅綠燈位置與拖曳上方列、通知音效、mod 啟用、實際 ssh 連線 |
 | macOS | 實際視窗裡各版面頂端列與紅綠燈的位置（含 Focus）、新版面的快捷鍵、減少動畫與增加對比 |
 | Windows | 半透明視窗（7.27）：亮色與深色桌布下各主題的可讀性、高對比模式、多螢幕間拖曳、拖拉邊緣時的畫面 |
+| Windows、macOS | Sheet 版面（7.28）在真正的半透明視窗裡的樣子：PrintWindow 讀不到，自動化檢查只確認了每塊底色塗一層；macOS 上的建置與畫面也還沒看過 |
 | Windows、macOS | 系統通知（7.5）：點通知回到視窗與那個 Agent、勿擾模式、macOS 的權限詢問 |
 | Windows、macOS | 從 GitHub release 更新（5.1）：要等第一個附有 `latest.json` 的 release 發布後才能實測 |
 | Windows | 真的重開機與登出：開 AgentDesk 後面板裡的終端機回到原資料夾；支援 OSC 7577 的程式接回原工作 |
@@ -1277,6 +1351,7 @@ OQ-01～OQ-10 已決定：OQ-01 名稱 AgentDesk、OQ-08 MIT License（ADR-10）
 | 交接途中 session 剛好結束 | macOS 上凍結後、新 host 接手前，有程式剛好結束時整次交接失敗；應把該 session 降為「已結束、只保留畫面」 |
 | OSC 7501 的 RIS 規則 | libvterm 不通知 RIS，沒有實作 |
 | 版面引擎未用的欄位 | 7.2 最後一點 |
+| 變窄時不重排 | 終端機變窄時，畫面上已有的長行會被截斷，拉寬後不會回來；程式之後重畫的內容不受影響。libvterm 的 `vterm_screen_enable_reflow` 沒有開，要先評估對歷史、選取與換版接手的影響 |
 | 螢幕閱讀器 | 沒有支援 |
 | 程式恢復的支援範圍 | herdr 的文件只舉 pi 為例；Claude Code 與 Codex 有沒有送 OSC 7577 沒有查證。不送的程式結束後留下新 shell |
 | macOS 半透明視窗 | 7.27 只做了 Windows；macOS 可用 `NSVisualEffectView` 加上透明的 Metal layer，設定列目前不出現 |

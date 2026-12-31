@@ -33,7 +33,7 @@ macOS 保留系統的紅綠燈按鈕，位置在左上角，拖曳上方列可�
 - **分頁列**：膠囊狀的分頁，關閉鈕只在目前分頁。雙擊改名，拖到別的分頁上放開可調整順序，在分頁列上轉動滑鼠滾輪可以切換分頁。分頁太多放不下時，兩側的膠囊（例如「‹ 4」「5 ›」）寫著那一側還有幾個，點它可以從清單選。沒取名的 Agent 分頁跟著 Agent 的即時標題。「+」開啟新增選單；右側是「檔案（Files）」「變更（Changes）」兩個面板按鈕。命令面板的「收起分頁（Settle tab）」可以把分頁收起來：收起的分頁不顯示在分頁列，程式照常執行；用 Ctrl+Shift+K 選它，或它需要你時，會回到分頁列。
 - **面板**：分頁裡的終端機，圓角外框，目前面板有強調色邊框，其他面板的內容稍微變淡。標題列顯示程式、名稱、資料夾與分支、狀態；分割、放大、關閉按鈕在滑鼠移上去時出現。拖曳標題列中間的把手，可以把面板放到另一個面板的邊緣（移到那一側），或放在中間（互換位置）。
 - **檔案／變更**：右側面板，跟著目前面板 shell 所在的資料夾。「檔案」是可展開的檔案樹，檔名旁有 git 狀態字母，點檔案可唯讀預覽。「變更」列出所有未提交的檔案與 +／− 行數，點檔案看差異，下方可輸入訊息 commit（會先 `git add -A`）。開關狀態依空間記住。
-- **狀態列**：機器、目前分支、Agent 數量與需要你的數量，點右側的快速鍵提示可以開命令面板。
+- **狀態列**（AgentDesk 版面才有）：機器、目前分支、Agent 數量與需要你的數量，點右側的快速鍵提示可以開命令面板。預設的 AgentDesk Sheet 沒有狀態列，Agent 數量在側欄的 Agent 標題旁，分支在面板標題列。
 
 **完成（Done）** 的意思是「在你沒看的時候完成了」，看過之後變回「閒置」。「看過」指那個終端機真的畫在畫面上：舞台（Stage）底片條的縮圖、收件匣（Inbox）卡片上的畫面預覽、花園（Garden）的小動物、專注模式藏起來的面板都不算。沒有可信的狀態來源時，AgentDesk 不會自己猜狀態。
 
@@ -81,7 +81,7 @@ Ctrl+Shift+/ 顯示完整清單（可篩選），Ctrl+Shift+P 開啟命令面板
 | Alt+↑／Alt+↓ | 上一個／下一個 Agent |
 | F2／Shift+F2 | 分頁／空間改名 |
 | Ctrl+Shift+F | 在終端機裡搜尋 |
-| Ctrl+Shift+B | 隱藏或顯示側欄（在沒有側欄的終端機版面，切回 AgentDesk 版面） |
+| Ctrl+Shift+B | 隱藏或顯示側欄（在沒有側欄的終端機版面，切回有側欄的版面） |
 | Ctrl+Shift+L | 切換版面 |
 | Ctrl+Shift+M | 進出舞台（Stage） |
 | Ctrl+Shift+I | 進出收件匣（Inbox） |
@@ -91,7 +91,7 @@ Ctrl+Shift+/ 顯示完整清單（可篩選），Ctrl+Shift+P 開啟命令面板
 | Ctrl+Shift+H | 開關時間軸（Timeline） |
 | Ctrl+= ／Ctrl+- ／Ctrl+0 | 放大／縮小／重設整個視窗 |
 | Ctrl+, | 設定 |
-| Ctrl+Alt+Shift+Esc | 回到預設畫面（`app.reset`）：keys.json 改名為 `keys.json.aside` 保留、按鍵回到預設，版面換回 AgentDesk，側欄恢復顯示與預設寬度。keys.json 沒有另外設定這組鍵時，它一定有效 |
+| Ctrl+Alt+Shift+Esc | 回到預設畫面（`app.reset`）：keys.json 改名為 `keys.json.aside` 保留、按鍵回到預設，版面換回 AgentDesk Sheet，側欄恢復顯示與預設寬度。keys.json 沒有另外設定這組鍵時，它一定有效 |
 
 有些按鍵只在特定版面有作用，在其他版面照常送給程式：
 
@@ -149,7 +149,7 @@ macOS 用另一套以 Cmd 為主的按鍵，照 macOS 的習慣：
 
 值為空字串表示取消綁定。macOS 的按鍵寫法多一個 `cmd`，例如 `"cmd-shift-t"`；`ctrl` 指的是 Control 鍵。格式如下：
 
-- 區段：`global`（整個視窗）、`terminal`（終端機有焦點時）、`layout:<版面名稱>`（顯示該版面時）。同一個鍵在多個區段都有設定時，依 terminal、layout、global 的順序取用。
+- 區段：`global`（整個視窗）、`terminal`（終端機有焦點時）、`layout:<版面名稱>`（顯示該版面時）。同一個鍵在多個區段都有設定時，依 terminal、layout、global 的順序取用。AgentDesk Sheet 沒有自己的 `layout:sheet` 區段時，會沿用 `layout:workspace` 裡的按鍵。
 - 動作可以是命令名稱、`命令:值`、`{"command": "layout.switch", "args": {"name": "terminals"}}`、`send:<文字>`（送進終端機），或 `terminal`（這個鍵交給程式）。
 - 檔案有錯（無法讀的按鍵、未知的區段或命令）時，整個檔案都不套用，按鍵維持預設，錯誤會顯示在設定頁。
 - 沒按修飾鍵的 F1～F12，只有在 keys.json 裡有綁定時才由 AgentDesk 處理，沒綁定的照常送給程式。預設只綁了 F2、審閱版面的 F8 和 Classic 的 F10。
@@ -213,7 +213,7 @@ agentctl report "found 3 problems: ..."
 
 ## 遠端機器
 
-按側欄左下的「新增機器（Add machine）」，從 `~/.ssh/config` 列出的主機中選一台，或直接輸入 `user@host`。AgentDesk 會執行 `ssh <目標> agentctl bridge`，把那台電腦的空間和 Agent 顯示在同一個側欄，它們在那台電腦上執行，這台電腦休眠時也繼續跑。
+按側欄左下的機器名稱，選「新增機器（Add machine）」（AgentDesk 版面是側欄左下的「新增機器」），從 `~/.ssh/config` 列出的主機中選一台，或直接輸入 `user@host`。AgentDesk 會執行 `ssh <目標> agentctl bridge`，把那台電腦的空間和 Agent 顯示在同一個側欄，它們在那台電腦上執行，這台電腦休眠時也繼續跑。
 
 需求：遠端安裝了 AgentDesk，`agentctl` 在 PATH 上（或填完整路徑），並設定好金鑰登入。Windows 與 macOS 能不能互相當遠端機器，目前還沒驗證。AgentDesk 不會在背景跳出密碼輸入；需要密碼或要確認主機金鑰時，設定頁會顯示 ssh 的訊息，請先在自己的終端機執行一次 `ssh <目標>`。
 
@@ -231,16 +231,24 @@ agentctl report "found 3 problems: ..."
 
 ## 版面
 
-用 Ctrl+Shift+L、命令面板或「設定 › 外觀（Look）」切換。設定 › 外觀列出七個版面，Ctrl+Shift+L 依序輪替：AgentDesk、終端機（Terminals）、舞台（Stage）、收件匣（Inbox）、審閱（Review）、配對（Pair）、AgentDesk Mac。另外有兩個趣味版面（AgentDesk Classic、花園（Garden）），見下方「趣味版面」。
+用 Ctrl+Shift+L、命令面板或「設定 › 外觀（Look）」切換。設定 › 外觀列出八個版面，Ctrl+Shift+L 依序輪替：AgentDesk Sheet、AgentDesk、終端機（Terminals）、舞台（Stage）、收件匣（Inbox）、審閱（Review）、配對（Pair）、AgentDesk Mac。另外有兩個趣味版面（AgentDesk Classic、花園（Garden）），見下方「趣味版面」。
 
-- **workspace**（設定裡顯示為 AgentDesk）：預設，側欄＋分頁＋分割面板＋右側面板。
-- **terminals**（設定裡顯示為終端機）：沒有側欄與狀態列的版面，可以改成直角、調整間距，並用鍵盤調整面板大小，見下方「終端機」。上方列最左邊是側欄按鈕（點了切回有側欄的 AgentDesk 版面，Ctrl+Shift+B 也可以），接著是目前的空間，點一下開啟 Ctrl+Shift+K 的選單；每個分頁顯示程式圖示、狀態與資料夾；右邊是設定（齒輪，可在這裡切回 AgentDesk 版面）、命令面板與新分頁按鈕，滑鼠停在按鈕上會顯示名稱與快速鍵。面板標題列的按鈕一直顯示。
+- **sheet**（設定裡顯示為 AgentDesk Sheet）：預設。側欄在左邊，目前的分頁和它的面板連成一整塊；程式用自己的底色畫滿畫面時，標題列和分頁也會換成同一個顏色。
+  - 側欄最上面的「搜尋或執行」會開命令面板。空間前面的色塊可以換顏色：在空間上按右鍵，選「顏色」。
+  - 有子 Agent 的 Agent 旁邊有收合鈕，收合後會記住；子 Agent 在等你回應時一定會顯示。
+  - 側欄左下是機器選單，可以看遠端機器的狀態、新增或管理機器；右下的齒輪是設定。
+  - 面板放大時，標題列出現「已放大 · N 個面板」，點一下就還原。
+  - 設定 › 外觀在使用中的版面下方有四個選項：面板間距（關閉、4、8、12）、側欄按鈕（收成窄欄或隱藏）、空間標記（顏色或字母）、子 Agent（顯示或收合）。
+- **workspace**（設定裡顯示為 AgentDesk）：0.4.2 以前的預設，側欄＋分頁＋分割面板＋右側面板，下方有狀態列。
+- **terminals**（設定裡顯示為終端機）：沒有側欄與狀態列的版面，可以改成直角、調整間距，並用鍵盤調整面板大小，見下方「終端機」。上方列最左邊是側欄按鈕（點了切回有側欄的版面，Ctrl+Shift+B 也可以），接著是目前的空間，點一下開啟 Ctrl+Shift+K 的選單；每個分頁顯示程式圖示、狀態與資料夾；右邊是設定（齒輪，可在這裡切回 AgentDesk 版面）、命令面板與新分頁按鈕，滑鼠停在按鈕上會顯示名稱與快速鍵。面板標題列的按鈕一直顯示。
 - **mac**（設定裡顯示為 AgentDesk Mac）：Mac 風格的版面，畫法與配色都是 AgentDesk 自己的。最上面是選單列：圓形視窗按鈕、AgentDesk 標誌（點了開 AgentDesk 選單：「AgentDesk 新功能（What's new in AgentDesk）」「設定…」「檢查更新…」「隱藏 AgentDesk」「關閉視窗」），以及「檔案（File）」「編輯（Edit）」「檢視（View）」「視窗（Window）」「說明（Help）」五個選單，選單打開時把滑鼠移到另一個標題就換成那個選單；右邊是需要你與執行中的 Agent 數量（點一下跳到第一個需要你的 Agent）和時鐘。中間是桌布，目前的分頁放在一個浮動視窗裡，視窗標題列左邊三顆小圓鈕：紅色與黃色把這個分頁收進 Dock（程式繼續跑），綠色讓視窗填滿桌面，再按一次恢復。最下面是 Dock：每個空間一個頭像（目前的空間下面有一個點），接著是目前空間的分頁（顯示程式圖示，有程式在跑的下面有點，右上角標出需要你、完成或執行中，收起來的分頁顏色變淡），最後是新增與設定。滑鼠移過 Dock 圖塊會放大並顯示名稱；右鍵分頁圖塊有改名、新分頁、關閉。這個版面的通知出現在右上角、選單列下方。Ctrl+Shift+B 會切到有側欄的 AgentDesk 版面。
 - **stage**（舞台）：一個 Agent 放大顯示在舞台上，其他 Agent 在下方排成即時縮圖，見下方「舞台」。
 - **inbox**（收件匣）：需要你的 Agent 排成一列卡片，不用切過去就能回答，見下方「收件匣」。
 - **review**（審閱）：左邊是終端機，右邊是改動與 diff，見下方「審閱」。
 - **pair**（配對）：兩個 Agent 左右並排，同一個任務交給兩邊比一比，見下方「配對」。
 - **classic**（AgentDesk Classic）、**garden**（花園）：趣味版面，見下方「趣味版面」。
+
+從舊版升級時，如果你用的是原本的預設版面（AgentDesk），第一次啟動會換成 AgentDesk Sheet，側欄寬度和主題照舊。想換回來，到設定 › 外觀選 AgentDesk，之後就不會再變。你放了自己的 `layouts\workspace.json`，或用的是其他版面，就不會換。
 
 另外有一個任何版面都能用的專注模式（Ctrl+Shift+.），和隨時能打開的時間軸（Ctrl+Shift+H）。
 

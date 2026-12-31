@@ -146,13 +146,13 @@ herdr-app 隨附的 core 版本（`distribution/core-version`）在這段期間�
 
 | 項目 | herdr 現況 | AgentDesk 現況 | 建議 |
 |---|---|---|---|
-| 新預設版面（sheet 系列） | 分頁與程式同一片表面、沒有狀態列、Agent 數在 Agents 標題、面板標題顯示分支（1.1） | `workspace` 仍是舊的 herdr main：28 px 狀態列、字母頭像、面板標題顯示資料夾（設計文件 7.2、7.3；`apps/desktop/panes.cpp` 的標題列沒有分支） | 待決。屬於 ADR-15 的複刻範圍，但會動到預設外觀和 7.25 的對照表。建議先做成新的內建版面，使用者確認後再考慮換成預設 |
+| 新預設版面（sheet 系列） | 分頁與程式同一片表面、沒有狀態列、Agent 數在 Agents 標題、面板標題顯示分支（1.1） | `workspace` 仍是舊的 herdr main：28 px 狀態列、字母頭像、面板標題顯示資料夾（設計文件 7.2、7.3；`apps/desktop/panes.cpp` 的標題列沒有分支） | 已做（2026-12-31）：內建版面 `sheet`，改為預設，ADR-50（原判斷：待決。屬於 ADR-15 的複刻範圍，但會動到預設外觀和 7.25 的對照表。建議先做成新的內建版面，使用者確認後再考慮換成預設） |
 | 分頁溢出顯示隱藏數 | 兩端「‹ N」「N ›」膠囊加漸層，點開清單（1.2） | `tab_bar.cpp` 的 `scroll_to_active_tab` 只捲動，看不出還有幾個分頁 | 跟進。只動 UI，工作量小 |
 | 分頁剩一個面板時解除放大 | 自動解除（`1f6b50a`） | `Workspace::remove` 只在移除的就是放大中的面板時才清掉 `zoomed`（`libs/ui/src/workspace.cpp` 第 496 行）；未查到「剩一個面板」的處理 | 跟進。小修正 |
 | Shift＋點擊延伸選取 | 有（`507aa67`） | Shift 只用來不把滑鼠交給程式（設計文件 7.9）；`terminal_view.cpp` 未查到延伸選取 | 跟進 |
 | 淡化沒選到的面板（`veil`）與 `focus_lone` | 版面欄位，新預設 0.15 與 false（1.3） | 未查到 | 跟進。版面引擎加欄位就能用；可以和新預設版面一起做 |
-| 全螢幕程式底色延伸到 padding 與標題列 | 80%／70% 規則與 `program_background`（1.3） | 未查到 | 待決。和新預設版面綁在一起，單獨做的效果有限 |
-| 版面宣告選項、設定頁卡片 | `options` 由設定 › Look 顯示（1.4） | Terminals 版面的選項寫在程式裡（7.19、`terminals_options`）；`libs/ui/src` 未查到通用的 `options` | 待決。要採用新預設版面時才需要 |
+| 全螢幕程式底色延伸到 padding 與標題列 | 80%／70% 規則與 `program_background`（1.3） | 未查到 | 已做（2026-12-31）：只在 Sheet 版面，7.28（原判斷：待決。和新預設版面綁在一起，單獨做的效果有限） |
+| 版面宣告選項、設定頁卡片 | `options` 由設定 › Look 顯示（1.4） | Terminals 版面的選項寫在程式裡（7.19、`terminals_options`）；`libs/ui/src` 未查到通用的 `options` | 部分做（2026-12-31）：設定頁改成卡片，Sheet 的四個選項寫在程式裡，沒有通用的 `options`，ADR-50（原判斷：待決。要採用新預設版面時才需要） |
 | 控制權顯示 | 依 `SIZE_CONTROL` 判斷；用對方的尺寸畫、空白處畫斜線、「Click to fit」；打字或聚焦就取回（1.6、2.2） | 一個 session 只有一個控制者；別的視窗持有時顯示唯讀橫幅和「Take control」（`panes.cpp` 的 `pane_banner`），唯讀面板裁切顯示（設計文件 4.6、7.9） | 部分跟進。控制權規則不改（設計文件的不變式）；可以參考 herdr 的畫法，在唯讀面板用斜線標出沒用到的區域，橫幅措辭不變 |
 | 尺寸串流通知（`SIZE_CONTROL`） | core 在串流中依序送尺寸與控制者（2.2） | 快照帶 rows／cols（`libs/protocol/src/messages.cpp` 第 249 行），尺寸只由控制者決定 | 不跟進。AgentDesk 的協定已經用快照與 generation 處理尺寸，沒有 herdr 多 viewer 協商的問題 |
 | OSC 7501 | 主產品開始採用；只收根紀錄，`done`／`error` 當 idle，回覆列出 states 和 kinds（3） | 完整實作 Revision 0.4，含 `id` 子紀錄、`kind`、`progress`（`libs/terminal/src/program_status.cpp`）；回覆 `ESC ] 7501 ; ? ST` 不列清單，依規格表示預設集合 | 不跟進。AgentDesk 已經更完整。之後若發現有程式要求明列 states，再補 |
@@ -166,7 +166,7 @@ herdr-app 隨附的 core 版本（`distribution/core-version`）在這段期間�
 | 關分頁保留 `--outlive-parent` 子程式 | core 結束依附的子程式，例外者保留（1.10） | `terminal.kill` 含子 Agent（7.6）；未查到 outlive 的對應 | 不跟進。AgentDesk 的子 Agent 模型不同，有需求再議 |
 | Files／Changes 的 git 掃描 | 共用一次掃描，慢時放慢，視窗沒焦點時停止（1.10） | `GitCache` 共用、監看 git 資料夾，視窗沒焦點時不做 60 秒的定期刷新（`apps/desktop/git_cache.cpp` 第 48 行、`sidebar.cpp` 第 722 行） | 已有 |
 | 啟動終端機不卡 UI | 移到 UI 執行緒以外（`85bad9d`） | `session.create` 是非同步呼叫（`apps/desktop/sessions.cpp` 第 41 行） | 已有 |
-| 子 Agent 收合、Space 標記樣式、側欄按鈕行為 | 版面選項（1.1、1.4） | 有 `sidebar.rail` 和機器群組收合（`sidebar.cpp`）；未查到子 Agent 收合與顏色點標記 | 待決。跟新預設版面一起決定 |
+| 子 Agent 收合、Space 標記樣式、側欄按鈕行為 | 版面選項（1.1、1.4） | 有 `sidebar.rail` 和機器群組收合（`sidebar.cpp`）；未查到子 Agent 收合與顏色點標記 | 已做（2026-12-31）：Sheet 的選項，7.28（原判斷：待決。跟新預設版面一起決定） |
 | 粗體字重 | `font_weight_bold`（1.5） | 固定載入 JetBrains Mono Bold（`libs/ui/src/fonts.cpp` 第 243 行） | 不跟進。需求低 |
 | 右到左文字、kitty 圖片 | 有，RTL 預設關（1.5） | 未查到；libvterm 和目前的繪製都沒有對應 | 不跟進 |
 | holder 輸出公平排程、DSR 排在圖片查詢後 | core 修正（2.3） | 每個 session 有自己的 reader 與 actor 執行緒（CLAUDE.md 的執行緒模型）；不支援圖片查詢 | 不跟進。架構不同 |
@@ -241,4 +241,4 @@ herdr-app 隨附的 core 版本（`distribution/core-version`）在這段期間�
 
 ### 5.4 接下來的建議順序
 
-原本排的前四組（環境變數與終端機尺寸、分頁溢出與更新模式、子紀錄 blocked、`veil` 與斜線）都在 2026-12-31 做完。剩下的待使用者決定：系統通知、可移動的設定視窗、新預設版面、OSC 7577。
+原本排的前四組（環境變數與終端機尺寸、分頁溢出與更新模式、子紀錄 blocked、`veil` 與斜線）都在 2026-12-31 做完。剩下的四項（系統通知、可移動的設定視窗、新預設版面、OSC 7577）使用者要求全部做，也在同一天做完：設計文件 7.5、7.15、7.28、7.12，ADR-49、ADR-50、ADR-52。
