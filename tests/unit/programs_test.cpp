@@ -55,7 +55,8 @@ TEST(Programs, AgentsShellsToolsAndWhatInterpretersRun) {
     Programs personal = table();
     ProgramEntry mine;
     mine.name = "Project Python";
-    personal.entries()["python3"] = mine;
+    personal.put("python3", mine);
+    EXPECT_EQ(personal.of({}, {"Python3"}).key, "python3") << "names are matched whatever their case";
     EXPECT_EQ(personal.of({}, {"python3"}).key, "python3");
     EXPECT_EQ(personal.of({}, {"python3"}).name, "Project Python");
     EXPECT_EQ(key("", {"/bin/zsh"}), "shell");

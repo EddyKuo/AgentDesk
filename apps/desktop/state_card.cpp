@@ -101,9 +101,7 @@ void draw_state_card(App::State& s, ImVec2 pos, ImVec2 size, const StateCard& ca
         y += art_h;
     }
     if (card.kind == CardKind::kLoading) {
-        const float a0 = tok::turning();
-        dl->PathArcTo(ImVec2(cx, y + px(7)), px(7), a0, a0 + 4.4f, 20);
-        dl->PathStroke(g_pal->dim, 0, px(1.8f));
+        tok::draw_turning(dl, ImVec2(cx, y + px(7)), px(7), g_pal->dim, px(1.8f));
         y += spinner_h;
     }
     const ImU32 title_col = card.kind == CardKind::kError ? g_pal->needs_you : g_pal->text;

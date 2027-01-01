@@ -60,13 +60,19 @@ struct SessionView {
     std::optional<bool> keep;
     bool is_controller = false;
     bool controlled_elsewhere = false;
+    bool history_only = false;  // ended, and its host let go of it: nothing left to attach to
+
+    bool operator==(const SessionView&) const = default;
 };
 
 class RemoteSession final : public TerminalSource {
 public:
     RemoteSession(HostClient& owner, std::string id);
 
+    // Reading it also says that somebody looks at this terminal: new output wakes the window only for
+    // one read lately (kReadLately). For the title alone ask title().
     [[nodiscard]] std::shared_ptr<const terminal::ScreenSnapshot> snapshot() const override;
+    [[nodiscard]] std::string title() const;
     void send(host::InputEvent input) override;
     void resize(int rows, int cols, int cell_width, int cell_height) override;
     [[nodiscard]] bool controls_size() const override;
@@ -86,6 +92,8 @@ private:
     friend class HostClient;
     struct ImageFetch;
     void fetch_image_part(std::shared_ptr<ImageFetch> fetch);
+    // What a screen event changed is worth a frame. Called with mutex_ held.
+    [[nodiscard]] bool worth_a_frame(const std::string& title_before) const;
     HostClient& owner_;
     std::string id_;
     mutable std::mutex mutex_;
@@ -96,6 +104,7 @@ private:
     // under its id, or Lost.
     bool unsettled_ = false;
     bool resync_requested_ = false;
+    mutable std::chrono::steady_clock::time_point read_at_{};  // when snapshot() was last asked for
     std::shared_ptr<const std::vector<HistoryLineText>> history_;
     std::size_t history_requested_ = 0;
     std::chrono::steady_clock::time_point history_fetched_at_{};

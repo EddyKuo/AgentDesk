@@ -971,7 +971,6 @@ void draw_inbox_bar(App::State& s, ImVec2 pos, float w, float h) {
 
 void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
     auto& in = s.inbox;
-    in.animating = false;
     // Not drawn last frame: the Inbox just came up (by any route: a key, the palette, a Settings
     // card), so the queue starts with the keyboard.
     const int frame = ImGui::GetFrameCount();

@@ -692,8 +692,13 @@ private:
 
     void load_diff(const std::string& mc, const std::string& top, const Change& c);
 
-    // A recursive change notification on the watched folder (150 ms batching).
+    // A recursive change notification on the watched folder (150 ms batching), for as long as a
+    // panel is drawn. All but folder_changed() are called with `mutex` held.
     void watch(const std::string& dir);
+    bool shown(Clock::time_point& last);         // a panel is drawn; true when it was closed until now
+    [[nodiscard]] std::string to_watch() const;  // empty: no panel is open
+    static bool due(Clock::time_point last, std::atomic<bool>& changed);  // whether to read again
+    void folder_changed();                                                // from the worker
 
     enum class Panel { kFiles, kChanges };
     // Called with `mutex` held (from the public calls above).
@@ -707,6 +712,12 @@ private:
     std::map<std::string, std::pair<std::set<std::string>, std::string>> files_contexts_;
     Clock::time_point files_at_{};
     Clock::time_point changes_at_{};
+    // A panel on screen is drawn at least once a second; one not drawn for this long is closed.
+    static constexpr std::chrono::seconds kShownLately{3};
+    Clock::time_point files_shown_{};
+    Clock::time_point changes_shown_{};
+    Clock::time_point watched_until_{};
+    bool watching_ = false;  // the worker has a folder under watch; with `mutex`
     std::atomic<bool> files_changed_{false};
     std::atomic<bool> changes_changed_{false};
     std::string watch_dir_;

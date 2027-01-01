@@ -647,9 +647,7 @@ void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
         } else if (att == Attention::kWorking) {
             dl->AddCircleFilled(bc, br, g_pal->card, 24);
             dl->AddCircle(bc, br, g_pal->border, 24, 1.0f);
-            const float t0 = tok::turning();
-            dl->PathArcTo(bc, br - px(2.5f), t0, t0 + 4.4f, 18);
-            dl->PathStroke(g_pal->working, 0, px(1.6f));
+            tok::draw_turning(dl, bc, br - px(2.5f), g_pal->working, px(1.6f));
         }
         if (static_cast<int>(i) == hovered) {
             bubble = label;

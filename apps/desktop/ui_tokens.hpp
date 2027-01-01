@@ -90,9 +90,18 @@ void keep_animating(double in_ms = 16.0);
 // Milliseconds until the next frame something drawn in the last one asked for (a large number when
 // nothing did).
 long long wakeup_ms();
-// Where a mark that turns once every `turn_s` seconds stands now, in radians; asks for its next
-// frame. Every spinner takes its angle from here.
-float turning(double turn_s = 0.9);
+// An arc that turns: every spinner is drawn here. It asks for its next frame only where it can be
+// seen, less often while another window has the keyboard, and stands still when the person asked the
+// system for less motion.
+struct Turning {
+    float sweep = 4.4f;  // how much of the circle it covers, in radians
+    int segments = 18;
+    double turn_s = 0.9;  // seconds per turn
+};
+void draw_turning(ImDrawList* dl, ImVec2 centre, float radius, ImU32 color, float thickness,
+                  const Turning& how = {});
+// Whether this window has the keyboard: App says so when it changes.
+void set_window_focused(bool focused);
 // Called once per frame: drops transitions that were not asked for in a while.
 void end_frame();
 

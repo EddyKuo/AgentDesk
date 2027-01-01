@@ -61,7 +61,7 @@ ParseResult parse_message_unchecked(std::string_view payload) {
         e.event = ev->get<std::string>();
         for (auto it = j.begin(); it != j.end(); ++it) {
             if (it.key() != "v" && it.key() != "event")
-                e.body[it.key()] = it.value();
+                e.body[it.key()] = std::move(it.value());  // a screen's rows: thousands of values
         }
         out.message = std::move(e);
         return out;
@@ -148,10 +148,13 @@ std::string serialize(const Response& r) {
 }
 
 std::string serialize(const Event& e) {
-    Json j = e.body;
-    j["v"] = kProtocolVersion;
-    j["event"] = e.event;
-    return j.dump(-1, ' ', false, Json::error_handler_t::replace);
+    return serialize(Event(e));
+}
+
+std::string serialize(Event&& e) {
+    e.body["v"] = kProtocolVersion;
+    e.body["event"] = std::move(e.event);
+    return e.body.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
 Response ok(std::string id, Json result) {

@@ -371,6 +371,7 @@ void App::on_focus_changed(bool focused) {
     if (!focused && s_->window_focused)  // the Timeline shades the time away from here
         s_->timeline.left_at_ms = now_ms();
     s_->window_focused = focused;
+    tok::set_window_focused(focused);
 }
 
 void App::on_files_dropped(std::vector<std::string> paths) {

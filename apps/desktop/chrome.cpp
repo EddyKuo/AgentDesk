@@ -334,11 +334,8 @@ float status_mark(App::State& s, ImDrawList* dl, float x, float cy, Attention a,
     switch (a) {
         case Attention::kWorking: {
             const float r = px(5);
-            if (!measure) {
-                const float a0 = tok::turning();  // one turn per 900 ms
-                dl->PathArcTo(ImVec2(x + px(1) + r + px(1), cy), r, a0, a0 + 4.4f, 18);
-                dl->PathStroke(g_pal->working, 0, px(1.6f));
-            }
+            if (!measure)
+                tok::draw_turning(dl, ImVec2(x + px(1) + r + px(1), cy), r, g_pal->working, px(1.6f));
             return px(14);
         }
         case Attention::kBlocked: {

@@ -35,6 +35,7 @@
 #include "agentdesk/platform/win/job.hpp"
 #include "agentdesk/platform/win/unique_handle.hpp"
 #include "agentdesk/protocol/messages.hpp"
+#include "agentdesk/ui/host_client.hpp"
 
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
@@ -161,6 +162,10 @@ protected:
                                           L"powershell.exe")
                                              .native())},
              {"args", {"-NoLogo", "-NoProfile"}}},
+            {{"id", "counter"},
+             {"name", "probe counter"},
+             {"executable", win::to_utf8(AGENTDESK_VT_PROBE)},
+             {"args", {"counter"}}},
             {{"id", "size"},
              {"name", "probe size"},
              {"executable", win::to_utf8(AGENTDESK_VT_PROBE)},
@@ -921,6 +926,44 @@ TEST_F(HostFixture, UiStateIsSharedAndPersisted) {
     ASSERT_TRUE(again && again->result);
     EXPECT_EQ(again->result->at("doc"), doc);
     c->close();
+}
+
+// ADR-55: output wakes the window for a terminal it reads, not for one out of sight, and a list that
+// says the same as before does not wake it either.
+TEST_F(HostFixture, OnlyATerminalSomebodyReadsWakesTheWindow) {
+    namespace ui = agentdesk::ui;
+    create("counter", "ticking");  // a line every 200 ms
+    std::atomic<int> wakes{0};
+    ui::HostClientOptions options;
+    options.pipe_name = win::to_utf8(pipe_);
+    options.wake = [&] { ++wakes; };
+    ui::HostClient window(options);
+    std::shared_ptr<ui::RemoteSession> ticking;
+    ASSERT_TRUE(wait_until(
+        [&] {
+            const auto all = window.sessions();
+            ticking = all.empty() ? nullptr : all.front();
+            return ticking != nullptr && ticking->snapshot()->row_text(0).starts_with("COUNT");
+        },
+        10s));
+    const auto wakes_in = [&](std::chrono::milliseconds t, bool reading) {
+        const int before = wakes.load();
+        const auto end = std::chrono::steady_clock::now() + t;
+        while (std::chrono::steady_clock::now() < end) {
+            if (reading)
+                (void)ticking->snapshot();
+            std::this_thread::sleep_for(50ms);
+        }
+        return wakes.load() - before;
+    };
+    EXPECT_GE(wakes_in(2s, true), 4);
+    wakes_in(4s, false);  // until it counts as out of sight
+    EXPECT_LE(wakes_in(3s, false), 1);
+    EXPECT_FALSE(ticking->view().history_only);
+    // It was not read, but it was kept up to date.
+    const auto seq = ticking->snapshot()->seq;
+    EXPECT_GE(wakes_in(2s, true), 4);
+    EXPECT_GT(ticking->snapshot()->seq, seq);
 }
 
 // What runs in the terminal now: a shell that starts a program reports that program.

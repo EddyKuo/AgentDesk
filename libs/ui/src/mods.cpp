@@ -5,6 +5,7 @@
 #include "mods_os.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -151,14 +152,21 @@ struct ModHost::Mod {
         out.clear();
         if (s == nullptr)
             return true;
-        std::string buf(max, '\0');
-        std::size_t n = 0;
-        if (const Code c = seh_copy(s, max, buf.data(), &n); c != 0) {
-            fail(c);
-            return false;
+        // In pieces: panels are asked for in every frame and are nearly always short or empty, so
+        // room for the longest one allowed is not made each time.
+        std::array<char, 4096> part;
+        while (out.size() < max) {
+            const std::size_t want = std::min(part.size(), max - out.size());
+            std::size_t n = 0;
+            if (const Code c = seh_copy(s + out.size(), want, part.data(), &n); c != 0) {
+                out.clear();
+                fail(c);
+                return false;
+            }
+            out.append(part.data(), n);
+            if (n < want)
+                break;
         }
-        buf.resize(n);
-        out = std::move(buf);
         return true;
     }
 
@@ -346,10 +354,12 @@ void ModHost::click(const std::string& mod, const std::string& panel, const std:
 
 std::string ModHost::decorate(const std::string& kind, const Json& subject) {
     std::string out;
-    const std::string s = dump(subject);
+    std::string s;  // written out for the first mod that asks
     for (auto& m : mods_) {
         if (!m->ready || m->mod.decorate == nullptr)
             continue;
+        if (s.empty())
+            s = dump(subject);
         const char* raw = nullptr;
         if (const Code c = seh_decorate(&m->mod, kind.c_str(), s.c_str(), &raw); c != 0) {
             m->fail(c);
