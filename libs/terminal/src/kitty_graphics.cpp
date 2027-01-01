@@ -46,6 +46,30 @@ std::optional<std::pair<std::uint32_t, std::uint32_t>> png_size(std::string_view
     return std::pair{number(16), number(20)};
 }
 
+// A whole number as a command writes it: at most 11 characters, digits after an optional minus sign.
+std::optional<std::int64_t> read_number(std::string_view value) {
+    const bool negative = value.starts_with('-');
+    const std::string_view digits = value.substr(negative ? 1 : 0);
+    if (value.size() > 11 || digits.empty())
+        return std::nullopt;
+    std::int64_t n = 0;
+    for (const char d : digits) {
+        if (d < '0' || d > '9')
+            return std::nullopt;
+        n = n * 10 + (d - '0');
+    }
+    return negative ? -n : n;
+}
+
+// The field of `c` that `key` sets, or null when `fields` does not have that key.
+template <class Command, class T, std::size_t N>
+T* field_for(Command& c, char key, const std::pair<char, T Command::*> (&fields)[N]) {
+    for (const auto& [name, field] : fields)
+        if (name == key)
+            return &(c.*field);
+    return nullptr;
+}
+
 std::string answer(std::uint32_t quiet, std::uint32_t id, std::uint32_t number, std::uint32_t placement,
                    std::string_view message) {
     if ((id == 0 && number == 0) || quiet >= 2 || (quiet == 1 && message == "OK"))
@@ -67,6 +91,56 @@ std::string answer(std::uint32_t quiet, std::uint32_t id, std::uint32_t number, 
 
 // ---- commands
 
+// One key=value pair, neither part empty. False when the value is not one this key can have, which makes
+// the whole command invalid.
+bool KittyGraphics::set_key(Command& c, char key, std::string_view value) {
+    static constexpr std::pair<char, char Command::*> kLetters[] = {
+        {'a', &Command::action},
+        {'t', &Command::medium},
+        {'o', &Command::compression},
+        {'d', &Command::erase},
+    };
+    static constexpr std::pair<char, std::uint32_t Command::*> kNumbers[] = {
+        {'q', &Command::quiet},       {'f', &Command::format},    {'i', &Command::id},
+        {'I', &Command::number},      {'p', &Command::placement}, {'s', &Command::data_width},
+        {'v', &Command::data_height}, {'S', &Command::file_size}, {'O', &Command::file_offset},
+        {'x', &Command::src_x},       {'y', &Command::src_y},     {'w', &Command::src_width},
+        {'h', &Command::src_height},  {'X', &Command::x_offset},  {'Y', &Command::y_offset},
+        {'c', &Command::columns},     {'r', &Command::rows},      {'P', &Command::parent},
+    };
+    if (char* letter = field_for(c, key, kLetters)) {
+        if (value.size() != 1)
+            return false;
+        *letter = value[0];
+        return true;
+    }
+    const auto n = read_number(value);
+    if (!n)
+        return false;
+    if (key == 'z') {
+        if (*n < std::numeric_limits<std::int32_t>::min() || *n > std::numeric_limits<std::int32_t>::max())
+            return false;
+        c.z = static_cast<std::int32_t>(*n);
+        return true;
+    }
+    if (key == 'H' || key == 'V')
+        return true;  // offsets from a parent placement, which display() refuses
+    // The others have no sign, not even "-0".
+    if (value[0] == '-' || *n > std::numeric_limits<std::uint32_t>::max())
+        return false;
+    const auto v = static_cast<std::uint32_t>(*n);
+    if (key == 'm')
+        c.more = v != 0;
+    else if (key == 'C')
+        c.keep_cursor = v == 1;
+    else if (key == 'U')
+        c.is_virtual = v == 1;
+    else if (std::uint32_t* number = field_for(c, key, kNumbers))
+        *number = v;
+    // Keys of a newer protocol are ignored, as the specification asks.
+    return true;
+}
+
 std::optional<KittyGraphics::Command> KittyGraphics::parse(std::string_view text) {
     Command c;
     const auto semicolon = text.find(';');
@@ -79,104 +153,8 @@ std::optional<KittyGraphics::Command> KittyGraphics::parse(std::string_view text
         keys.remove_prefix(comma == std::string_view::npos ? keys.size() : comma + 1);
         if (pair.empty())
             continue;
-        if (pair.size() < 3 || pair[1] != '=')
+        if (pair.size() < 3 || pair[1] != '=' || !set_key(c, pair[0], pair.substr(2)))
             return std::nullopt;
-        const char key = pair[0];
-        const std::string_view value = pair.substr(2);
-        if (key == 'a' || key == 't' || key == 'o' || key == 'd') {
-            if (value.size() != 1)
-                return std::nullopt;
-            (key == 'a' ? c.action : key == 't' ? c.medium : key == 'o' ? c.compression : c.erase) = value[0];
-            continue;
-        }
-        const bool negative = value[0] == '-';
-        std::uint64_t n = 0;
-        if (value.size() > 11 || (negative && value.size() == 1))
-            return std::nullopt;
-        for (const char d : value.substr(negative ? 1 : 0)) {
-            if (d < '0' || d > '9')
-                return std::nullopt;
-            n = n * 10 + static_cast<std::uint64_t>(d - '0');
-        }
-        if (key == 'z') {
-            if (n > (negative ? 0x8000'0000ull : 0x7FFF'FFFFull))
-                return std::nullopt;
-            c.z = static_cast<std::int32_t>(negative ? -static_cast<std::int64_t>(n)
-                                                     : static_cast<std::int64_t>(n));
-            continue;
-        }
-        if (key == 'H' || key == 'V')
-            continue;  // offsets from a parent placement, which display() refuses
-        if (negative || n > 0xFFFF'FFFFull)
-            return std::nullopt;
-        const auto v = static_cast<std::uint32_t>(n);
-        switch (key) {
-            case 'q':
-                c.quiet = v;
-                break;
-            case 'f':
-                c.format = v;
-                break;
-            case 'i':
-                c.id = v;
-                break;
-            case 'I':
-                c.number = v;
-                break;
-            case 'p':
-                c.placement = v;
-                break;
-            case 'm':
-                c.more = v != 0;
-                break;
-            case 's':
-                c.data_width = v;
-                break;
-            case 'v':
-                c.data_height = v;
-                break;
-            case 'S':
-                c.file_size = v;
-                break;
-            case 'O':
-                c.file_offset = v;
-                break;
-            case 'x':
-                c.src_x = v;
-                break;
-            case 'y':
-                c.src_y = v;
-                break;
-            case 'w':
-                c.src_width = v;
-                break;
-            case 'h':
-                c.src_height = v;
-                break;
-            case 'X':
-                c.x_offset = v;
-                break;
-            case 'Y':
-                c.y_offset = v;
-                break;
-            case 'c':
-                c.columns = v;
-                break;
-            case 'r':
-                c.rows = v;
-                break;
-            case 'C':
-                c.keep_cursor = v == 1;
-                break;
-            case 'U':
-                c.is_virtual = v == 1;
-                break;
-            case 'P':
-                c.parent = v;
-                break;
-            default:
-                break;  // keys of a newer protocol: ignored, as the specification asks
-        }
     }
     return c;
 }
@@ -496,6 +474,19 @@ const KittyGraphics::Placement* KittyGraphics::find_virtual(const Screen& s, std
     return it == s.placements.end() ? nullptr : &*it;
 }
 
+// What a run of placeholder cells on `row` shows of a virtual placement.
+KittyGraphics::Placement KittyGraphics::slots_of(const Placement& virtual_one, const ImageSlots& run,
+                                                 int row) {
+    Placement p = virtual_one;
+    p.kind = Kind::kSlots;
+    p.row = row;
+    p.col = run.col;
+    p.slot_row = run.image_row;
+    p.slot_col = run.image_col;
+    p.slot_width = run.width;
+    return p;
+}
+
 std::shared_ptr<const TerminalImage> KittyGraphics::image(std::uint64_t key) const {
     for (const Screen* s : {&main_, &alternate_})
         for (const Image& i : s->images)
@@ -675,14 +666,7 @@ std::vector<ImagePlacement> KittyGraphics::placements(const ImageGrid& grid, int
         const Placement* v = find_virtual(s, run.image_id);
         if (v == nullptr)
             continue;
-        Placement p = *v;
-        p.kind = Kind::kSlots;
-        p.row = run.row;
-        p.col = run.col;
-        p.slot_row = run.image_row;
-        p.slot_col = run.image_col;
-        p.slot_width = run.width;
-        add(p);
+        add(slots_of(*v, run, run.row));
     }
     if (all.size() > kMaxShownPlacements) {
         std::stable_sort(all.begin(), all.end(), [](const Shown& a, const Shown& b) {
@@ -718,13 +702,7 @@ void KittyGraphics::row_to_history(const std::vector<ImageSlots>& slots) {
         const Placement* v = find_virtual(main_, run.image_id);
         if (v == nullptr)
             continue;
-        Placement p = *v;
-        p.kind = Kind::kSlots;
-        p.row = -1;
-        p.col = run.col;
-        p.slot_row = run.image_row;
-        p.slot_col = run.image_col;
-        p.slot_width = run.width;
+        const Placement p = slots_of(*v, run, -1);
         if (main_.placements.size() >= kMaxPlacements) {
             const auto oldest = std::find_if(main_.placements.begin(), main_.placements.end(),
                                              [](const Placement& o) { return o.kind != Kind::kVirtual; });
