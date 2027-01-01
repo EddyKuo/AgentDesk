@@ -134,14 +134,13 @@ std::vector<std::string> g_dropped;  // files dropped on the window (UTF-8), for
 void release_stuck_keys() {
     ImGuiIO& io = ImGui::GetIO();
     for (int vk = 1; vk < 256; ++vk) {
-        if ((::GetKeyState(vk) & 0x8000) != 0)
-            continue;
+        // ImGui first: hardly ever is a key down there, and asking Windows 255 times a frame shows.
         const ImGuiKey key = ImGui_ImplWin32_KeyEventToImGuiKey(static_cast<WPARAM>(vk), 0);
-        if (key != ImGuiKey_None && ImGui::IsKeyDown(key))
+        if (key != ImGuiKey_None && ImGui::IsKeyDown(key) && (::GetKeyState(vk) & 0x8000) == 0)
             io.AddKeyEvent(key, false);
     }
     // Keypad Enter is VK_RETURN with the extended flag; the table above only gives Enter for it.
-    if ((::GetKeyState(VK_RETURN) & 0x8000) == 0 && ImGui::IsKeyDown(ImGuiKey_KeypadEnter))
+    if (ImGui::IsKeyDown(ImGuiKey_KeypadEnter) && (::GetKeyState(VK_RETURN) & 0x8000) == 0)
         io.AddKeyEvent(ImGuiKey_KeypadEnter, false);
 }
 

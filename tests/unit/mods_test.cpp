@@ -107,7 +107,12 @@ TEST_F(ModsTest, PanelsAndButtonClicks) {
     h.click("p", "p1", "b1");
     panels = h.panels("sidebar");
     EXPECT_EQ(panels[0].widgets[5].text, "clicks 1");
-    EXPECT_TRUE(h.panels("details").empty());
+    EXPECT_TRUE(h.panels("nowhere").empty());
+    // Longer than one piece of the copy (ModHost::Mod::take).
+    const auto longer = h.panels("details");
+    ASSERT_EQ(longer.size(), 1u);
+    ASSERT_EQ(longer[0].widgets.size(), 150u);
+    EXPECT_EQ(longer[0].widgets[149].text, "line 149 of a panel that does not fit in one piece");
 }
 
 TEST_F(ModsTest, DecorationsJoinText) {

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace agentdesk::ui {
@@ -53,8 +54,9 @@ public:
     // Every entry with `run`, the most picked first.
     [[nodiscard]] std::vector<Program> startable() const;
 
-    // For tests and the person's overrides.
-    std::map<std::string, ProgramEntry>& entries() { return programs_; }
+    [[nodiscard]] const std::map<std::string, ProgramEntry>& entries() const { return programs_; }
+    // One more entry, or another in place of one.
+    void put(const std::string& key, ProgramEntry entry);
 
 private:
     [[nodiscard]] Program resolve(std::string_view app, const std::vector<std::string>& argv,
@@ -66,6 +68,11 @@ private:
     std::vector<std::string> shells_;
     std::vector<std::string> interpreters_;
     std::map<std::string, ProgramEntry> programs_;
+    // Lower-case key, and lower-case `also` name, to the key in programs_: looked up many times in
+    // every frame. index() after any change to programs_.
+    void index();
+    std::unordered_map<std::string, std::string> keys_;
+    std::unordered_map<std::string, std::string> matches_;
 };
 
 // `& 'prog' 'arg 1'`, each word quoted for -Command.

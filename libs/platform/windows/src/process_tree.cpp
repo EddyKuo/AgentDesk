@@ -2,16 +2,17 @@
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "agentdesk/platform/win/process_tree.hpp"
 
-// tlhelp32.h and winternl.h need windows.h first.
+// shellapi.h and winternl.h need windows.h first.
 #include <algorithm>
+#include <cstdint>
 #include <cwctype>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
 #include <shellapi.h>
-#include <tlhelp32.h>
 #include <winternl.h>
 
 #include "agentdesk/platform/win/error.hpp"
@@ -61,6 +62,37 @@ template <typename T>
 bool read_remote(HANDLE process, const void* address, T& out) {
     SIZE_T got = 0;
     return ::ReadProcessMemory(process, address, &out, sizeof(T), &got) && got == sizeof(T);
+}
+
+struct Running {
+    DWORD parent = 0;
+    std::wstring exe;  // the file's name, lower case
+};
+
+// One process of a job, asked by its id. A snapshot of the system's processes would say the same for
+// all of them at once, but takes milliseconds however few are ours, and this runs every two seconds
+// for each terminal.
+std::optional<Running> running(DWORD pid) {
+    const auto query = nt_query();
+    const UniqueHandle h(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (query == nullptr || !h)
+        return std::nullopt;
+    PROCESS_BASIC_INFORMATION info{};
+    if (query(h.get(), ProcessBasicInformation, &info, sizeof(info), nullptr) != 0)
+        return std::nullopt;
+    std::wstring path(1024, L'\0');
+    auto size = static_cast<DWORD>(path.size());
+    while (!::QueryFullProcessImageNameW(h.get(), 0, path.data(), &size)) {
+        if (::GetLastError() != ERROR_INSUFFICIENT_BUFFER || path.size() >= 32768)
+            return std::nullopt;
+        path.resize(path.size() * 2);
+        size = static_cast<DWORD>(path.size());
+    }
+    path.resize(size);
+    if (const auto slash = path.find_last_of(L'\\'); slash != std::wstring::npos)
+        path.erase(0, slash + 1);
+    // Reserved3 is InheritedFromUniqueProcessId.
+    return Running{static_cast<DWORD>(reinterpret_cast<std::uintptr_t>(info.Reserved3)), lower(path)};
 }
 
 }  // namespace
@@ -137,21 +169,10 @@ Foreground foreground(HANDLE job, DWORD root_pid) {
     const auto pids = job_pids(job);
     if (pids.empty())
         return {};
-    const std::set<DWORD> in_job(pids.begin(), pids.end());
-    struct Proc {
-        DWORD parent = 0;
-        std::wstring exe;
-    };
-    std::map<DWORD, Proc> procs;
-    HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE)
-        return {};
-    PROCESSENTRY32W pe{sizeof(pe)};
-    for (BOOL ok = ::Process32FirstW(snap, &pe); ok; ok = ::Process32NextW(snap, &pe)) {
-        if (in_job.contains(pe.th32ProcessID))
-            procs[pe.th32ProcessID] = {pe.th32ParentProcessID, lower(pe.szExeFile)};
-    }
-    ::CloseHandle(snap);
+    std::map<DWORD, Running> procs;
+    for (const DWORD pid : pids)
+        if (auto p = running(pid))
+            procs.emplace(pid, std::move(*p));
     const auto root = procs.find(root_pid);
     if (root == procs.end())
         return {};

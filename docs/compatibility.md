@@ -4,17 +4,17 @@
 
 ## 0.6.1（2027-01-01）
 
-GitHub Release `v0.6.1`，由 `.github/workflows/release.yml` 建置、測試、打包。只修正 0.6.0 的視窗一直重畫、吃 CPU 的問題（設計文件 ADR-54），沒有新功能。依賴與隨附 ConPTY 的版本不變。
+GitHub Release `v0.6.1`，由 `.github/workflows/release.yml` 建置、測試、打包。只修正 CPU 用量，沒有新功能：0.6.0 的視窗一直重畫（設計文件 ADR-54），以及每一幀與 agent-host 的多餘工作（ADR-55）。工作中的轉圈圖示比以前慢一點更新，約每秒 15 幀。依賴與隨附 ConPTY 的版本不變。
 
 | 項目 | Windows | macOS |
 |---|---|---|
 | 平台 | 同 0.5.0 | 同 0.5.0 |
 | 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
 | 依賴 | 同 0.5.0 | 同 0.5.0 |
-| 自動測試 | 本機 Debug 與 Release 全部通過：單元 599 項、Windows 整合 127 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
+| 自動測試 | 本機 Debug 與 Release 全部通過：單元 600 項、Windows 整合 128 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
 | 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
-| CPU 用量（一個核心為 100%） | 隔離的視窗並排量，0.6.0 → 0.6.1：Agent 工作中 67% → 4.9%，持續輸出 66.5% → 8.0%，最小化 41% → 0.2% | 未實測；原本的主迴圈沒有這個問題 |
-| 從舊版升級 | 未實測；agent-host 沒有改動，只換視窗也可以 | 未實測 |
+| CPU 用量（一個核心為 100%，以 CPU 週期計算） | 隔離的視窗，0.6.0 → 0.6.1。視窗：兩個 Agent 都在輸出 79% → 4.9%，閒置 55% → 0.5%，最小化 49% → 1.4%。agent-host：有輸出 5% → 1.1%，閒置 2% → 0.1%。量測方法見 `docs/research/cpu-review-2027-01.md` | 未實測；主迴圈原本沒有 Windows 的問題，其餘修正兩個平台都有 |
+| 從舊版升級 | 0.6.1 的視窗接 0.6.0 的 agent-host 可以用；agent-host 也要換成 0.6.1，它的用量才會下降 | 未實測 |
 | 從 GitHub 更新 | 未實測 | 未實測 |
 | Claude Code、Codex CLI | 未實測 | 未實測 |
 

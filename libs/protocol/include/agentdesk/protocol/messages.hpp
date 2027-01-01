@@ -66,6 +66,7 @@ ParseResult parse_message(std::string_view payload);
 std::string serialize(const Request& r);
 std::string serialize(const Response& r);
 std::string serialize(const Event& e);
+std::string serialize(Event&& e);  // without a copy of the body: a screen update is a large one
 
 Response ok(std::string id, Json result);
 Response fail(std::string id, ErrorCode code, std::string message, bool retryable = false);

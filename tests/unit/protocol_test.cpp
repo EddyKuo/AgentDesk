@@ -88,6 +88,18 @@ TEST(Messages, SerializeReplacesInvalidUtf8) {
     EXPECT_TRUE(is_valid_utf8(wire));
 }
 
+TEST(Messages, AnEventGivenAwaySaysTheSame) {
+    Event e;
+    e.event = "screen.delta";
+    e.body = {{"session_id", "s"}, {"rows", {{{"row", 3}, {"cells", {"a", "b"}}}}}};
+    const std::string kept = serialize(e);
+    EXPECT_EQ(e.event, "screen.delta");
+    const auto back = parse_message(kept);
+    ASSERT_TRUE(back.message);
+    EXPECT_EQ(std::get<Event>(*back.message).body, e.body);
+    EXPECT_EQ(serialize(std::move(e)), kept);
+}
+
 TEST(Messages, ParsesRequestResponseEvent) {
     auto r = parse_message(R"({"v":1,"id":"r-001","method":"session.create","params":{"name":"review"}})");
     ASSERT_TRUE(r.message);

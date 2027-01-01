@@ -499,7 +499,9 @@ void reload_changed_files(App::State& s) {
         return;
     s.keys_checked = Clock::now();
     std::error_code ec;
-    const auto t = std::filesystem::last_write_time(data_dir() / L"keys.json", ec);
+    // Asked for once: data_dir() makes the folder, every parent looked at, each time.
+    static const std::filesystem::path dir = data_dir();
+    const auto t = std::filesystem::last_write_time(dir / L"keys.json", ec);
     if (!ec && t != s.keys_mtime) {
         load_keys(s);
         if (s.keymap_errors.empty())
@@ -507,7 +509,7 @@ void reload_changed_files(App::State& s) {
         else
             s.toast(tr("notice.keys_not_applied"), s.keymap_errors.front(), "", g_pal->needs_you, 8);
     }
-    const auto pt = std::filesystem::last_write_time(data_dir() / L"programs.json", ec);
+    const auto pt = std::filesystem::last_write_time(dir / L"programs.json", ec);
     if (ec)
         ec.clear();
     if (pt != g_programs_mtime)
@@ -687,8 +689,11 @@ void App::tick() {
 
 void App::frame() {
     State& s = *s_;
-    // Set again this frame by whoever draws screen tails (Stage, Inbox) and still waits for one.
+    // Set again this frame by whoever draws screen tails (Stage, Inbox) and still waits for one, or
+    // still moves. Cleared here, not where they are drawn: a layout that was left draws no more.
     s.tails_pending = false;
+    s.stage.animating = false;
+    s.inbox.animating = false;
     for (const auto& cmd : std::exchange(s.chord_commands, {}))
         run_command(s, cmd);
     g_scale = s.dpi * ui_scale(s.settings);
@@ -747,8 +752,7 @@ void App::frame() {
         tok::window_shadow(box.draw_list, box.min, box.max, box.rounding, 2);
     update_window_title(s);
     tok::end_frame();
-    s.terminal_images->end_frame();
-    persist(s);
+    s.terminal_images->end_frame();  // what this frame changed is saved by the next tick()
     if (!s.window_opened) {  // the window is up: counted once for usage data
         s.window_opened = true;
         ui::telemetry::window_open();

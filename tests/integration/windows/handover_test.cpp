@@ -469,7 +469,15 @@ TEST_F(HostUpdate, ImagesStayThroughAnUpdate) {
         const auto snap = view ? view->snapshot() : nullptr;
         return snap ? snap->images : std::vector<agentdesk::terminal::ImagePlacement>{};
     };
-    ASSERT_TRUE(wait_until([&] { return images().size() == 2; }, 15s));
+    const auto shows = [&](const char* text) {
+        const auto snap = view ? view->snapshot() : nullptr;
+        for (int r = 0; snap && r < snap->rows; ++r)
+            if (snap->row_text(r).rfind(text, 0) == 0)
+                return true;
+        return false;
+    };
+    // Its last line before it reads what is typed: until then the second image is still being drawn.
+    ASSERT_TRUE(wait_until([&] { return images().size() == 2 && shows("IMAGE-REPLY:"); }, 15s));
     const auto fetch = [&](std::uint64_t key) {
         auto got =
             std::make_shared<std::promise<std::shared_ptr<const agentdesk::terminal::TerminalImage>>>();
@@ -494,20 +502,13 @@ TEST_F(HostUpdate, ImagesStayThroughAnUpdate) {
     ASSERT_TRUE(wait_until([&] { return (c2 = connect(1s)) != nullptr; }, 15s));
     EXPECT_NE(call(*c2, "hello", {{"version", 1}}).value("host_instance_id", ""), first);
     // Something new on the screen, so that what the window shows is the new host's.
+    // The window may have taken control by now: only who has it can type.
+    ASSERT_FALSE(call(*c2, "session.attach", {{"session", id}, {"take_control", true}}).contains("error"));
     ASSERT_FALSE(
         call(*c2, "session.input", {{"session", id}, {"kind", "text"}, {"text", "z"}}).contains("error"));
     ASSERT_FALSE(
         call(*c2, "session.input", {{"session", id}, {"kind", "key"}, {"key", "enter"}}).contains("error"));
-    ASSERT_TRUE(wait_until(
-        [&] {
-            const auto now = images();
-            const auto snap = view ? view->snapshot() : nullptr;
-            bool answered = false;
-            for (int r = 0; snap && r < snap->rows; ++r)
-                answered = answered || snap->row_text(r).rfind("PROBE-ECHO:7a", 0) == 0;
-            return answered && now == before;
-        },
-        15s));
+    ASSERT_TRUE(wait_until([&] { return images() == before && shows("PROBE-ECHO:7a"); }, 15s));
     for (std::size_t i = 0; i < before.size(); ++i) {
         const auto image = fetch(before[i].image);
         ASSERT_TRUE(image) << i;

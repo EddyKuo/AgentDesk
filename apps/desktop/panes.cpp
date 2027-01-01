@@ -54,7 +54,7 @@ std::string default_pane_title(App::State& s, const std::string& id, const ui::S
     std::string title = s.pane_title(id);
     if (v.name.empty() && !prog.agent && !prog.shell)
         if (const auto si = s.by_id.find(id); si != s.by_id.end()) {
-            std::string t = si->second->snapshot()->title;
+            std::string t = si->second->title();
             while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back())))
                 t.pop_back();
             if (!t.empty() && (title.empty() || title == prog.name))

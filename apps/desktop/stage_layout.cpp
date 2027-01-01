@@ -180,9 +180,7 @@ void icon_ring(App::State& s, ImDrawList* dl, const ui::SessionView& v, Attentio
     const ImU32 col = tok::cross_fade(fade_id, state_color(a));
     dl->AddCircleFilled(c, r, alpha(col, a == Attention::kNone ? 0 : 0x1C), 24);
     if (a == Attention::kWorking) {
-        const float a0 = tok::turning(1.4);
-        dl->PathArcTo(c, r, a0, a0 + 4.7f, 24);
-        dl->PathStroke(col, 0, px(1.5f));
+        tok::draw_turning(dl, c, r, col, px(1.5f), {.sweep = 4.7f, .segments = 24, .turn_s = 1.4});
     } else if (a != Attention::kNone) {
         dl->AddCircle(c, r, a == Attention::kIdle ? alpha(col, 0x90) : col, 24, px(1.5f));
     }
@@ -751,7 +749,6 @@ const App::State::ScreenTail& screen_tail_of(App::State& s, const std::string& i
 
 bool draw_stage_block(App::State& s, const std::string& mod, ImVec2 pos, ImVec2 size) {
     if (mod == "stage-bar") {
-        s.stage.animating = false;
         draw_stage_bar(s, pos, size.x, size.y);
     } else if (mod == "stage-strip") {
         draw_stage_strip(s, pos, size);

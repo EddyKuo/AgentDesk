@@ -183,9 +183,12 @@ std::unordered_map<ImGuiID, Fade> g_appears;
 std::unordered_map<ImGuiID, ColorFade> g_colors;
 int g_asked_in = -1;   // the frame that last asked for another
 double g_next_at = 0;  // when that one is due (ms)
-// Spinners: smooth enough for a small mark, at a fraction of the display's rate. Windows waits in
-// steps of about 16 ms, so this comes to about 30 frames a second there.
-constexpr double kTurnEveryMs = 25.0;
+// Spinners. Each step draws the whole window again, so a small mark does not get the display's rate:
+// about 15 frames a second, and about 10 while another window has the keyboard. (Windows waits in
+// steps of about 16 ms; these are a little under the step they mean.)
+constexpr double kTurnEveryMs = 60.0;
+constexpr double kTurnEveryUnfocusedMs = 95.0;
+bool g_window_focused = true;
 
 int frame_no() {
     return ImGui::GetFrameCount();
@@ -216,10 +219,26 @@ long long wakeup_ms() {
     return static_cast<long long>(std::ceil(std::max(0.0, g_next_at - now_ms())));
 }
 
-float turning(double turn_s) {
-    keep_animating(kTurnEveryMs);
-    // Reduced before it becomes a float: after days of running, seconds are too coarse in one.
-    return static_cast<float>(std::fmod(ImGui::GetTime(), turn_s) / turn_s * 2.0 * 3.14159265358979);
+void set_window_focused(bool focused) {
+    g_window_focused = focused;
+}
+
+void draw_turning(ImDrawList* dl, ImVec2 centre, float radius, ImU32 color, float thickness,
+                  const Turning& how) {
+    const float out = radius + thickness;
+    const ImVec2 lo = dl->GetClipRectMin();
+    const ImVec2 hi = dl->GetClipRectMax();
+    if (centre.x + out < lo.x || centre.y + out < lo.y || centre.x - out > hi.x || centre.y - out > hi.y)
+        return;                // scrolled away: nothing to see, nothing to wake for
+    float from = -1.5707963f;  // the top
+    if (!reduce_motion()) {
+        keep_animating(g_window_focused ? kTurnEveryMs : kTurnEveryUnfocusedMs);
+        // Reduced before it becomes a float: after days of running, seconds are too coarse in one.
+        from =
+            static_cast<float>(std::fmod(ImGui::GetTime(), how.turn_s) / how.turn_s * 2.0 * 3.14159265358979);
+    }
+    dl->PathArcTo(centre, radius, from, from + how.sweep, how.segments);
+    dl->PathStroke(color, 0, thickness);
 }
 
 float fade(ImGuiID id, bool on, double duration_ms) {

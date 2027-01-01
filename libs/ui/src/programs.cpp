@@ -226,6 +226,7 @@ Programs Programs::parse(std::string_view json) {
     t.shells_ = std::move(p.shells);
     t.interpreters_ = std::move(p.interpreters);
     t.programs_ = std::move(p.programs);
+    t.index();
     return t;
 }
 
@@ -251,6 +252,7 @@ Programs Programs::load(const std::filesystem::path& builtin, const std::filesys
             if (error != nullptr)
                 *error = std::string("programs.json: ") + e.what();
         }
+        t.index();
     }
     return t;
 }
@@ -267,23 +269,32 @@ bool Programs::is_interpreter(std::string_view s) const {
 // generic `agent` fallback, which yields to a `match` (Cursor's CLI process is named `agent`).
 const Named* Programs::find(std::string_view name) const {
     const std::string l = lower(name);
-    const Named* by_key = nullptr;
-    const Named* by_match = nullptr;
-    for (const auto& kv : programs_)
-        if (by_key == nullptr && (kv.first == name || lower(kv.first) == l))
-            by_key = &kv;
-    for (const auto& kv : programs_) {
-        if (by_match != nullptr)
-            break;
-        for (const auto& a : kv.second.also)
-            if (a == name || lower(a) == l) {
-                by_match = &kv;
-                break;
-            }
+    const auto look = [&](const std::unordered_map<std::string, std::string>& names) -> const Named* {
+        const auto it = names.find(l);
+        const auto at = it != names.end() ? programs_.find(it->second) : programs_.end();
+        return at != programs_.end() ? &*at : nullptr;
+    };
+    const Named* by_key = look(keys_);
+    if (by_key != nullptr && by_key->first != "agent")
+        return by_key;
+    const Named* by_match = look(matches_);
+    return by_match != nullptr ? by_match : by_key;
+}
+
+void Programs::index() {
+    keys_.clear();
+    matches_.clear();
+    // The first of two that differ only in case wins.
+    for (const auto& [key, entry] : programs_) {
+        keys_.emplace(lower(key), key);
+        for (const auto& a : entry.also)
+            matches_.emplace(lower(a), key);
     }
-    if (by_key != nullptr && by_match != nullptr && by_key->first == "agent")
-        return by_match;
-    return by_key != nullptr ? by_key : by_match;
+}
+
+void Programs::put(const std::string& key, ProgramEntry entry) {
+    programs_[key] = std::move(entry);
+    index();
 }
 
 Program Programs::of(std::string_view app, const std::vector<std::string>& argv) const {

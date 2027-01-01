@@ -27,7 +27,11 @@ SidePanels::~SidePanels() {
 void SidePanels::track_files(const std::string& root, const std::string& machine) {
     std::lock_guard lock(mutex);
     const auto now = Clock::now();
-    if (root != files_root || machine != files_machine) {
+    const bool opened = shown(files_shown_);
+    if (opened)
+        files_at_ = {};  // nobody watched the folder while it was closed
+    const bool moved = root != files_root || machine != files_machine;
+    if (moved) {
         files_contexts_[files_machine + "|" + files_root] = {expanded, preview_path};
         files_root = root;
         files_machine = machine;
@@ -39,10 +43,10 @@ void SidePanels::track_files(const std::string& root, const std::string& machine
         marks.clear();
         files_error.clear();
         files_at_ = {};
-        watch(machine.empty() ? root : std::string());  // remote folders refresh every 10 s
     }
-    if (!files_loading && (files_at_ == Clock::time_point{} || now - files_at_ > std::chrono::seconds(10) ||
-                           files_changed_.exchange(false))) {
+    if (opened || moved)
+        watch(machine.empty() ? root : std::string());  // remote folders refresh every 10 s
+    if (!files_loading && due(files_at_, files_changed_)) {
         files_loading = true;
         files_at_ = now;
         post(Panel::kFiles, [this, mc = machine, root, folders = expanded, preview = preview_path] {
@@ -54,7 +58,11 @@ void SidePanels::track_files(const std::string& root, const std::string& machine
 void SidePanels::track_changes(const std::string& cwd, const std::string& machine) {
     std::lock_guard lock(mutex);
     const auto now = Clock::now();
-    if (cwd != changes_cwd || machine != changes_machine) {
+    const bool opened = shown(changes_shown_);
+    if (opened)
+        changes_at_ = {};
+    const bool moved = cwd != changes_cwd || machine != changes_machine;
+    if (moved) {
         changes_cwd = cwd;
         changes_machine = machine;
         repo_top.clear();
@@ -67,11 +75,10 @@ void SidePanels::track_changes(const std::string& cwd, const std::string& machin
         commit_note.clear();
         commit_msg[0] = 0;
         changes_at_ = {};
-        watch(machine.empty() ? cwd : std::string());
     }
-    if (!changes_loading && !committing &&
-        (changes_at_ == Clock::time_point{} || now - changes_at_ > std::chrono::seconds(10) ||
-         changes_changed_.exchange(false))) {
+    if (opened || moved)
+        watch(machine.empty() ? cwd : std::string());
+    if (!changes_loading && !committing && due(changes_at_, changes_changed_)) {
         changes_loading = true;
         changes_at_ = now;
         post(Panel::kChanges, [this, mc = machine, cwd, open = open_diff, closed = user_closed] {
@@ -595,6 +602,37 @@ void SidePanels::load_diff(const std::string& mc, const std::string& top, const 
 void SidePanels::watch(const std::string& dir) {
     watch_dir_ = dir;
     cv_.notify_all();
+}
+
+bool SidePanels::shown(Clock::time_point& last) {
+    const auto now = Clock::now();
+    const bool opened = now - last > kShownLately;
+    last = now;
+    watched_until_ = now + kShownLately;
+    return opened;
+}
+
+std::string SidePanels::to_watch() const {
+    return Clock::now() <= watched_until_ ? watch_dir_ : std::string();
+}
+
+// The first time, every 10 s, and when something in the folder changed, but for that not more than
+// once a second however often it does (a build writes all the time).
+bool SidePanels::due(Clock::time_point last, std::atomic<bool>& changed) {
+    const auto since = Clock::now() - last;
+    if (last != Clock::time_point{} && since <= std::chrono::seconds(10) &&
+        (since <= std::chrono::seconds(1) || !changed))
+        return false;
+    changed = false;
+    return true;
+}
+
+void SidePanels::folder_changed() {
+    // Said once: the panel that has not read since then is going to.
+    const bool files_new = !files_changed_.exchange(true);
+    const bool changes_new = !changes_changed_.exchange(true);
+    if ((files_new || changes_new) && wake)
+        wake();  // the panel asks for what changed in its next frame
 }
 
 void SidePanels::post(Panel panel, std::function<void()> fn) {

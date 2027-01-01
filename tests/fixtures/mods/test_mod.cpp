@@ -21,6 +21,12 @@ public:
             host().notify("state", p.value("session", "") + "=" + p.value("state", ""));
     }
     std::vector<agentdesk::mod::Panel> panels(const std::string& where) override {
+        if (where == "details") {
+            agentdesk::mod::Panel p("p2", "Long panel");
+            for (int i = 0; i < 150; ++i)
+                p.text("line " + std::to_string(i) + " of a panel that does not fit in one piece");
+            return {p};
+        }
         if (where != "sidebar")
             return {};
         agentdesk::mod::Panel p("p1", "Test panel");

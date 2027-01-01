@@ -553,7 +553,7 @@ Response SessionManager::do_ui_state_set(const ipc::ConnectionPtr& conn, const R
     protocol::Event e;
     e.event = "ui.state";
     e.body = {{"rev", ui_state_rev_}, {"doc", ui_state_}, {"from", conn->id()}};
-    const auto payload = protocol::serialize(e);
+    const auto payload = protocol::serialize(std::move(e));
     for (auto w = ui_watchers_.begin(); w != ui_watchers_.end();) {
         auto c = w->second.lock();
         if (!c) {
@@ -1258,7 +1258,7 @@ bool SessionManager::send_snapshot(ipc::Connection& conn, const std::string& ses
                   {"chunk_count", chunk_count},
                   {"meta", protocol::encode_snapshot_meta(snap)},
                   {"rows", protocol::encode_rows(snap, i * rows_per_chunk, (i + 1) * rows_per_chunk)}};
-        if (!conn.send(protocol::serialize(e), droppable))
+        if (!conn.send(protocol::serialize(std::move(e)), droppable))
             return false;
     }
     return true;
@@ -1581,7 +1581,7 @@ void SessionManager::fanout_locked(const std::string& id, Managed& m,
                       {"seq", snap->seq},
                       {"meta", protocol::encode_snapshot_meta(*snap)},
                       {"rows", std::move(rows)}};
-            if (conn->send(protocol::serialize(e), true)) {
+            if (conn->send(protocol::serialize(std::move(e)), true)) {
                 sub.last = snap;
             } else {
                 sub.needs_snapshot = true;  // design doc 3.3: drop deltas, resync with a snapshot
@@ -1625,7 +1625,7 @@ void SessionManager::on_session_info_locked(const std::string& id, Managed& m, c
     // which older clients ignore.
     if (info.state_changed_ms > 0)
         e.body["at"] = info.state_changed_ms;
-    const std::string payload = protocol::serialize(e);
+    const std::string payload = protocol::serialize(std::move(e));
     for (auto& [cid, sub] : m.subscribers) {
         if (auto conn = sub.conn.lock())
             conn->send(payload);  // state changes are reliable

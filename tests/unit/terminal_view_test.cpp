@@ -61,7 +61,7 @@ protected:
     void frame() {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
-        ImGui::SetNextWindowSize(ImVec2(800, 400));
+        ImGui::SetNextWindowSize(window_);
         ImGui::Begin("t", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
         origin_ = ImGui::GetCursorScreenPos();
         ImGui::PushFont(fonts_.mono, fonts_.mono_size);
@@ -113,6 +113,7 @@ protected:
                 static_cast<int>(std::lround((x1 - origin_.x) / cell_w_))};
     }
 
+    ImVec2 window_{800, 400};
     // columns: a=0, two wide characters=1..2 and 3..4, b=5
     FixedScreen source_{
         "a\xE4\xB8\xAD\xE6\x96\x87"
@@ -290,11 +291,14 @@ TEST_F(TerminalViewKeys, HeldModifiersSurviveOtherKeyPresses) {
 // Waiting to send a new size sets a deadline. Left behind by another tab, it would stay in the past
 // and keep the window drawing for good.
 TEST_F(TerminalViewDrag, OnlyADrawnTerminalHasADeadline) {
-    frame();  // the window is larger than the 4 x 20 screen: its size is waiting to be sent
+    // A size seen for the first time always waits, however slow the frames before it were.
+    window_.x = 600;
+    frame();
     EXPECT_TRUE(view_.next_deadline().has_value());
     ImGui::NewFrame();
     ImGui::Render();
     EXPECT_FALSE(view_.next_deadline().has_value());
+    window_.x = 400;
     frame();
     EXPECT_TRUE(view_.next_deadline().has_value());
 }

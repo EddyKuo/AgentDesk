@@ -660,7 +660,7 @@ std::string agent_detail(App::State& s, const std::string& id, const ui::Session
         return v.name;  // the name it was started with (agentctl run --name, sub-agent name)
     std::string title;
     if (const auto it = s.by_id.find(id); it != s.by_id.end())
-        title = it->second->snapshot()->title;
+        title = it->second->title();
     // Strip leading non-ASCII glyphs (spinners, status dots) and spaces.
     std::size_t i = 0;
     while (i < title.size()) {
@@ -885,7 +885,7 @@ void label_agents(App::State& s, AgentList& out) {
             ++tab_counts[k];
     auto live_title = [&](const std::string& id) {
         const auto it = s.by_id.find(id);
-        return it == s.by_id.end() ? std::string() : it->second->snapshot()->title;
+        return it == s.by_id.end() ? std::string() : it->second->title();
     };
     std::vector<std::pair<std::string, std::string>> detail_in;
     for (const auto& a : list) {

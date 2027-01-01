@@ -17,6 +17,9 @@ using namespace std::chrono_literals;
 namespace {
 
 constexpr auto kListRefresh = 2s;
+// A terminal on screen is read in every frame, and a window that can be seen draws at least once a
+// second: one not read for this long is out of sight.
+constexpr auto kReadLately = 3s;
 constexpr auto kReconnectDelay = 1s;
 
 const char* key_name(terminal::Key k) {
@@ -134,6 +137,9 @@ void update_view_from_json(SessionView& v, const Json& j) {
     v.history_truncated = j.value("history_truncated", v.history_truncated);
     v.backpressure_waits = j.value("backpressure_waits", v.backpressure_waits);
     v.lost = v.lost || v.process_state == "Lost";
+    // Only the list and get say what the host still holds ("subscribers" is in both).
+    if (j.contains("subscribers"))
+        v.history_only = j.value("history_only", false);
     if (v.lost)
         v.is_controller = false;  // nothing to control in a Lost session
 }
@@ -180,8 +186,22 @@ RemoteSession::RemoteSession(HostClient& owner, std::string id) : owner_(owner),
 
 std::shared_ptr<const terminal::ScreenSnapshot> RemoteSession::snapshot() const {
     std::lock_guard lock(mutex_);
+    read_at_ = std::chrono::steady_clock::now();
     auto s = screen_.current();
     return s ? s : placeholder_screen();
+}
+
+std::string RemoteSession::title() const {
+    std::lock_guard lock(mutex_);
+    const auto s = screen_.current();
+    return s ? s->title : std::string();
+}
+
+bool RemoteSession::worth_a_frame(const std::string& title_before) const {
+    if (std::chrono::steady_clock::now() - read_at_ < kReadLately)
+        return true;
+    const auto s = screen_.current();
+    return s && s->title != title_before;  // tabs and the side list show titles of terminals out of sight
 }
 
 void RemoteSession::send(host::InputEvent input) {
@@ -618,6 +638,7 @@ void HostClient::refresh_sessions(ipc::PipeClient& c) {
     if (!r || !r->result)
         return;
     std::vector<std::shared_ptr<RemoteSession>> to_attach;
+    bool changed = false;  // the list comes every two seconds, nearly always the same
     {
         std::lock_guard lock(mutex_);
         const auto list = r->result->is_object() ? r->result->find("sessions") : r->result->end();
@@ -628,17 +649,22 @@ void HostClient::refresh_sessions(ipc::PipeClient& c) {
             if (id.empty())
                 continue;
             auto& s = sessions_[id];
-            if (!s)
+            if (!s) {
                 s = std::make_shared<RemoteSession>(*this, id);
+                changed = true;
+            }
             std::lock_guard sl(s->mutex_);
+            const SessionView before = s->view_;
             if (std::exchange(s->unsettled_, false))
                 s->view_.lost = false;
             try {
                 update_view_from_json(s->view_, j);
             } catch (const nlohmann::json::exception&) {
+                changed = true;
                 continue;  // this session's malformed entry; the others still update
             }
-            if (!s->attached_ && !s->view_.lost)
+            changed = changed || s->view_ != before;
+            if (!s->attached_ && !s->view_.lost && !s->view_.history_only)
                 to_attach.push_back(s);
         }
         for (const auto& [id, s] : sessions_) {
@@ -646,6 +672,7 @@ void HostClient::refresh_sessions(ipc::PipeClient& c) {
             if (std::exchange(s->unsettled_, false)) {  // this host never heard of it
                 s->view_.lost = true;
                 s->view_.process_state = "Lost";
+                changed = true;
             }
         }
     }
@@ -664,7 +691,8 @@ void HostClient::refresh_sessions(ipc::PipeClient& c) {
             }
         }
     }
-    notify();
+    if (changed || !to_attach.empty())
+        notify();
 }
 
 void HostClient::on_event(protocol::Event e) {
@@ -688,17 +716,24 @@ void HostClient::on_event(protocol::Event e) {
     if (!s)
         return;  // created elsewhere; the next list refresh picks it up
     bool want_snapshot = false;
+    bool news = true;
     {
         std::lock_guard lock(s->mutex_);
         try {
+            const auto shown = s->screen_.current();
+            const std::string title = shown ? shown->title : std::string();
             if (e.event == "screen.snapshot") {
-                if (s->screen_.apply_snapshot_chunk(e.body))
+                news = s->screen_.apply_snapshot_chunk(e.body);
+                if (news)
                     s->resync_requested_ = false;
+                news = news && (!shown || s->worth_a_frame(title));
             } else if (e.event == "screen.delta") {
-                if (s->screen_.apply_delta(e.body) == DeltaResult::kNeedSnapshot && !s->resync_requested_) {
+                const DeltaResult r = s->screen_.apply_delta(e.body);
+                if (r == DeltaResult::kNeedSnapshot && !s->resync_requested_) {
                     s->resync_requested_ = true;
                     want_snapshot = true;
                 }
+                news = r == DeltaResult::kApplied && s->worth_a_frame(title);
             } else if (e.event == "session.state") {
                 update_view_from_json(s->view_, e.body);
             }
@@ -714,7 +749,8 @@ void HostClient::on_event(protocol::Event e) {
     }
     if (want_snapshot)
         post("screen.snapshot", {{"session", id}});
-    notify();
+    if (news)
+        notify();
 }
 
 void HostClient::worker_loop() {

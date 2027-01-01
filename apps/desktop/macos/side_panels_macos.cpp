@@ -29,10 +29,15 @@ void SidePanels::run(std::stop_token st) {
         std::string want;
         {
             std::unique_lock lock(mutex);
-            cv_.wait_for(lock, st, std::chrono::milliseconds(150), [&] { return !tasks_.empty(); });
+            const auto work = [&] { return !tasks_.empty() || (!watching_ && !to_watch().empty()); };
+            if (watching_)
+                cv_.wait_for(lock, st, std::chrono::milliseconds(150), work);
+            else
+                cv_.wait(lock, st, work);
             if (st.stop_requested())
                 break;
-            want = watch_dir_;
+            want = to_watch();
+            watching_ = !want.empty();
             if (!tasks_.empty()) {
                 task = std::move(tasks_.front());
                 tasks_.pop_front();
@@ -46,10 +51,7 @@ void SidePanels::run(std::stop_token st) {
             checked = std::chrono::steady_clock::now();
             if (const auto t = stamp(watching); t != last) {
                 last = t;
-                files_changed_ = true;
-                changes_changed_ = true;
-                if (wake)
-                    wake();  // the panel asks for what changed in its next frame
+                folder_changed();
             }
         }
         if (task.fn) {

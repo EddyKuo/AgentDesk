@@ -678,8 +678,7 @@ std::vector<std::string> picker_names(const App::State& s, const ui::Tab& tab,
         if (const auto it = s.views_by_id.find(id); it != s.views_by_id.end())
             names.push_back(it->second.name);
         if (const auto it = s.by_id.find(id); it != s.by_id.end() && it->second != nullptr)
-            if (const auto snap = it->second->snapshot())
-                names.push_back(snap->title);
+            names.push_back(it->second->title());
         for (const auto& [child, view] : s.views_by_id)
             if (view.parent == id && view.process_state == "Running" && s.ws.find(child).space < 0 &&
                 seen.insert(child).second)
