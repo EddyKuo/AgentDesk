@@ -223,18 +223,17 @@ Response SessionManager::do_update(const Request& req) {
     };
 
     // Whatever goes wrong here, the terminals must run on: none stays frozen.
-    ByteWriter w;
+    std::optional<ReadyLine> ready;
+    std::string why;
     try {
+        ByteWriter w;
         for (const auto& m : all) {
             if (!m->session)
                 continue;
-            std::string why;
+            frozen.push_back(m);  // first: freeze() may stop it and still fail
             auto f = m->session->freeze(kFreezeTimeout, &why);
-            if (!f) {
-                m->session->resume();
+            if (!f)
                 return give_up("terminal " + m->record.id.substr(0, 8) + ": " + why);
-            }
-            frozen.push_back(m);
             if (f->handles)
                 successor->add_terminal(*f->handles);
             states.push_back(std::move(*f));
@@ -248,23 +247,23 @@ Response SessionManager::do_update(const Request& req) {
         for (const auto& s : succeeds)
             w.str(s);
         w.boolean(owns_data_);
-        std::lock_guard lock(mutex_);
-        const auto now = std::chrono::steady_clock::now();
-        w.u64(all.size());
-        std::size_t next_state = 0;
-        for (const auto& m : all)
-            HandoverAccess::write_session(w, *m, m->session ? &states[next_state++] : nullptr, now);
-        w.boolean(ui_state_loaded_);
-        w.str(ui_state_.dump());
-        w.u64(ui_state_rev_);
-        HandoverAccess::write_answers(w, *this, now);
+        {
+            std::lock_guard lock(mutex_);
+            const auto now = std::chrono::steady_clock::now();
+            w.u64(all.size());
+            std::size_t next_state = 0;
+            for (const auto& m : all)
+                HandoverAccess::write_session(w, *m, m->session ? &states[next_state++] : nullptr, now);
+            w.boolean(ui_state_loaded_);
+            w.str(ui_state_.dump());
+            w.u64(ui_state_rev_);
+            HandoverAccess::write_answers(w, *this, now);
+        }
         w.u32(kMagic);
+        ready = send_state(*successor, w.take(), why);
     } catch (const std::exception& e) {
         return give_up(e.what());
     }
-
-    std::string why;
-    const auto ready = send_state(*successor, w.take(), why);
     if (!ready)
         return give_up(why);
 
