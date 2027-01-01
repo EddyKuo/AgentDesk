@@ -15,6 +15,7 @@
 #include <csignal>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <execinfo.h>
 #include <filesystem>
@@ -32,6 +33,7 @@
 #include "agentdesk/ipc/pipe.hpp"
 #include "agentdesk/platform/system.hpp"
 #include "agentdesk/platform/text.hpp"
+#include "agentdesk/ui/frame_pacer.hpp"
 #include "agentdesk/ui/host_client.hpp"
 #include "agentdesk/ui/i18n.hpp"
 #include "agentdesk/ui/imgui_adapter.hpp"
@@ -148,7 +150,7 @@ struct Shell {
     DevOptions dev;
     Clock::time_point launched{};
     Clock::time_point last_tick{};
-    int frames_to_draw = 3;
+    ui::FramePacer pacer;
     bool pump_scheduled = false;
     NSTimer* timer = nil;
     bool quitting = false;
@@ -162,7 +164,9 @@ struct Shell {
 
 static Shell g_shell;
 
-static void schedule_pump(int frames);
+// Why the loop takes another turn: to go on, for another thread's news, for input.
+enum class Pump : std::uint8_t { kNext, kNews, kInput };
+static void schedule_pump(Pump why);
 
 // ---------------------------------------------------------------- the view
 
@@ -193,7 +197,7 @@ static void schedule_pump(int frames);
     for (NSURL* url in urls)
         if (url.path != nil)
             g_shell.dropped.emplace_back(url.path.UTF8String);
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
     return YES;
 }
 
@@ -239,13 +243,13 @@ static void note_normal_rect() {
 - (BOOL)windowShouldClose:(NSWindow*)sender {
     if (g_shell.app != nullptr)
         g_shell.app->on_close_requested();
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
     return NO;
 }
 
 - (void)windowDidResize:(NSNotification*)notification {
     note_normal_rect();
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
 }
 
 - (void)windowDidMove:(NSNotification*)notification {
@@ -253,15 +257,15 @@ static void note_normal_rect() {
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification*)notification {
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification*)notification {
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
 }
 
 - (void)windowDidExitFullScreen:(NSNotification*)notification {
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
 }
 
 @end
@@ -274,13 +278,13 @@ static void note_normal_rect() {
 - (void)applicationDidBecomeActive:(NSNotification*)notification {
     if (g_shell.app != nullptr)
         g_shell.app->on_focus_changed(true);
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
 }
 
 - (void)applicationDidResignActive:(NSNotification*)notification {
     if (g_shell.app != nullptr)
         g_shell.app->on_focus_changed(false);
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
 }
 
 // Cmd+Q and Quit from the menu: like closing the window (detach), never stopping the sessions.
@@ -289,7 +293,7 @@ static void note_normal_rect() {
         return NSTerminateNow;
     if (g_shell.app != nullptr)
         g_shell.app->on_close_requested();
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
     return NSTerminateCancel;
 }
 
@@ -317,7 +321,7 @@ void window_toggle_maximize(NativeWindow w) { [(__bridge NSWindow*)w zoom:nil]; 
 void window_close(NativeWindow /*w*/) {
     if (g_shell.app != nullptr)
         g_shell.app->on_close_requested();
-    schedule_pump(3);
+    schedule_pump(Pump::kInput);
 }
 
 // The press on the chrome's drag area starts a manual move: each drag event moves the window by
@@ -462,19 +466,19 @@ static void pump() {
         g_shell.last_tick = now;
         app.tick();  // sessions, attention, mods, persistence: drawn or not
     }
-    if (g_shell.frames_to_draw > 0 && visible) {
+    if (!visible) {
+        g_shell.pacer.hidden();
+    } else if (g_shell.pacer.due()) {
         @autoreleasepool {
             [g_shell.view draw];
         }
-        --g_shell.frames_to_draw;
-    } else if (!visible) {
-        g_shell.frames_to_draw = 0;
+        g_shell.pacer.drew(false);
     }
     if (app.exit_requested()) {
         finish_and_exit();
         return;
     }
-    long long wait = g_shell.frames_to_draw > 0 ? 0 : std::clamp<long long>(app.next_wakeup_ms(), 0, 1000);
+    long long wait = std::min<long long>(g_shell.pacer.wait_ms(app.next_wakeup_ms()), 1000);
     if (!visible)
         wait = std::max<long long>(wait, 100);
     if (g_shell.dev.exit_after_ms > 0)
@@ -482,27 +486,30 @@ static void pump() {
     [g_shell.timer invalidate];
     g_shell.timer = nil;
     if (wait <= 0) {
-        schedule_pump(0);
+        g_shell.pacer.timed_out();  // due now: a frame, unless one is owed already
+        schedule_pump(Pump::kNext);
     } else {
         g_shell.timer = [NSTimer scheduledTimerWithTimeInterval:static_cast<double>(wait) / 1000.0
                                                         repeats:NO
                                                           block:^(NSTimer*) {
-                                                            g_shell.frames_to_draw =
-                                                                std::max(g_shell.frames_to_draw, 2);
-                                                            schedule_pump(0);
+                                                            g_shell.pacer.timed_out();
+                                                            schedule_pump(Pump::kNext);
                                                           }];
     }
 }
 
-// Asks for another turn of the loop (any thread). `frames`: at least that many frames to draw.
-static void schedule_pump(int frames) {
+// Asks for another turn of the loop (any thread).
+static void schedule_pump(Pump why) {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
-          schedule_pump(frames);
+          schedule_pump(why);
         });
         return;
     }
-    g_shell.frames_to_draw = std::max(g_shell.frames_to_draw, frames);
+    if (why == Pump::kNews)
+        g_shell.pacer.woken();
+    else if (why == Pump::kInput)
+        g_shell.pacer.input();
     if (g_shell.pump_scheduled)
         return;
     g_shell.pump_scheduled = true;
@@ -617,7 +624,7 @@ int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     install_crash_report();
     ui::updates::configure({AGENTDESK_VERSION_STRING, agentdesk::platform::executable_path(),
-                            agentdesk::desktop::data_folder(), [] { schedule_pump(2); }});
+                            agentdesk::desktop::data_folder(), [] { schedule_pump(Pump::kNews); }});
     ui::updates::leave_install_folder();
     agentdesk::desktop::apply_saved_update_mode();
     if (ui::updates::apply_on_startup())
@@ -684,7 +691,7 @@ int main(int argc, char** argv) {
         // Zhuyin / Pinyin / Kana compositions are drawn by the terminal at its caret.
         ImGui_ImplOSX_SetMarkedTextCallback([](const char* utf8) {
             ui::keyboard::set_preedit(utf8 != nullptr ? utf8 : "");
-            schedule_pump(2);
+            schedule_pump(Pump::kNews);
         });
         ImGui_ImplMetal_Init(g_shell.device);
 
@@ -703,7 +710,7 @@ int main(int argc, char** argv) {
                                                         g_shell.dragging = false;
                                                     }
                                                 }
-                                                schedule_pump(3);
+                                                schedule_pump(Pump::kInput);
                                                 return option_as_alt(event);
                                               }];
 
@@ -711,11 +718,11 @@ int main(int argc, char** argv) {
         hopts.host_exe = ipc::sibling_executable("agent-host");
         hopts.pipe_name = g_shell.dev.pipe.empty() ? ipc::default_pipe_name() : g_shell.dev.pipe;
         ui::updates::set_pipe(g_shell.dev.pipe);
-        hopts.wake = [] { schedule_pump(2); };
+        hopts.wake = [] { schedule_pump(Pump::kNews); };
 
         agentdesk::desktop::AppConfig cfg;
         cfg.window = (__bridge void*)window;
-        cfg.wake = [] { schedule_pump(2); };
+        cfg.wake = [] { schedule_pump(Pump::kNews); };
         cfg.start_profile = g_shell.dev.start_profile;
         cfg.run_commands = g_shell.dev.run;
         cfg.input_script = g_shell.dev.input;
@@ -739,7 +746,7 @@ int main(int argc, char** argv) {
             [window zoom:nil];
         [NSApp activateIgnoringOtherApps:YES];
         g_shell.launched = Clock::now();
-        schedule_pump(3);
+        schedule_pump(Pump::kInput);
         [NSApp run];
 
         g_shell.app = nullptr;

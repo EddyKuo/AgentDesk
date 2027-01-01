@@ -243,7 +243,9 @@ App::App(AppConfig config, std::unique_ptr<ui::HostClient> host) : s_(std::make_
     move_sizes_to_layout_state(*s_);
     take_new_default_layout(*s_);
     s_->panels->remote = remote_call(s_.get());
+    s_->panels->wake = s_->config.wake;
     s_->git.remote = s_->panels->remote;
+    s_->git.wake = s_->config.wake;
     s_->mods = std::make_unique<ui::ModHost>(data_dir() / L"mods");
     s_->mods->load(s_->settings.mods_enabled);
     // A finished update first, then the update checker, then telemetry.
@@ -405,14 +407,6 @@ long long App::next_wakeup_ms() const {
     if (s_->updates_asked)
         ms = std::min<long long>(ms, 300);  // Settings polls the update check every 300 ms
     ms = std::min<long long>(ms, timeline_wakeup_ms(*s_));
-    // The working mark spins; in Focus only the pane header (while shown) has one. Garden draws no
-    // spinners: its creatures keep their own pace (garden_wakeup_ms).
-    const bool spinners = s_->settings.focus_on ? s_->focus_mode.header.alpha() > 0.0f
-                                                : s_->layout().style != "garden";
-    for (const auto& [id, v] : s_->views_by_id) {
-        if (v.agent_state == "Working" && spinners)
-            ms = std::min<long long>(ms, 50);
-    }
     if (focus_animating(*s_))
         ms = std::min<long long>(ms, 16);  // the edge glow, the header fading
     if ((s_->stage.animating || s_->tails_pending) && !s_->settings.focus_on)
@@ -426,7 +420,8 @@ long long App::next_wakeup_ms() const {
         ms = std::min<long long>(ms, ui::mac::ms_to_next_minute(now % 60000) + 5);
     }
     ms = std::min<long long>(ms, garden_wakeup_ms(*s_));  // its creatures: 30, 10 or 4 frames a second
-    ms = std::min<long long>(ms, tok::wakeup_ms());       // an eased transition is under way
+    ms = std::min<long long>(ms, tok::wakeup_ms());       // a transition, a working mark turning
+    ms = std::min<long long>(ms, ui::adapter::next_change_ms());  // a dialog's backdrop, a text cursor
     if (ambient_moving())
         ms = std::min<long long>(ms, 33);  // the tint by agent state fades at about 30 frames a second
     return ms;
@@ -434,6 +429,7 @@ long long App::next_wakeup_ms() const {
 
 Json App::report() const {
     Json out = {{"connected", s_->host->connected()}, {"host_instance_id", s_->host->host_instance_id()}};
+    out["frames"] = ImGui::GetFrameCount();  // drawn since the start
     out["ambient_k"] = ambient_strength();
     out["translucent"] = window_translucent(*s_);  // Settings > Look > Translucent window, where shown
     Json list = Json::array();

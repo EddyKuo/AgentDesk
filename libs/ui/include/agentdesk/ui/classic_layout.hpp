@@ -37,6 +37,7 @@ std::string cut_cols(std::string_view utf8, int cols);
 // idle "[.]", unknown "[?]".
 const char* status_glyph(Attention a);
 // The working spinner's frame (| / - \), one step every 125 ms.
+inline constexpr long long kSpinnerStepMs = 125;
 char spinner_frame(long long ms);
 
 // ---------------------------------------------------------------- the tab line

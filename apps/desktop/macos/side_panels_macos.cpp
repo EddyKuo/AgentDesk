@@ -48,6 +48,8 @@ void SidePanels::run(std::stop_token st) {
                 last = t;
                 files_changed_ = true;
                 changes_changed_ = true;
+                if (wake)
+                    wake();  // the panel asks for what changed in its next frame
             }
         }
         if (task.fn) {
@@ -58,6 +60,8 @@ void SidePanels::run(std::stop_token st) {
             } catch (...) {
                 task_failed(task.panel, "unexpected error");
             }
+            if (wake)
+                wake();
         }
     }
 }

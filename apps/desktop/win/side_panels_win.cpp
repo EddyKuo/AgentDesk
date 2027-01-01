@@ -41,6 +41,8 @@ void SidePanels::run(std::stop_token st) {
             files_changed_ = true;
             changes_changed_ = true;
             ::FindNextChangeNotification(change);
+            if (wake)
+                wake();  // the panel asks for what changed in its next frame
         }
         if (task.fn) {
             try {
@@ -50,6 +52,8 @@ void SidePanels::run(std::stop_token st) {
             } catch (...) {
                 task_failed(task.panel, "unexpected error");
             }
+            if (wake)
+                wake();
         }
     }
     if (change != INVALID_HANDLE_VALUE)

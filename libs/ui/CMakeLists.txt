@@ -53,6 +53,7 @@ set(_ui_sources
     src/window_buttons.cpp
     src/layout_tips.cpp
     src/design_tokens.cpp
+    src/frame_pacer.cpp
     src/garden.cpp
     src/i18n.cpp
     src/clipboard.cpp

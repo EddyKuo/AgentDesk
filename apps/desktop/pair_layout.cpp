@@ -663,8 +663,7 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
     y += sec;
     const float bh = px(36);
     if (starting) {
-        const float t = static_cast<float>(ImGui::GetTime());
-        const float a0 = t * (2.0f * 3.14159265f / 0.9f);
+        const float a0 = tok::turning();
         dl->PathArcTo(ImVec2(x0 + px(8), y + bh * 0.5f), px(7), a0, a0 + 4.4f, 20);
         dl->PathStroke(g_pal->dim, 0, px(1.8f));
         tok::text(s, dl, ui::tokens::kBody, ImVec2(x0 + px(24), y + (bh - hint_fs) * 0.5f), g_pal->dim,

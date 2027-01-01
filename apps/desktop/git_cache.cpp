@@ -269,14 +269,18 @@ void GitCache::run(std::stop_token st) {
         } catch (const std::exception&) {
             info = {};
         }
-        std::lock_guard lock(mutex_);
-        auto& e = entries_[dir];
-        const bool new_dir = e.info.common_dir != info.common_dir;
-        e.info = info;
-        e.at = Clock::now();
-        e.queued = false;
-        if (new_dir)
-            wake_watcher();  // a repo to watch
+        {
+            std::lock_guard lock(mutex_);
+            auto& e = entries_[dir];
+            const bool new_dir = e.info.common_dir != info.common_dir;
+            e.info = info;
+            e.at = Clock::now();
+            e.queued = false;
+            if (new_dir)
+                wake_watcher();  // a repo to watch
+        }
+        if (wake)
+            wake();
     }
 }
 

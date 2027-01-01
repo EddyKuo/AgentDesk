@@ -517,8 +517,7 @@ float draw_zoomed_badge(App::State& s, ImDrawList* dl, const std::string& id, st
 // What the agent in the pane is doing, its right edge at `right`; returns the width with its gap.
 float draw_head_status(App::State& s, ImDrawList* dl, Attention att, float right, float cy, const HeadInk& ink) {
     if (att == Attention::kWorking) {
-        constexpr float kTurn = 2.0f * 3.14159265f / 0.9f;  // one turn per 900 ms
-        const float from = static_cast<float>(ImGui::GetTime()) * kTurn;
+        const float from = tok::turning();  // one turn per 900 ms
         dl->PathArcTo(ImVec2(right - px(6), cy), px(5), from, from + 4.4f, 18);
         dl->PathStroke(ink.working, 0, px(1.6f));
         return px(12) + px(8);

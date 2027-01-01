@@ -253,6 +253,18 @@ Json shot_profiles(const fs::path& build_dir) {
               {"-NoLogo", "-NoProfile", "-NoExit", "-Command",
                std::string("[Console]::Write([char]27 + ']7501;state=") + st + "' + [char]7)"}}});
     }
+    // "state-busy": working, and rewriting its status line about 20 times a second as an agent does
+    // (how much processor time the window takes while one works).
+    profiles.push_back(
+        {{"id", "state-busy"},
+         {"name", "state busy"},
+         {"executable", ps},
+         {"args",
+          {"-NoLogo", "-NoProfile", "-Command",
+           "[Console]::Write([char]27 + ']7501;state=working' + [char]7); $n = 0; while ($true) { "
+           "$n++; [Console]::Write([char]13 + 'Working... ' + $n); "
+           "if ($n % 40 -eq 0) { [Console]::WriteLine(' step done') }; "
+           "Start-Sleep -Milliseconds 45 }"}}});
     // Shells that need the person and say why, the way an agent's report does (app, kind and a
     // base64 message), after printing a few lines of their own (the Inbox's cards and previews):
     // "ask-claude" and "ask-codex" report as those programs, "ask-question" as a plain shell.

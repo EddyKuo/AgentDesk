@@ -2,6 +2,7 @@
 #include "agentdesk/ui/imgui_adapter.hpp"
 
 #include <array>
+#include <cmath>
 
 #include <imgui_internal.h>
 
@@ -91,6 +92,21 @@ void note_key_down(ImGuiKey key, bool repeat) {
 
 bool input_pending() {
     return ImGui::GetCurrentContext()->InputEventsQueue.Size > 0;
+}
+
+long long next_change_ms() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.DimBgRatio > 0.0f && g.DimBgRatio < 1.0f)
+        return 16;
+    if (g.ActiveId != 0 && g.ActiveId == g.InputTextState.ID && g.IO.ConfigInputTextCursorBlink) {
+        // ImGui's blink: shown for 0.8 s (longer right after a key), gone for 0.4 s.
+        constexpr float kShown = 0.8f, kPeriod = 1.2f;
+        const float at = g.InputTextState.CursorAnim;
+        const float into = at > 0.0f ? std::fmod(at, kPeriod) : at;
+        const float left = into <= kShown ? kShown - into : kPeriod - into;
+        return static_cast<long long>(left * 1000.0f) + 10;
+    }
+    return 1000000;
 }
 
 bool key_pressed_owned(ImGuiKey key, const char* str_id) {

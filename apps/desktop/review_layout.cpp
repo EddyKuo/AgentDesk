@@ -143,8 +143,7 @@ void draw_head_contents(App::State& s, ImVec2 pos, float w, float h) {
     if (!cwd.empty()) {
         const ImVec2 rp(right - bs, cy - bs * 0.5f);
         if (loading) {
-            const float t = static_cast<float>(ImGui::GetTime());
-            const float a0 = t * (2.0f * 3.14159265f / 0.9f);
+            const float a0 = tok::turning();
             dl->PathArcTo(ImVec2(rp.x + bs * 0.5f, cy), px(5.5f), a0, a0 + 4.4f, 18);
             dl->PathStroke(g_pal->dim, 0, px(1.6f));
         } else if (icon_button(s, "##rv-refresh", ui::icon::kRefresh, rp, bs, fpx(14),
