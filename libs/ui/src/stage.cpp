@@ -190,18 +190,6 @@ float clamp_scroll(float scroll, float content_w, float view_w) {
     return std::clamp(scroll, 0.0f, std::max(0.0f, content_w - view_w));
 }
 
-float scroll_to_show(float scroll, int index, float thumb_w, float gap, float view_w) {
-    if (index < 0)
-        return scroll;
-    const float left = static_cast<float>(index) * (thumb_w + gap);
-    const float right = left + thumb_w;
-    if (left < scroll)
-        return left;
-    if (right > scroll + view_w)
-        return std::max(0.0f, right - view_w);
-    return scroll;
-}
-
 float glow_level(double ms, bool reduced) {
     if (reduced || ms < 0 || ms >= kPulseMs * kPulseCount)
         return kGlowSteady;

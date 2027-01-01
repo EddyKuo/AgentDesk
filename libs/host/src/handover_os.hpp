@@ -17,6 +17,21 @@
 
 namespace agentdesk::host {
 
+// One line ("ready ...", "error ...", "go") through `read_exact(char* out, size)`; nullopt when the
+// channel ended first. A longer line than any message is cut, never stored whole.
+template <class ReadExact>
+std::optional<std::string> read_channel_line(const ReadExact& read_exact) {
+    constexpr std::size_t kMaxLine = 4096;
+    std::string line;
+    for (char c = 0; read_exact(&c, std::size_t{1});) {
+        if (c == '\n')
+            return line;
+        if (line.size() < kMaxLine)
+            line.push_back(c);
+    }
+    return std::nullopt;
+}
+
 class NewHost {
 public:
     // `exe --takeover <its end of the channel> --pipe <pipe_name> --data-dir <data_dir>`, inheriting

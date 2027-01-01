@@ -47,10 +47,7 @@ TEST(Programs, AgentsShellsToolsAndWhatInterpretersRun) {
     EXPECT_EQ(key("agent", {}), "cursor");
     EXPECT_EQ(key("cursor-agent", {}), "cursor");
     EXPECT_EQ(key("newagent", {}), "agent");
-    bool cursor_runs_agent = false;
-    for (const auto& a : table().startable())
-        cursor_runs_agent |= a.key == "cursor" && a.run == std::vector<std::string>{"agent"};
-    EXPECT_TRUE(cursor_runs_agent);
+    EXPECT_EQ(table().entries().at("cursor").run, std::vector<std::string>{"agent"});
     // A person's own key still beats a built-in `match` (python matches python3).
     Programs personal = table();
     ProgramEntry mine;

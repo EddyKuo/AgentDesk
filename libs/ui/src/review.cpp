@@ -18,13 +18,6 @@ std::string next_change(const std::vector<std::string>& paths, const std::string
     return paths[static_cast<std::size_t>(i)];
 }
 
-PathParts split_path(const std::string& path) {
-    const auto slash = path.find_last_of('/');
-    if (slash == std::string::npos)
-        return {std::string(), path};
-    return {path.substr(0, slash + 1), path.substr(slash + 1)};
-}
-
 namespace {
 // Byte length of the UTF-8 character starting with `lead` (1 for a stray continuation byte).
 std::size_t char_len(unsigned char lead) {

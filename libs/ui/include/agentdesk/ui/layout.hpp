@@ -170,9 +170,7 @@ struct Node {
 
     [[nodiscard]] bool is_block() const { return kind == Kind::kBlock; }
     [[nodiscard]] std::optional<Axis> axis() const;
-    [[nodiscard]] const Content* block_content() const { return is_block() ? &content : nullptr; }
     [[nodiscard]] bool is_pane() const;                    // a terminal or a mod block
-    [[nodiscard]] bool closable_or() const;                // default true
     [[nodiscard]] bool resizable_or() const;               // default true
     [[nodiscard]] std::optional<float> font_size() const;  // look.font_size
     [[nodiscard]] std::string mod() const;                 // a mod block's mod, else ""
@@ -247,7 +245,6 @@ struct Rect {
 const Line* node_border(const Node& n, bool focused);
 std::pair<float, float> padding_of(const Node& n);  // (vertical, horizontal)
 float header_height(const Header& h);               // default 30
-float separator_width(const Node& n, float gap);
 float weight(const Node& n);
 // The room each child gets along the axis, flexbox style: px sizes first (within min and max),
 // weights share what is left, a child held by its min or max is frozen and the rest share again.
@@ -293,10 +290,6 @@ bool drag(Node& root, std::string_view container, int index, Axis axis, const Pl
 // A float dropped with its center at (x, y) in its node (w x h): the nearest edge (measured as
 // shares of the node, so wide windows don't favor top and bottom) and the third along it.
 std::pair<Edge, Align> snap(float x, float y, float w, float h);
-// A float's top left in `owner` for a block of bw x bh, `margin` in from the edges
-// (kFloatMargin: 12 px at zoom 1).
-std::array<float, 2> float_home(Rect owner, float bw, float bh, Edge edge, Align align, float margin);
-inline constexpr float kFloatMargin = 12.0f;
 
 // ---------------------------------------------------------------- the person's clicks
 // Sizes, shown/hidden, a stack's child, a node's background or font size, a pane frame's header

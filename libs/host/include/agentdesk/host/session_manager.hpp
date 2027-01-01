@@ -206,6 +206,20 @@ private:
     // Starts a waiting terminal's shell again, with its program when it has a command, or schedules
     // the next try. Not under mutex_; starting_mutex_ held.
     void start_again(const ManagedPtr& m);
+    // ---- its steps, in order; starting_mutex_ held throughout
+    struct Restart;
+    // Copies what the start needs; false when the terminal is not to be started (any more). Takes mutex_.
+    [[nodiscard]] bool plan_restart(const ManagedPtr& m, Restart& r);
+    // Starts its program in a shell, else the shell alone; `r.session` stays null when neither starts.
+    // Not under mutex_.
+    void launch_restart(Restart& r);
+    // nullptr when there is no program to start or nothing to do it; throws when the start fails. Not
+    // under mutex_.
+    [[nodiscard]] std::unique_ptr<Session> start_with_program(Restart& r);
+    // Throws when the start fails. Not under mutex_.
+    [[nodiscard]] std::unique_ptr<Session> start_shell_only(Restart& r);
+    // Makes the new session the terminal's, or schedules the next try. Takes mutex_.
+    void settle_restart(const ManagedPtr& m, Restart& r);
     // The shells a kept terminal can come back with, best first: its own profile alone when that is
     // one, else the one its client asked for, then the others. mutex_ held.
     [[nodiscard]] std::vector<Profile> shells_for_locked(const SessionRecord& record) const;

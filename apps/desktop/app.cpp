@@ -23,7 +23,7 @@ void load_keys(App::State& s) {
     s.keys_mtime = std::filesystem::last_write_time(path, ec);
     s.keymap = ui::Keymap::defaults();
     s.keymap_errors.clear();
-    const auto j = Json::parse(read_text_file(path), nullptr, false);
+    const auto j = Json::parse(read_file(path), nullptr, false);
     if (j.is_discarded())
         s.keymap_errors.emplace_back("keys.json is not valid JSON");
     else
@@ -58,8 +58,8 @@ std::tuple<std::vector<std::string>, std::size_t, std::size_t> mod_kinds(const s
         for (const wchar_t* f : {L"mod.dll", L"mod.json"}) {
             bool a_ok = false;
             bool b_ok = false;
-            const std::string a = read_text_file(from / f, &a_ok);
-            const std::string b = read_text_file(have / f, &b_ok);
+            const std::string a = read_file(from / f, &a_ok);
+            const std::string b = read_file(have / f, &b_ok);
             same = same && a_ok == b_ok && a == b;
         }
         if (same)
@@ -89,7 +89,7 @@ ui::telemetry::Config telemetry_config(App::State& s) {
     // keys.json differs from the shipped one.
     c.keys_custom = [] {
         bool ok = false;
-        const std::string text = read_text_file(data_dir() / L"keys.json", &ok);
+        const std::string text = read_file(data_dir() / L"keys.json", &ok);
         if (!ok)
             return false;
         return Json::parse(text, nullptr, false) != ui::Keymap::default_file();

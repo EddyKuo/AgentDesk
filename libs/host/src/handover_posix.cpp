@@ -59,18 +59,8 @@ bool channel_read_exact(int fd, char* out, std::size_t len) {
     return true;
 }
 
-// One line ("ready ...", "error ...", "go"); nullopt when the socket ended first.
 std::optional<std::string> channel_read_line(int fd) {
-    std::string line;
-    for (;;) {
-        char c = 0;
-        if (!channel_read_exact(fd, &c, 1))
-            return std::nullopt;
-        if (c == '\n')
-            return line;
-        if (line.size() < 4096)
-            line.push_back(c);
-    }
+    return read_channel_line([fd](char* out, std::size_t len) { return channel_read_exact(fd, out, len); });
 }
 
 // One descriptor with a one-byte payload.

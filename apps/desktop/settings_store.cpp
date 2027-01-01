@@ -250,20 +250,10 @@ float ui_scale(const Settings& s) {
 
 std::string g_settings_problem;  // why the last write did not happen (shown once as a toast)
 
-std::string read_text_file(const std::filesystem::path& p, bool* ok) {
-    std::ifstream in(p, std::ios::binary);
-    if (ok != nullptr)
-        *ok = static_cast<bool>(in);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
-}
+namespace {
 
-// Re-reads the file, applies our keys onto it (keys we do not own stay), writes only if nobody
-// changed it meanwhile (3 tries), and never overwrites a file that does not parse.
-void save_settings(const Settings& s) {
-    const auto path = data_dir() / L"ui.json";
-    const auto tmp = std::filesystem::path(path).concat(L".tmp");
+// Everything AgentDesk owns in ui.json, but for the two choices of set_choices.
+Json settings_json(const Settings& s) {
     Json ours =
         Json{
             {"schema_version", 1},
@@ -352,11 +342,43 @@ void save_settings(const Settings& s) {
     write_pair_settings(ours, s.pair);
     ours["tips"] = s.tips;
     ours["tips_seen"] = s.tips_seen;
+    return ours;
+}
+
+// Usage reports and updates (see read_choices): written only when they are not the default.
+void set_choices(Json& doc, const Settings& s) {
+    // Telemetry off writes false; on deletes the key (on is the default).
+    if (s.telemetry)
+        doc.erase("telemetry");
+    else
+        doc["telemetry"] = false;
+    if (s.updates == "auto")
+        doc.erase("updates");
+    else
+        doc["updates"] = s.updates;
+}
+
+// False when the disk did not take all of it: a cut-off file must never take the real one's place.
+bool write_document(const std::filesystem::path& file, const Json& doc) {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << doc.dump(2, ' ', false, Json::error_handler_t::replace) << "\n";
+    out.flush();
+    return static_cast<bool>(out);
+}
+
+}  // namespace
+
+// Re-reads the file, applies our keys onto it (keys we do not own stay), writes only if nobody
+// changed it meanwhile (3 tries), and never overwrites a file that does not parse.
+void save_settings(const Settings& s) {
+    const auto path = data_dir() / L"ui.json";
+    const auto tmp = std::filesystem::path(path).concat(L".tmp");
+    const Json ours = settings_json(s);
     for (int attempt = 0; attempt < 3; ++attempt) {
         std::error_code ec;
         const bool exists = std::filesystem::exists(path, ec);
         bool read_ok = true;
-        const std::string before = exists ? read_text_file(path, &read_ok) : std::string();
+        const std::string before = exists ? read_file(path, &read_ok) : std::string();
         if (exists && !read_ok) {
             g_settings_problem = tr("settings.store.cannot_read");
             return;
@@ -378,28 +400,14 @@ void save_settings(const Settings& s) {
         // Keys of layouts that no longer ship (Tiling, Cockpit, Mission Control): what carries over
         // was read at start-up, so they leave the file now.
         ui::styles::drop_obsolete_settings(doc);
-        // Telemetry off writes false; on deletes the key (on is the default).
-        if (s.telemetry)
-            doc.erase("telemetry");
-        else
-            doc["telemetry"] = false;
-        if (s.updates == "auto")
-            doc.erase("updates");
-        else
-            doc["updates"] = s.updates;
-        {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            out << doc.dump(2, ' ', false, Json::error_handler_t::replace) << "\n";
-            out.flush();
-            if (!out) {  // a full or failing disk: never put a cut-off file in its place
-                out.close();
-                std::filesystem::remove(tmp, ec);
-                g_settings_problem = tr("settings.store.not_saved");
-                return;
-            }
+        set_choices(doc, s);
+        if (!write_document(tmp, doc)) {
+            std::filesystem::remove(tmp, ec);
+            g_settings_problem = tr("settings.store.not_saved");
+            return;
         }
         bool again_ok = true;
-        const std::string now = exists ? read_text_file(path, &again_ok) : std::string();
+        const std::string now = exists ? read_file(path, &again_ok) : std::string();
         if (now != before) {  // changed while we wrote: start over from the new text
             std::filesystem::remove(tmp, ec);
             continue;

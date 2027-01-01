@@ -5,11 +5,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <fstream>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
+
+#include "agentdesk/platform/text.hpp"
 
 namespace agentdesk::ui {
 namespace {
@@ -17,20 +18,9 @@ namespace {
 using Json = nlohmann::json;
 using Named = std::pair<const std::string, ProgramEntry>;  // a table entry with its key
 
-// The agents people pick most, first in menus; the rest by name.
-constexpr std::array<std::string_view, 9> kAgentsFirst = {"claude", "codex",   "pi",     "opencode", "cursor",
-                                                          "copilot", "amp",    "gemini", "grok"};
-
 // The wrapper a remote fish shell runs a command through (compared verbatim).
 constexpr std::string_view kFishExec =
     R"(if not command -q -- $argv[2]; printf '\e]2;%s\acannot start "%s": No such file or directory\n' "$AGENTDESK_LAUNCH" $argv[2] >&2; exit 127; end; set -e AGENTDESK_LAUNCH; set -l p $argv[2]; string match -q -- '-*/*' $p; and set p ./$p; exec $p $argv[3..])";
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 std::optional<std::string> opt_string(const Json& j, const char* key) {
     if (const auto it = j.find(key); it != j.end() && it->is_string())
@@ -104,7 +94,7 @@ std::string_view base(std::string_view s) {
         s = s.substr(slash + 1);
     while (!s.empty() && s.front() == '-')
         s.remove_prefix(1);
-    if (s.size() >= 4 && lower(s.substr(s.size() - 4)) == ".exe")
+    if (s.size() >= 4 && platform::ascii_lower(s.substr(s.size() - 4)) == ".exe")
         s.remove_suffix(4);
     return s;
 }
@@ -268,7 +258,7 @@ bool Programs::is_interpreter(std::string_view s) const {
 // An explicit key wins (including the person's own entry), except the
 // generic `agent` fallback, which yields to a `match` (Cursor's CLI process is named `agent`).
 const Named* Programs::find(std::string_view name) const {
-    const std::string l = lower(name);
+    const std::string l = platform::ascii_lower(name);
     const auto look = [&](const std::unordered_map<std::string, std::string>& names) -> const Named* {
         const auto it = names.find(l);
         const auto at = it != names.end() ? programs_.find(it->second) : programs_.end();
@@ -286,9 +276,9 @@ void Programs::index() {
     matches_.clear();
     // The first of two that differ only in case wins.
     for (const auto& [key, entry] : programs_) {
-        keys_.emplace(lower(key), key);
+        keys_.emplace(platform::ascii_lower(key), key);
         for (const auto& a : entry.also)
-            matches_.emplace(lower(a), key);
+            matches_.emplace(platform::ascii_lower(a), key);
     }
 }
 
@@ -351,28 +341,6 @@ std::string Programs::name(std::string_view app) const {
     if (const auto* f = find(app))
         return f->second.name.value_or(f->first);
     return std::string(app);
-}
-
-std::vector<Program> Programs::startable() const {
-    std::vector<const Named*> keys;
-    for (const auto& kv : programs_)
-        if (!kv.second.run.empty())
-            keys.push_back(&kv);
-    auto rank = [](const std::string& k) {
-        const auto it = std::find(kAgentsFirst.begin(), kAgentsFirst.end(), k);
-        return static_cast<std::size_t>(it - kAgentsFirst.begin());
-    };
-    std::stable_sort(keys.begin(), keys.end(), [&](auto* a, auto* b) {
-        const auto ra = rank(a->first), rb = rank(b->first);
-        return ra != rb ? ra < rb : a->first < b->first;
-    });
-    std::vector<Program> out;
-    for (const auto* kv : keys) {
-        Program p = shown(kv->first, kv->second, std::nullopt, false, true);
-        p.run = kv->second.run;
-        out.push_back(std::move(p));
-    }
-    return out;
 }
 
 }  // namespace agentdesk::ui

@@ -77,7 +77,7 @@ void reload_answers(App::State& s) {
     s.inbox.answers_mtime = mtime;
     if (first)
         return;  // load_settings already read this version
-    const Json j = Json::parse(read_text_file(path), nullptr, false);
+    const Json j = Json::parse(read_file(path), nullptr, false);
     if (!j.is_object())
         return;
     s.settings.inbox_answer_errors.clear();
@@ -180,14 +180,6 @@ Queue collect(App::State& s) {
 }
 
 // ---------------------------------------------------------------- small pieces
-ImU32 tail_color(const mui::TailSegment& seg) {
-    if (seg.default_fg)
-        return g_pal->term_fg;
-    if (seg.ansi >= 0 && seg.ansi < 16 && g_pal->ansi != nullptr)
-        return (*g_pal->ansi)[static_cast<std::size_t>(seg.ansi)];
-    return IM_COL32((seg.rgb >> 16) & 0xFF, (seg.rgb >> 8) & 0xFF, seg.rgb & 0xFF, 255);
-}
-
 // The screen's last lines, display only (the state never comes from them).
 void draw_preview(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, ImVec2 b) {
     dl->AddRectFilled(a, b, g_pal->term_bg, tok::radius_small());
@@ -452,36 +444,10 @@ void draw_reply(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w)
     }
 }
 
-// One blocked card. `a` its top-left, `w` its width; `k` 0..1 how far it has come in.
-void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, bool selected, float k) {
-    const Metrics m = metrics();
-    const float h = card_height(s, c, w, selected);
-    const ImVec2 b(a.x + w, a.y + h);
-    const bool focused_ring = selected && s.inbox.queue_focus;
-    ImGui::PushID(c.id.c_str());
-    // The whole card selects it on a click (buttons drawn on top keep their own clicks).
-    ImGui::SetCursorScreenPos(a);
-    ImGui::SetNextItemAllowOverlap();
-    if (ImGui::InvisibleButton("##card", ImVec2(w, h)))
-        s.inbox.selected = c.id;
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-        run_command(s, "inbox.open:" + c.id);
-    const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-    const int from = dl->VtxBuffer.Size;
-
-    if (focused_ring)
-        dl->AddRect(ImVec2(a.x - px(3), a.y - px(3)), ImVec2(b.x + px(3), b.y + px(3)),
-                    tok::focus_ring(g_pal->sidebar), tok::radius_card() + px(3), 0, px(2));
-    tok::card(dl, a, b, tok::radius_card(), 1, hov && !selected ? tok::hover(g_pal->card) : g_pal->card,
-              selected && !focused_ring ? tok::selected_edge(g_pal->card) : 0);
-    // The needs-you stripe down the left edge, as on the notes.
-    dl->AddRectFilled(a, ImVec2(a.x + px(kStripe), b.y), g_pal->needs_you, tok::radius_card(),
-                      ImDrawFlags_RoundCornersLeft);
-
-    const float x0 = a.x + px(kStripe) + m.pad;
-    const float x1 = b.x - m.pad;
-    float y = a.y + m.pad;
-    // Header: icon, name, waited; under it where it runs, its branch and changes, and the kind.
+// A card's top: icon, name, the kind of question and how long it has waited; under the name where it runs,
+// its branch and its changes.
+void draw_card_head(App::State& s, ImDrawList* dl, const Card& c, const Metrics& m, float x0, float x1,
+                    float y) {
     const ImVec2 ip(x0, y + (m.head - px(kIcon)) * 0.5f);
     program_icon(dl, c.program, ip, px(kIcon), g_pal->text);
     const float tx = x0 + px(kIcon) + tok::gap_m() - px(2);
@@ -513,37 +479,29 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
         sub += (sub.empty() ? "" : "  \xC2\xB7  ") + f;
     text_clipped(dl, tok::font(s, tt::kCaption), tok::size(tt::kCaption), ImVec2(tx, sub_y), g_pal->dim, sub,
                  std::max(0.0f, right - tx));
-    y += m.head + tok::gap_m();
+}
 
-    // What it asks: the agent's own words from its report.
-    const float inner = x1 - x0;
+// What it asks: the agent's own words from its report, wrapped to `w`. Returns where they end.
+float draw_message(App::State& s, ImDrawList* dl, const Card& c, const Metrics& m, ImVec2 at, float w) {
+    float y = at.y;
     if (c.message.empty()) {
-        tok::text(s, dl, tt::kBody, ImVec2(x0, y + (m.msg_line - tok::size(tt::kBody)) * 0.5f), g_pal->faint,
-                  tr("inbox.no_message"));
+        tok::text(s, dl, tt::kBody, ImVec2(at.x, y + (m.msg_line - tok::size(tt::kBody)) * 0.5f),
+                  g_pal->faint, tr("inbox.no_message"));
         y += m.msg_line;
     } else {
         const auto lines =
-            wrap_lines(tok::font(s, tt::kBody), tok::size(tt::kBody), c.message, inner, kMessageLines);
+            wrap_lines(tok::font(s, tt::kBody), tok::size(tt::kBody), c.message, w, kMessageLines);
         for (const auto& line : lines) {
             text_clipped(dl, tok::font(s, tt::kBody), tok::size(tt::kBody),
-                         ImVec2(x0, y + (m.msg_line - tok::size(tt::kBody)) * 0.5f), g_pal->text, line,
-                         inner);
+                         ImVec2(at.x, y + (m.msg_line - tok::size(tt::kBody)) * 0.5f), g_pal->text, line, w);
             y += m.msg_line;
         }
     }
-    y += tok::gap_m();
-    draw_preview(s, dl, c, ImVec2(x0, y), ImVec2(x1, y + m.preview));
-    if (c.unreachable) {
-        dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + m.preview), alpha(g_pal->card, 0xB0),
-                          tok::radius_small());
-        const char* t = tr("common.machine_unreachable");
-        const ImVec2 ts = tok::measure(s, tt::kCaption, t);
-        tok::text(s, dl, tt::kCaption, ImVec2((x0 + x1 - ts.x) * 0.5f, y + (m.preview - ts.y) * 0.5f),
-                  g_pal->needs_you, t);
-    }
-    y += m.preview + tok::gap_m();
+    return y;
+}
 
-    // Actions: quick answers on the left (1-9), Snooze and Open on the right.
+// Quick answers on the left (1-9), Snooze and Open on the right, "Sent" between them.
+void draw_actions(App::State& s, ImDrawList* dl, const Card& c, bool selected, float x0, float x1, float y) {
     float bx = x0;
     for (std::size_t i = 0; i < c.answers.size(); ++i) {
         const auto& q = c.answers[i];
@@ -589,20 +547,62 @@ void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, 
             s.inbox.animating = true;
         }
     }
+}
+
+// One blocked card. `a` its top-left, `w` its width; `k` 0..1 how far it has come in.
+void draw_card(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float w, bool selected, float k) {
+    const Metrics m = metrics();
+    const float h = card_height(s, c, w, selected);
+    const ImVec2 b(a.x + w, a.y + h);
+    const bool focused_ring = selected && s.inbox.queue_focus;
+    ImGui::PushID(c.id.c_str());
+    // The whole card selects it on a click (buttons drawn on top keep their own clicks).
+    ImGui::SetCursorScreenPos(a);
+    ImGui::SetNextItemAllowOverlap();
+    if (ImGui::InvisibleButton("##card", ImVec2(w, h)))
+        s.inbox.selected = c.id;
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        run_command(s, "inbox.open:" + c.id);
+    const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    const int from = dl->VtxBuffer.Size;
+
+    if (focused_ring)
+        dl->AddRect(ImVec2(a.x - px(3), a.y - px(3)), ImVec2(b.x + px(3), b.y + px(3)),
+                    tok::focus_ring(g_pal->sidebar), tok::radius_card() + px(3), 0, px(2));
+    tok::card(dl, a, b, tok::radius_card(), 1, hov && !selected ? tok::hover(g_pal->card) : g_pal->card,
+              selected && !focused_ring ? tok::selected_edge(g_pal->card) : 0);
+    // The needs-you stripe down the left edge, as on the notes.
+    dl->AddRectFilled(a, ImVec2(a.x + px(kStripe), b.y), g_pal->needs_you, tok::radius_card(),
+                      ImDrawFlags_RoundCornersLeft);
+
+    const float x0 = a.x + px(kStripe) + m.pad;
+    const float x1 = b.x - m.pad;
+    float y = a.y + m.pad;
+    draw_card_head(s, dl, c, m, x0, x1, y);
+    y += m.head + tok::gap_m();
+
+    // What it asks: the agent's own words from its report.
+    const float inner = x1 - x0;
+    y = draw_message(s, dl, c, m, ImVec2(x0, y), inner);
+    y += tok::gap_m();
+    draw_preview(s, dl, c, ImVec2(x0, y), ImVec2(x1, y + m.preview));
+    if (c.unreachable) {
+        dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + m.preview), alpha(g_pal->card, 0xB0),
+                          tok::radius_small());
+        const char* t = tr("common.machine_unreachable");
+        const ImVec2 ts = tok::measure(s, tt::kCaption, t);
+        tok::text(s, dl, tt::kCaption, ImVec2((x0 + x1 - ts.x) * 0.5f, y + (m.preview - ts.y) * 0.5f),
+                  g_pal->needs_you, t);
+    }
+    y += m.preview + tok::gap_m();
+
+    draw_actions(s, dl, c, selected, x0, x1, y);
     y += m.actions;
     if (selected)
         draw_reply(s, dl, c, ImVec2(x0, y + tok::gap_s()), inner);
 
     // Coming in: slides from the right and fades in.
-    if (k < 1.0f) {
-        const float dx = (1.0f - k) * px(tt::kSlideDistance) * 2.0f;
-        for (int i = from; i < dl->VtxBuffer.Size; ++i) {
-            dl->VtxBuffer[i].pos.x += dx;
-            ImU32& col = dl->VtxBuffer[i].col;
-            const auto av = static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFFu);
-            col = (col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(av * k + 0.5f) << IM_COL32_A_SHIFT);
-        }
-    }
+    tok::fade_since(dl, from, k, (1.0f - k) * px(tt::kSlideDistance) * 2.0f);
     ImGui::PopID();
 }
 
@@ -652,15 +652,7 @@ void draw_done_row(App::State& s, ImDrawList* dl, const Card& c, ImVec2 a, float
         line += "  \xC2\xB7  " + c.where;
     text_clipped(dl, tok::font(s, tt::kCaption), tok::size(tt::kCaption),
                  ImVec2(tx, ty + px(tt::kBody.line) + px(1)), g_pal->dim, line, max_w);
-    if (k < 1.0f) {
-        const float dx = (1.0f - k) * px(tt::kSlideDistance) * 2.0f;
-        for (int i = from; i < dl->VtxBuffer.Size; ++i) {
-            dl->VtxBuffer[i].pos.x += dx;
-            ImU32& col = dl->VtxBuffer[i].col;
-            const auto av = static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFFu);
-            col = (col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(av * k + 0.5f) << IM_COL32_A_SHIFT);
-        }
-    }
+    tok::fade_since(dl, from, k, (1.0f - k) * px(tt::kSlideDistance) * 2.0f);
     ImGui::PopID();
 }
 
@@ -680,12 +672,7 @@ void draw_ghost(App::State& s, ImDrawList* dl, const App::State::InboxState::Gho
     program_icon(dl, g.program, ImVec2(x0, a.y + tok::gap_l()), px(kIcon), g_pal->text);
     tok::text(s, dl, tt::kTitle, ImVec2(x0 + px(kIcon) + tok::gap_s(), a.y + tok::gap_l()), g_pal->text,
               g.title.c_str());
-    const float fade = 1.0f - k;
-    for (int i = from; i < dl->VtxBuffer.Size; ++i) {
-        ImU32& col = dl->VtxBuffer[i].col;
-        const auto av = static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFFu);
-        col = (col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(av * fade + 0.5f) << IM_COL32_A_SHIFT);
-    }
+    tok::fade_since(dl, from, 1.0f - k);
 }
 
 // ---------------------------------------------------------------- empty states
@@ -909,6 +896,166 @@ float order_switch(App::State& s, ImDrawList* dl, float right, float cy) {
     return a.x;
 }
 
+// Who has the keys: a click in the queue gives them to it, a click anywhere else takes them.
+void take_keys(App::State& s, ImVec2 pos, ImVec2 end) {
+    auto& in = s.inbox;
+    if (in.take_keyboard) {
+        ui::adapter::clear_keyboard();
+        in.take_keyboard = false;
+    }
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ui::adapter::pointer_elsewhere() &&
+        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+        const bool inside = ImGui::IsMouseHoveringRect(pos, end, false);
+        in.queue_focus = inside;
+        if (inside)
+            ui::adapter::clear_keyboard();
+    }
+}
+
+// In the queue's place while agent-host does not answer.
+void draw_no_host(App::State& s, ImVec2 pos, ImVec2 size) {
+    StateCard card;
+    card.title = s.machine_loading("") ? tr("common.connecting_to_agent_host_2")
+                                       : tr("common.agent_host_is_not_running");
+    card.kind = s.machine_loading("") ? CardKind::kLoading : CardKind::kError;
+    card.hint = tr("inbox.no_host.hint");
+    if (!s.machine_loading("")) {
+        card.detail = s.host->last_error();
+        card.buttons = {{tr("common.retry"), "", [&s] { s.host->request_start_host(); }}};
+    }
+    draw_state_card(s, pos, size, card);
+}
+
+// Keeps the selection on its card (when that card went, on the one that took its place) and lets the keys
+// move it. Says whether they did.
+bool update_selection(App::State& s, const std::vector<const Card*>& items) {
+    auto& in = s.inbox;
+    int sel = -1;
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (items[i]->id == in.selected)
+            sel = static_cast<int>(i);
+    if (sel < 0) {
+        sel = in.selected_at < 0 ? (items.empty() ? -1 : 0)
+                                 : ib::after_removal(in.selected_at, static_cast<int>(items.size()));
+        in.selected = sel >= 0 ? items[static_cast<std::size_t>(sel)]->id : std::string();
+    }
+    const std::string before = in.selected;
+    queue_keys(s, items);
+    in.selected_at = -1;
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (items[i]->id == in.selected)
+            in.selected_at = static_cast<int>(i);
+    return in.selected != before;
+}
+
+// Where the queue's parts go: tops relative to the list, -1 for a part that is not there.
+struct Slot {
+    const Card* card;
+    float top;
+    float h;
+    bool selected;
+};
+struct QueuePlan {
+    std::vector<Slot> slots;
+    float banner_y = -1;      // "nothing needs you"
+    float blocked_head = -1;  // the two section titles
+    float done_head = -1;
+    float content_h = 0;
+};
+
+QueuePlan plan_queue(App::State& s, const Queue& q, float w) {
+    QueuePlan p;
+    float y = tok::gap_m();
+    if (q.blocked.empty()) {
+        p.banner_y = y;
+        y += px(64) + tok::gap_l();
+    } else {
+        p.blocked_head = y;
+        y += px(kSectionH) + tok::gap_xs();
+        for (const auto& c : q.blocked) {
+            const bool selected = c.id == s.inbox.selected;
+            const float h = card_height(s, c, w, selected);
+            p.slots.push_back({&c, y, h, selected});
+            y += h + tok::gap_m();
+        }
+    }
+    if (!q.done.empty()) {
+        y += tok::gap_s();
+        p.done_head = y;
+        y += px(kSectionH) + tok::gap_xs();
+        for (const auto& c : q.done) {
+            p.slots.push_back({&c, y, px(kDoneRowH), c.id == s.inbox.selected});
+            y += px(kDoneRowH) + tok::gap_s();
+        }
+    }
+    p.content_h = y + tok::gap_m();
+    return p;
+}
+
+// The wheel over the queue, and the keyboard's card kept in view. Returns how far the list can scroll.
+float scroll_queue(App::State& s, const QueuePlan& plan, ImVec2 pos, ImVec2 size, bool moved) {
+    auto& in = s.inbox;
+    const ImVec2 end(pos.x + size.x, pos.y + size.y);
+    const float max_scroll = std::max(0.0f, plan.content_h - size.y);
+    if (ImGui::IsMouseHoveringRect(pos, end) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
+        in.scroll -= ImGui::GetIO().MouseWheel * px(80);
+    if (moved)
+        for (const auto& sl : plan.slots)
+            if (sl.selected) {
+                if (sl.top - tok::gap_m() < in.scroll)
+                    in.scroll = sl.top - tok::gap_m();
+                else if (sl.top + sl.h + tok::gap_m() > in.scroll + size.y)
+                    in.scroll = sl.top + sl.h + tok::gap_m() - size.y;
+            }
+    in.scroll = std::clamp(in.scroll, 0.0f, max_scroll);
+    return max_scroll;
+}
+
+// Cards that were here last frame and are not now slide out where they were.
+void track_leaving(App::State& s, const std::vector<Slot>& slots) {
+    auto& in = s.inbox;
+    std::map<std::string, App::State::InboxState::Ghost> now_shown;
+    for (const auto& sl : slots)
+        now_shown[sl.card->id] = {
+            sl.card->id, sl.card->title, sl.card->message, sl.card->program, sl.card->done, sl.top, sl.h, 0};
+    if (!tok::reduce_motion())
+        for (const auto& [id, g] : in.shown)
+            if (!now_shown.contains(id)) {
+                auto ghost = g;
+                ghost.top = in.top.count(id) ? in.top[id] : g.top;
+                ghost.since = tok::now_ms();
+                in.leaving.push_back(std::move(ghost));
+                tok::forget(card_key(id));
+            }
+    in.shown = std::move(now_shown);
+    std::erase_if(in.leaving, [](const auto& g) { return tok::now_ms() - g.since > kLeaveMs; });
+    std::erase_if(in.top, [&](const auto& kv) { return !in.shown.contains(kv.first); });
+}
+
+// The cards, each eased toward its place. `at`: the list's top left this frame; [top, bottom]: what shows.
+void draw_cards(App::State& s, ImDrawList* dl, const std::vector<Slot>& slots, ImVec2 at, float w, float top,
+                float bottom) {
+    auto& in = s.inbox;
+    const float dt = ImGui::GetIO().DeltaTime;
+    for (const auto& sl : slots) {
+        float& cur = in.top.try_emplace(sl.card->id, sl.top).first->second;
+        if (tok::reduce_motion() || std::abs(cur - sl.top) < 0.5f) {
+            cur = sl.top;
+        } else {
+            cur += (sl.top - cur) * std::min(1.0f, dt * 14.0f);
+            tok::keep_animating();
+        }
+        const float k = tok::appear(card_key(sl.card->id), tt::kNormalMs, 1e9);
+        const ImVec2 a(at.x, at.y + cur);
+        if (a.y > bottom || a.y + sl.h < top)
+            continue;  // out of view
+        if (sl.card->done)
+            draw_done_row(s, dl, *sl.card, a, w, sl.selected, k);
+        else
+            draw_card(s, dl, *sl.card, a, w, sl.selected, k);
+    }
+}
+
 }  // namespace
 
 void inbox_entered(App::State& s) {
@@ -980,28 +1127,9 @@ void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
     reload_answers(s);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 end(pos.x + size.x, pos.y + size.y);
-    if (in.take_keyboard) {
-        ui::adapter::clear_keyboard();
-        in.take_keyboard = false;
-    }
-    // Who has the keys: a click in the queue gives them to it, a click anywhere else takes them.
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ui::adapter::pointer_elsewhere() &&
-        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
-        const bool inside = ImGui::IsMouseHoveringRect(pos, end, false);
-        in.queue_focus = inside;
-        if (inside)
-            ui::adapter::clear_keyboard();
-    }
+    take_keys(s, pos, end);
     if (!s.host->connected()) {
-        StateCard card;
-        card.title = s.machine_loading("") ? tr("common.connecting_to_agent_host_2") : tr("common.agent_host_is_not_running");
-        card.kind = s.machine_loading("") ? CardKind::kLoading : CardKind::kError;
-        card.hint = tr("inbox.no_host.hint");
-        if (!s.machine_loading("")) {
-            card.detail = s.host->last_error();
-            card.buttons = {{tr("common.retry"), "", [&s] { s.host->request_start_host(); }}};
-        }
-        draw_state_card(s, pos, size, card);
+        draw_no_host(s, pos, size);
         return;
     }
     const Queue q = collect(s);
@@ -1014,23 +1142,7 @@ void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
         items.push_back(&c);
     for (const auto& c : q.done)
         items.push_back(&c);
-    // The selection: kept on its card; when that card went, the one that took its place.
-    int sel = -1;
-    for (std::size_t i = 0; i < items.size(); ++i)
-        if (items[i]->id == in.selected)
-            sel = static_cast<int>(i);
-    if (sel < 0) {
-        sel = in.selected_at < 0 ? (items.empty() ? -1 : 0)
-                                 : ib::after_removal(in.selected_at, static_cast<int>(items.size()));
-        in.selected = sel >= 0 ? items[static_cast<std::size_t>(sel)]->id : std::string();
-    }
-    const std::string before = in.selected;
-    queue_keys(s, items);
-    in.selected_at = -1;
-    for (std::size_t i = 0; i < items.size(); ++i)
-        if (items[i]->id == in.selected)
-            in.selected_at = static_cast<int>(i);
-    const bool moved = in.selected != before;
+    const bool moved = update_selection(s, items);
     if (in.reply_for != in.selected)
         in.reply_active = false;
 
@@ -1041,112 +1153,32 @@ void draw_inbox_queue(App::State& s, ImVec2 pos, ImVec2 size) {
     }
     in.zero_since = -1;
 
-    // Lay out: target tops relative to the list, then ease each card toward its target.
     const float pad_x = tok::gap_l();
     const float w = std::max(px(200), size.x - pad_x * 2);
     const float x = pos.x + pad_x;
-    struct Slot {
-        const Card* card;
-        float top;
-        float h;
-        bool selected;
-    };
-    std::vector<Slot> slots;
-    float y = tok::gap_m();
-    float banner_y = -1;
-    float done_head = -1;
-    float blocked_head = -1;
-    if (q.blocked.empty()) {
-        banner_y = y;
-        y += px(64) + tok::gap_l();
-    } else {
-        blocked_head = y;
-        y += px(kSectionH) + tok::gap_xs();
-        for (const auto& c : q.blocked) {
-            const bool selected = c.id == in.selected;
-            const float h = card_height(s, c, w, selected);
-            slots.push_back({&c, y, h, selected});
-            y += h + tok::gap_m();
-        }
-    }
-    if (!q.done.empty()) {
-        y += tok::gap_s();
-        done_head = y;
-        y += px(kSectionH) + tok::gap_xs();
-        for (const auto& c : q.done) {
-            slots.push_back({&c, y, px(kDoneRowH), c.id == in.selected});
-            y += px(kDoneRowH) + tok::gap_s();
-        }
-    }
-    const float content_h = y + tok::gap_m();
-
-    // Scrolling: the wheel over the queue, and the keyboard's card kept in view.
-    const float max_scroll = std::max(0.0f, content_h - size.y);
-    if (ImGui::IsMouseHoveringRect(pos, end) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
-        in.scroll -= ImGui::GetIO().MouseWheel * px(80);
-    if (moved)
-        for (const auto& sl : slots)
-            if (sl.selected) {
-                if (sl.top - tok::gap_m() < in.scroll)
-                    in.scroll = sl.top - tok::gap_m();
-                else if (sl.top + sl.h + tok::gap_m() > in.scroll + size.y)
-                    in.scroll = sl.top + sl.h + tok::gap_m() - size.y;
-            }
-    in.scroll = std::clamp(in.scroll, 0.0f, max_scroll);
+    const QueuePlan plan = plan_queue(s, q, w);
+    const float max_scroll = scroll_queue(s, plan, pos, size, moved);
     const float list_top = pos.y - in.scroll;
 
-    // Ghosts: cards that were here last frame and are not now slide out where they were.
-    std::map<std::string, App::State::InboxState::Ghost> now_shown;
-    for (const auto& sl : slots)
-        now_shown[sl.card->id] = {
-            sl.card->id, sl.card->title, sl.card->message, sl.card->program, sl.card->done, sl.top, sl.h, 0};
-    if (!tok::reduce_motion())
-        for (const auto& [id, g] : in.shown)
-            if (!now_shown.contains(id)) {
-                auto ghost = g;
-                ghost.top = in.top.count(id) ? in.top[id] : g.top;
-                ghost.since = tok::now_ms();
-                in.leaving.push_back(std::move(ghost));
-                tok::forget(card_key(id));
-            }
-    in.shown = std::move(now_shown);
-    std::erase_if(in.leaving, [](const auto& g) { return tok::now_ms() - g.since > kLeaveMs; });
-    std::erase_if(in.top, [&](const auto& kv) { return !in.shown.contains(kv.first); });
+    track_leaving(s, plan.slots);
 
     ImGui::PushClipRect(pos, end, true);
     for (const auto& g : in.leaving) {
         draw_ghost(s, dl, g, x, list_top, w);
         tok::keep_animating();
     }
-    if (blocked_head >= 0)
-        draw_section(s, dl, ImVec2(x, list_top + blocked_head), w, tr("inbox.section.needs_you"),
+    if (plan.blocked_head >= 0)
+        draw_section(s, dl, ImVec2(x, list_top + plan.blocked_head), w, tr("inbox.section.needs_you"),
                      static_cast<int>(q.blocked.size()), g_pal->needs_you);
-    if (banner_y >= 0)
-        draw_clear_banner(s, dl, ImVec2(x, list_top + banner_y), w, q);
-    if (done_head >= 0)
-        draw_section(s, dl, ImVec2(x, list_top + done_head), w, tr("inbox.section.done"),
+    if (plan.banner_y >= 0)
+        draw_clear_banner(s, dl, ImVec2(x, list_top + plan.banner_y), w, q);
+    if (plan.done_head >= 0)
+        draw_section(s, dl, ImVec2(x, list_top + plan.done_head), w, tr("inbox.section.done"),
                      static_cast<int>(q.done.size()), g_pal->done);
-    const float dt = ImGui::GetIO().DeltaTime;
-    for (const auto& sl : slots) {
-        float& cur = in.top.try_emplace(sl.card->id, sl.top).first->second;
-        if (tok::reduce_motion() || std::abs(cur - sl.top) < 0.5f) {
-            cur = sl.top;
-        } else {
-            cur += (sl.top - cur) * std::min(1.0f, dt * 14.0f);
-            tok::keep_animating();
-        }
-        const float k = tok::appear(card_key(sl.card->id), tt::kNormalMs, 1e9);
-        const ImVec2 a(x, list_top + cur);
-        if (a.y > end.y || a.y + sl.h < pos.y)
-            continue;  // out of view
-        if (sl.card->done)
-            draw_done_row(s, dl, *sl.card, a, w, sl.selected, k);
-        else
-            draw_card(s, dl, *sl.card, a, w, sl.selected, k);
-    }
+    draw_cards(s, dl, plan.slots, ImVec2(x, list_top), w, pos.y, end.y);
     ImGui::PopClipRect();
     if (max_scroll > 0) {  // a thin bar at the right edge
-        const float thumb = std::max(px(24), size.y * size.y / content_h);
+        const float thumb = std::max(px(24), size.y * size.y / plan.content_h);
         const float t = in.scroll / max_scroll;
         const float ty = pos.y + (size.y - thumb) * t;
         dl->AddRectFilled(ImVec2(end.x - px(6), ty), ImVec2(end.x - px(2), ty + thumb),

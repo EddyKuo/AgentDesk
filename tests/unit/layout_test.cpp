@@ -468,13 +468,6 @@ TEST(LayoutDrag, DraggingSqueezedLayoutBlocksNeverCrashes) {
     }
 }
 
-TEST(LayoutFloat, HomeSitsMarginInFromItsEdge) {
-    const Rect owner{100, 50, 800, 600};
-    EXPECT_EQ(float_home(owner, 80, 100, Edge::kLeft, Align::kEnd, 12), (std::array<float, 2>{112, 538}));
-    EXPECT_EQ(float_home(owner, 80, 100, Edge::kTop, Align::kCenter, 12), (std::array<float, 2>{460, 62}));
-    EXPECT_EQ(float_home(owner, 80, 100, Edge::kRight, Align::kStart, 12), (std::array<float, 2>{808, 62}));
-}
-
 TEST(LayoutSync, BackgroundFontSizeAndPaneFrameSizesAreClicksNotStructureEdits) {
     const Node file = node(Json::parse(R"({
         "id":"root", "type":"column", "font_size":16, "background":"#008080",

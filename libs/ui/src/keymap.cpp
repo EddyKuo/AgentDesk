@@ -2,9 +2,10 @@
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "agentdesk/ui/keymap.hpp"
 
-#include <cctype>
 
 #include "keymap_os.hpp"
+
+#include "agentdesk/platform/text.hpp"
 
 namespace agentdesk::ui {
 
@@ -27,13 +28,6 @@ constexpr NamedKey kKeys[] = {
     {"+", ImGuiKey_Equal, true},  {"-", ImGuiKey_Minus},          {"[", ImGuiKey_LeftBracket},
     {"]", ImGuiKey_RightBracket}, {";", ImGuiKey_Semicolon},      {"`", ImGuiKey_GraveAccent},
 };
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 std::optional<std::pair<ImGuiKey, bool>> key_by_name(const std::string& name) {
     if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z')
@@ -58,7 +52,7 @@ std::optional<std::pair<ImGuiKey, bool>> key_by_name(const std::string& name) {
 }  // namespace
 
 std::optional<ImGuiKeyChord> Keymap::parse(std::string_view text) {
-    std::string s = lower(text);
+    std::string s = platform::ascii_lower(text);
     ImGuiKeyChord mods = 0;
     // Split on '-' but keep a trailing "-" (the minus key): "ctrl--".
     for (;;) {
@@ -272,7 +266,7 @@ std::vector<Keymap::Binding> Keymap::listing(const nlohmann::json& file) {
     for (const auto& [section, entries] : doc.items()) {
         for (const auto& [k, v] : entries.items()) {
             std::string action = v.is_string() ? migrate(v.get<std::string>()) : v.dump();
-            if (section == "global" && lower(k) == "ctrl-alt-shift-escape")
+            if (section == "global" && platform::ascii_lower(k) == "ctrl-alt-shift-escape")
                 hatch = true;
             out.push_back({section, k, std::move(action)});
         }

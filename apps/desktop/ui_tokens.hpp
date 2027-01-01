@@ -100,6 +100,9 @@ struct Turning {
 };
 void draw_turning(ImDrawList* dl, ImVec2 centre, float radius, ImU32 color, float thickness,
                   const Turning& how = {});
+// Multiplies the opacity of every vertex `dl` got since `from` (its VtxBuffer.Size then) by `alpha`, and
+// moves them by `dx`: something coming in or going out, without a draw list of its own.
+void fade_since(ImDrawList* dl, int from, float alpha, float dx = 0.0f);
 // Whether this window has the keyboard: App says so when it changes.
 void set_window_focused(bool focused);
 // Called once per frame: drops transitions that were not asked for in a while.

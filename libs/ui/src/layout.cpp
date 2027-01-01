@@ -434,17 +434,19 @@ bool read_cloned_from(const Json& v, Node& n, const Reader& r, const std::string
     return true;
 }
 
+std::optional<Span> span_of(const Json& s) {
+    if (s.is_object() && s.contains("px") && s.at("px").is_number())
+        return Span::pixels(f32(s.at("px")));
+    if (s.is_object() && s.contains("weight") && s.at("weight").is_number())
+        return Span::weight(f32(s.at("weight")));
+    return std::nullopt;
+}
+
 bool read_size(const Json& v, Node& n, const Reader& r, const std::string& here) {
     if (absent(v, "size"))
         return true;
-    const Json& s = v.at("size");
-    if (s.is_object() && s.contains("px") && s.at("px").is_number())
-        n.size = Span::pixels(f32(s.at("px")));
-    else if (s.is_object() && s.contains("weight") && s.at("weight").is_number())
-        n.size = Span::weight(f32(s.at("weight")));
-    else
-        return r.fail(here, "`size` is {\"px\": n} or {\"weight\": n}");
-    return true;
+    n.size = span_of(v.at("size"));
+    return n.size || r.fail(here, "`size` is {\"px\": n} or {\"weight\": n}");
 }
 
 bool read_padding(const Json& v, Node& n, const Reader& r, const std::string& here) {
@@ -547,12 +549,36 @@ std::optional<Node> read_node(const Json& v, const Reader& r, const std::string&
 }
 
 // ---------------------------------------------------------------- writing
+// Writes a field only when it is set: a layout file leaves out what is at its default.
+template <class T>
+void put(Json& j, const char* k, const std::optional<T>& v) {
+    if (v)
+        j[k] = *v;
+}
+
+// The same for a value that is not written as it is: `write` gives its JSON.
+template <class T, class Write>
+void put(Json& j, const char* k, const std::optional<T>& v, Write write) {
+    if (v)
+        j[k] = write(*v);
+}
+
+// A field kept as JSON, null when not given. Not called put(): a plain bool would fit it too, turn into
+// JSON and always be written.
+void put_json(Json& j, const char* k, const Json& v) {
+    if (!v.is_null())
+        j[k] = v;
+}
+
+void put_true(Json& j, const char* k, bool v) {
+    if (v)
+        j[k] = true;
+}
+
 Json line_json(const Line& l) {
     Json j{{"width", num(l.width)}, {"color", l.color}};
-    if (l.hover)
-        j["hover"] = *l.hover;
-    if (l.active)
-        j["active"] = *l.active;
+    put(j, "hover", l.hover);
+    put(j, "active", l.active);
     return j;
 }
 
@@ -563,43 +589,32 @@ Json corners_json(const Corners& c) {
     return Json{{"radii", std::move(radii)}, {"outside", c.outside}};
 }
 
+Json padding_json(const Padding& p) {
+    return p.axes ? Json::array({num(p.y), num(p.x)}) : num(p.y);
+}
+
 Json header_json(const Header& h) {
     Json j{{"content", h.content}};
-    if (h.reveal)
-        j["reveal"] = *h.reveal;
-    if (h.height)
-        j["height"] = num(*h.height);
-    if (h.position)
-        j["position"] = *h.position;
-    if (h.program_background)
-        j["program_background"] = true;
+    put(j, "reveal", h.reveal);
+    put(j, "height", h.height, num);
+    put(j, "position", h.position);
+    put_true(j, "program_background", h.program_background);
     return j;
 }
 
 Json pane_json(const PaneFrame& f) {
     Json j = Json::object();
-    if (f.header)
-        j["header"] = header_json(*f.header);
-    if (!f.background.is_null())
-        j["background"] = f.background;
-    if (f.shadow)
-        j["shadow"] = *f.shadow;
-    if (f.border)
-        j["border"] = line_json(*f.border);
-    if (f.focus)
-        j["focus"] = line_json(*f.focus);
-    if (f.radius)
-        j["radius"] = num(*f.radius);
-    if (f.gap)
-        j["gap"] = num(*f.gap);
-    if (f.lone)
-        j["lone"] = true;
-    if (f.focus_lone)
-        j["focus_lone"] = *f.focus_lone;
-    if (f.veil)
-        j["veil"] = num(*f.veil);
-    if (f.corners)
-        j["corners"] = corners_json(*f.corners);
+    put(j, "header", f.header, header_json);
+    put_json(j, "background", f.background);
+    put(j, "shadow", f.shadow);
+    put(j, "border", f.border, line_json);
+    put(j, "focus", f.focus, line_json);
+    put(j, "radius", f.radius, num);
+    put(j, "gap", f.gap, num);
+    put_true(j, "lone", f.lone);
+    put(j, "focus_lone", f.focus_lone);
+    put(j, "veil", f.veil, num);
+    put(j, "corners", f.corners, corners_json);
     return j;
 }
 
@@ -609,14 +624,12 @@ Json content_json(const Content& c) {
             return Json{{"terminal", c.value}};
         case Content::Type::kMod: {
             Json j{{"mod", c.value}};
-            if (!c.props.is_null())
-                j["props"] = c.props;
+            put_json(j, "props", c.props);
             return j;
         }
         case Content::Type::kTab: {
             Json j{{"tab", c.value}};
-            if (c.pane)
-                j["pane"] = pane_json(*c.pane);
+            put(j, "pane", c.pane, pane_json);
             return j;
         }
         case Content::Type::kAgent:
@@ -634,11 +647,36 @@ Json float_json(const Float& f) {
            {"content", content_json(f.content)},
            {"edge", edge_name(f.edge)},
            {"align", align_name(f.align)}};
-    if (f.peek)
-        x["peek"] = num(*f.peek);
-    if (f.hidden)
-        x["hidden"] = true;
+    put(x, "peek", f.peek, num);
+    put_true(x, "hidden", f.hidden);
     return x;
+}
+
+// `type` and what goes with it, as read_kind reads them.
+void put_kind(Json& j, const Node& n) {
+    if (n.is_block()) {
+        j["type"] = "block";
+        j["content"] = content_json(n.content);
+        return;
+    }
+    j["type"] = n.kind == Kind::kRow ? "row" : n.kind == Kind::kColumn ? "column" : "stack";
+    Json kids = Json::array();
+    for (const auto& c : n.children)
+        kids.push_back(to_json(c));
+    j["children"] = std::move(kids);
+    if (n.kind == Kind::kStack) {
+        put(j, "active", n.active);
+        put(j, "header", n.header, header_json);
+    }
+}
+
+void put_floating(Json& j, const Node& n) {
+    if (n.floating.empty())
+        return;
+    Json fl = Json::array();
+    for (const auto& f : n.floating)
+        fl.push_back(float_json(f));
+    j["floating"] = std::move(fl);
 }
 
 // The float with `id` in `list`, or null.
@@ -796,10 +834,6 @@ std::optional<Axis> Node::axis() const {
 
 bool Node::is_pane() const {
     return is_block() && (content.type == Content::Type::kTerminal || content.type == Content::Type::kMod);
-}
-
-bool Node::closable_or() const {
-    return closable.value_or(true);
 }
 
 bool Node::resizable_or() const {
@@ -1021,88 +1055,36 @@ std::optional<Node> parse_text(std::string_view text, std::string* error) {
 Json to_json(const Node& n) {
     Json j = Json::object();
     j["id"] = n.id;
-    if (!n.cloned_from.is_null())
-        j["cloned_from"] = n.cloned_from;
-    switch (n.kind) {
-        case Kind::kBlock:
-            j["type"] = "block";
-            j["content"] = content_json(n.content);
-            break;
-        case Kind::kRow:
-        case Kind::kColumn:
-        case Kind::kStack: {
-            j["type"] = n.kind == Kind::kRow ? "row" : n.kind == Kind::kColumn ? "column" : "stack";
-            Json kids = Json::array();
-            for (const auto& c : n.children)
-                kids.push_back(to_json(c));
-            j["children"] = std::move(kids);
-            if (n.kind == Kind::kStack) {
-                if (n.active)
-                    j["active"] = *n.active;
-                if (n.header)
-                    j["header"] = header_json(*n.header);
-            }
-            break;
-        }
-    }
-    if (n.size)
-        j["size"] = span_json(*n.size);
-    if (n.min)
-        j["min"] = num(*n.min);
-    if (n.max)
-        j["max"] = num(*n.max);
-    if (n.hidden)
-        j["hidden"] = true;
-    if (n.title)
-        j["title"] = *n.title;
-    if (!n.background.is_null())
-        j["background"] = n.background;
-    if (n.border)
-        j["border"] = line_json(*n.border);
-    if (n.radius)
-        j["radius"] = num(*n.radius);
-    if (n.corners)
-        j["corners"] = corners_json(*n.corners);
-    if (n.shadow)
-        j["shadow"] = *n.shadow;
-    if (n.padding)
-        j["padding"] =
-            n.padding->axes ? Json::array({num(n.padding->y), num(n.padding->x)}) : num(n.padding->y);
-    if (!n.focus.is_null())
-        j["focus"] = n.focus;
+    put_json(j, "cloned_from", n.cloned_from);
+    put_kind(j, n);
+    put(j, "size", n.size, span_json);
+    put(j, "min", n.min, num);
+    put(j, "max", n.max, num);
+    put_true(j, "hidden", n.hidden);
+    put(j, "title", n.title);
+    put_json(j, "background", n.background);
+    put(j, "border", n.border, line_json);
+    put(j, "radius", n.radius, num);
+    put(j, "corners", n.corners, corners_json);
+    put(j, "shadow", n.shadow);
+    put(j, "padding", n.padding, padding_json);
+    put_json(j, "focus", n.focus);
     if (n.look.is_object())
         for (const auto& [k, v] : n.look.items())
             j[k] = v;
-    if (n.gap)
-        j["gap"] = num(*n.gap);
-    if (n.divider)
-        j["divider"] = line_json(*n.divider);
-    if (n.movable)
-        j["movable"] = *n.movable;
-    if (n.closable)
-        j["closable"] = *n.closable;
-    if (n.resizable)
-        j["resizable"] = *n.resizable;
-    if (!n.floating.empty()) {
-        Json fl = Json::array();
-        for (const auto& f : n.floating)
-            fl.push_back(float_json(f));
-        j["floating"] = std::move(fl);
-    }
-    if (n.titlebar)
-        j["titlebar"] = *n.titlebar;
-    if (!n.traffic_lights.is_null())
-        j["traffic_lights"] = n.traffic_lights;
-    if (n.preview)
-        j["preview"] = *n.preview;
-    if (n.terminal_menu)
-        j["terminal_menu"] = *n.terminal_menu;
-    if (n.toast)
-        j["toast"] = *n.toast;
-    if (n.window_drag)
-        j["window_drag"] = true;
-    if (n.window_blur)
-        j["window_blur"] = true;
+    put(j, "gap", n.gap, num);
+    put(j, "divider", n.divider, line_json);
+    put(j, "movable", n.movable);
+    put(j, "closable", n.closable);
+    put(j, "resizable", n.resizable);
+    put_floating(j, n);
+    put(j, "titlebar", n.titlebar);
+    put_json(j, "traffic_lights", n.traffic_lights);
+    put(j, "preview", n.preview);
+    put(j, "terminal_menu", n.terminal_menu);
+    put(j, "toast", n.toast);
+    put_true(j, "window_drag", n.window_drag);
+    put_true(j, "window_blur", n.window_blur);
     return j;
 }
 
@@ -1222,10 +1204,6 @@ std::pair<float, float> padding_of(const Node& n) {
 
 float header_height(const Header& h) {
     return h.height.value_or(30.0f);  // px at zoom 1
-}
-
-float separator_width(const Node& n, float gap) {
-    return gap + (n.divider ? n.divider->width : 0.0f);
 }
 
 float weight(const Node& n) {
@@ -1437,27 +1415,6 @@ std::pair<Edge, Align> snap(float x, float y, float w, float h) {
                         : along > 2.0f / 3.0f ? Align::kEnd
                                               : Align::kCenter;
     return {edge, align};
-}
-
-std::array<float, 2> float_home(Rect owner, float bw, float bh, Edge edge, Align align, float margin) {
-    auto along = [&](float start, float room, float len) {
-        switch (align) {
-            case Align::kStart:
-                return start + margin;
-            case Align::kCenter:
-                return start + (room - len) / 2.0f;
-            case Align::kEnd:
-                return start + room - margin - len;
-        }
-        return start;
-    };
-    const float x = edge == Edge::kLeft    ? owner.x + margin
-                    : edge == Edge::kRight ? owner.right() - margin - bw
-                                           : along(owner.x, owner.w, bw);
-    const float y = edge == Edge::kTop      ? owner.y + margin
-                    : edge == Edge::kBottom ? owner.bottom() - margin - bh
-                                            : along(owner.y, owner.h, bh);
-    return {x, y};
 }
 
 // ---------------------------------------------------------------- clicks
@@ -1675,13 +1632,8 @@ namespace {
 
 NodeState node_state_from_json(const Json& v) {
     NodeState ns;
-    if (v.contains("size") && v.at("size").is_object()) {
-        const Json& z = v.at("size");
-        if (z.contains("px") && z.at("px").is_number())
-            ns.size = Span::pixels(f32(z.at("px")));
-        else if (z.contains("weight") && z.at("weight").is_number())
-            ns.size = Span::weight(f32(z.at("weight")));
-    }
+    if (v.contains("size"))
+        ns.size = span_of(v.at("size"));
     if (v.contains("hidden") && v.at("hidden").is_boolean())
         ns.hidden = v.at("hidden").get<bool>();
     if (v.contains("active") && v.at("active").is_string())
@@ -1720,16 +1672,11 @@ FloatState float_state_from_json(const Json& v) {
 // A pane click is written with all three fields, null when unset.
 Json node_state_json(const NodeState& ns) {
     Json x = Json::object();
-    if (ns.size)
-        x["size"] = span_json(*ns.size);
-    if (ns.hidden)
-        x["hidden"] = *ns.hidden;
-    if (ns.active)
-        x["active"] = *ns.active;
-    if (!ns.background.is_null())
-        x["background"] = ns.background;
-    if (ns.font_size)
-        x["font_size"] = num(*ns.font_size);
+    put(x, "size", ns.size, span_json);
+    put(x, "hidden", ns.hidden);
+    put(x, "active", ns.active);
+    put_json(x, "background", ns.background);
+    put(x, "font_size", ns.font_size, num);
     if (ns.pane)
         x["pane"] = Json{{"header_height", opt_json(ns.pane->header_height)},
                          {"border", ns.pane->border ? line_json(*ns.pane->border) : Json()},
@@ -1739,12 +1686,9 @@ Json node_state_json(const NodeState& ns) {
 
 Json float_state_json(const FloatState& fs) {
     Json x = Json::object();
-    if (fs.edge)
-        x["edge"] = edge_name(*fs.edge);
-    if (fs.align)
-        x["align"] = align_name(*fs.align);
-    if (fs.hidden)
-        x["hidden"] = *fs.hidden;
+    put(x, "edge", fs.edge, edge_name);
+    put(x, "align", fs.align, align_name);
+    put(x, "hidden", fs.hidden);
     return x;
 }
 
@@ -1794,10 +1738,8 @@ Json State::to_json() const {
             o[id] = float_state_json(fs);
         j["floats"] = std::move(o);
     }
-    if (!theme.is_null())
-        j["theme"] = theme;
-    if (!file.is_null())
-        j["file"] = file;
+    put_json(j, "theme", theme);
+    put_json(j, "file", file);
     return j;
 }
 

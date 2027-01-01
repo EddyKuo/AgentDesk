@@ -187,10 +187,6 @@ TEST(PairRace, Durations) {
     EXPECT_EQ(pair::format_duration(185000), "3m 05s");
     EXPECT_EQ(pair::format_duration(3720000), "1h 02m");
     EXPECT_EQ(pair::format_duration(-5), "0s");
-    EXPECT_EQ(pair::changes_text(3, 42, 7), "3 files  +42 -7");
-    EXPECT_EQ(pair::changes_text(1, 3, 0), "1 file  +3 -0");
-    EXPECT_EQ(pair::changes_text(0, 0, 0), "No changes");
-    EXPECT_EQ(pair::changes_text(-1, 0, 0), "Reading changes...");
 }
 
 // ---------------------------------------------------------------- setup
@@ -221,8 +217,11 @@ TEST(Pair, DefaultProgramsPreferClaudeCodeAndCodex) {
 
 // ---------------------------------------------------------------- commands, keys, layout, tips
 TEST(Pair, CommandsAreKnownAndTargetsParse) {
-    for (const auto& c : pair::command_names())
+    for (const auto& c : pair::command_names()) {
         EXPECT_TRUE(agentdesk::ui::is_builtin_command(c)) << c;
+        // Once "common.review", a text's key: the strip's Review button sent pair.review and nothing ran it.
+        EXPECT_EQ(c.rfind("pair.", 0), 0u) << c;
+    }
     EXPECT_EQ(pair::parse_target(""), pair::Target::kBoth);
     EXPECT_EQ(pair::parse_target("both"), pair::Target::kBoth);
     EXPECT_EQ(pair::parse_target("left"), pair::Target::kLeft);

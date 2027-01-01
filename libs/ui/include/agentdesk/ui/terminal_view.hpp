@@ -97,19 +97,38 @@ public:
     std::function<bool()> menu_rows;
 
 private:
-    struct Lines;  // history + screen rows of one frame (terminal_view.cpp)
-    struct Frame;  // geometry of one drawn frame (terminal_view.cpp)
+    struct Lines;    // history + screen rows of one frame (terminal_view.cpp)
+    struct Frame;    // geometry of one drawn frame (terminal_view.cpp)
+    struct Pointer;  // the mouse in one frame (terminal_view.cpp)
+    struct Keys;     // the keyboard in one frame (terminal_view.cpp)
+
+    // The steps of draw(), in its order.
+    Frame begin_frame(TerminalSource& source, const terminal::ScreenSnapshot& snap);
+    // What request() and drop_paths() left for this draw.
+    void run_requests(TerminalSource& source, const terminal::ScreenSnapshot& snap);
+    // Which lines the view shows: the scroll position, moved to the search's match when asked to.
+    void place_lines(Frame& f, const Lines& lines);
+    // Links, the program's mouse, the scrollbar, the selection, the menu and the middle-click paste.
+    void handle_mouse(TerminalSource& source, const Lines& lines, const Frame& f, Pointer& mouse);
+    void handle_link(TerminalSource& source, const Lines& lines, const Frame& f, Pointer& mouse);
+    // Draws the grid and all that lies on it; returns paint_cursor's place.
+    ImVec2 paint(TerminalSource& source, const Lines& lines, const Frame& f, const Pointer& mouse,
+                 bool active) const;
+    void paint_preedit(const Frame& f, ImVec2 caret) const;
+    void draw_notice();
 
     void handle_resize(TerminalSource& source, GridSize wanted, const terminal::ScreenSnapshot& snap);
     void handle_keyboard(const char* str_id, TerminalSource& source, const terminal::ScreenSnapshot& snap);
+    void run_bound_keys(Keys& keys, TerminalSource& source, const terminal::ScreenSnapshot& snap);
+    // The keys left over, for the program: named keys, Ctrl/Alt chords, then text.
+    void send_typed(const Keys& keys, TerminalSource& source);
     // Read-only view: only the keymap's global chords, reported to the app.
     void report_global_chords(const char* str_id);
     // terminal.* commands and "send:<bytes>"; anything else goes to the app.
     void run_command(const std::string& cmd, TerminalSource& source, const terminal::ScreenSnapshot& snap);
     void copy_selection(const terminal::ScreenSnapshot& snap);
     void request_paste(TerminalSource& source, std::string text);
-    // full (terminal.paste): copied files as quoted paths, text, else an image alone as Ctrl+V.
-    // !full (terminal.paste_image, Ctrl+V): text, else Ctrl+V.
+    // Copied files as quoted paths, text, or an image as the path of a file it is saved to.
     // forward_key: Ctrl+V; with nothing to paste the program gets the key.
     void paste_clipboard(TerminalSource& source, bool forward_key);
     void paste_image(TerminalSource& source);

@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include "agentdesk/ipc/host_launcher.hpp"
 #include "agentdesk/platform/ipc_transport.hpp"
 #include "agentdesk/platform/text.hpp"
 #include "agentdesk/platform/win/user.hpp"
@@ -299,4 +300,33 @@ TEST(Pipe, LateResponseAfterTimeoutIsDropped) {
     const auto next = client->call("fast", protocol::Json::object());
     ASSERT_TRUE(next && next->result);
     EXPECT_EQ(next->result->at("method"), "fast");
+}
+
+// What answers `hello` may be another computer's agent-host, or no agent-host at all: fields of the wrong
+// type count as missing and nothing is thrown (the caller's thread would take agent-ui down with it).
+TEST(Pipe, MalformedHelloIsNotFatal) {
+    const auto hello = [](protocol::Json result) {
+        const auto name = unique_name();
+        ipc::ServerHandlers h;
+        h.on_message = [result = std::move(result)](const ipc::ConnectionPtr& c, std::string payload) {
+            const auto parsed = protocol::parse_message(payload);
+            if (!parsed.message)
+                return;
+            if (const auto* req = std::get_if<protocol::Request>(&*parsed.message))
+                c->send(protocol::serialize(protocol::ok(req->id, result)));
+        };
+        ipc::PipeServer server(name, h);
+        return ipc::connect_or_start_host({}, name, 5s, false);
+    };
+    ipc::HostConnection out;
+    ASSERT_NO_THROW(out = hello({{"host_instance_id", 7}, {"host_version", nullptr}, {"succeeds", "x"}}));
+    EXPECT_EQ(out.host_instance_id, "");
+    EXPECT_EQ(out.host_version, "");
+    EXPECT_TRUE(out.host_succeeds.empty());
+    ASSERT_NO_THROW(out = hello("not an object"));
+    EXPECT_EQ(out.host_instance_id, "");
+    ASSERT_NO_THROW(out = hello({{"host_instance_id", "a"}, {"host_version", "1"}, {"succeeds", {"b", 2}}}));
+    EXPECT_EQ(out.host_instance_id, "a");
+    EXPECT_EQ(out.host_version, "1");
+    EXPECT_EQ(out.host_succeeds, std::vector<std::string>{"b"});
 }

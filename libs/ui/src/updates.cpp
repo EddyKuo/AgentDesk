@@ -10,7 +10,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "agentdesk/platform/file_bytes.hpp"
 #include "agentdesk/platform/system.hpp"
+#include "agentdesk/platform/text.hpp"
 #include "agentdesk/protocol/frame.hpp"
 #include "agentdesk/ui/telemetry.hpp"
 #include "agentdesk/ui/update_checker.hpp"
@@ -29,7 +31,6 @@ std::string sha256(std::string_view bytes) {
     }
 }
 using Json = nlohmann::json;
-using detail::read_file;
 using detail::trim;
 
 namespace {
@@ -120,7 +121,7 @@ std::optional<Source> source() {
 }
 
 bool is_https(const std::string& url) {
-    return detail::lower(url.substr(0, 8)) == "https://";
+    return platform::ascii_lower(url.substr(0, 8)) == "https://";
 }
 
 // curl's arguments for `url`: quiet, a failure on an HTTP error, redirects followed (a GitHub
@@ -180,8 +181,8 @@ bool curl_file(const std::string& url, const fs::path& to, std::string* error) {
 // The file's sha256 matches `expected` (any case). False also when it cannot be read.
 bool checksum_matches(const fs::path& file, const std::string& expected) {
     bool ok = false;
-    const std::string bytes = read_file(file, &ok);
-    return ok && sha256(bytes) == detail::lower(expected);
+    const std::string bytes = platform::read_file(file, &ok);
+    return ok && sha256(bytes) == platform::ascii_lower(expected);
 }
 
 // Downloads, checks and unpacks a release zip into `work`; `app` is the folder inside it.
@@ -192,12 +193,12 @@ bool unpack(const std::string& url, const std::string& sha, const fs::path& work
     if (!curl_file(url, archive, error))
         return false;
     bool ok = false;
-    const std::string bytes = read_file(archive, &ok);
+    const std::string bytes = platform::read_file(archive, &ok);
     if (!ok) {
         *error = u8(archive) + ": cannot read";
         return false;
     }
-    if (sha256(bytes) != detail::lower(sha)) {
+    if (sha256(bytes) != platform::ascii_lower(sha)) {
         *error = "the download is damaged (checksum mismatch)";
         return false;
     }
@@ -619,7 +620,7 @@ std::optional<std::string> staged_version(const fs::path& root) {
     const fs::path staged = beside(root, L".new");
     const fs::path receipt = beside(root, L".new.json");
     bool ok = false;
-    const std::string text = read_file(receipt, &ok);
+    const std::string text = platform::read_file(receipt, &ok);
     if (!ok)
         return std::nullopt;
     const auto version = string_field(Json::parse(text, nullptr, false), "version");
@@ -700,7 +701,7 @@ std::string_view mode_name(Mode mode) {
 bool env_disables(const std::optional<std::wstring>& value) {
     if (!value || value->empty())
         return false;
-    const std::string v = detail::lower(detail::to_utf8(*value));
+    const std::string v = platform::ascii_lower(detail::to_utf8(*value));
     return v != "0" && v != "false";
 }
 

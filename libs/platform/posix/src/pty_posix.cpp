@@ -25,6 +25,7 @@
 
 #include "agentdesk/platform/pty.hpp"
 #include "agentdesk/platform/pty_handles.hpp"
+#include "agentdesk/platform/text.hpp"
 #include "posix_util.hpp"
 #include "proc_info.hpp"
 
@@ -625,9 +626,7 @@ bool is_shell_name(std::string_view name) {
     static const std::set<std::string, std::less<>> kShells = {
         "pwsh", "powershell", "cmd",   "bash", "zsh", "fish", "sh", "dash",
         "nu",   "elvish",     "xonsh", "tcsh", "csh", "ksh",  "ion"};
-    std::string n(name);
-    std::transform(n.begin(), n.end(), n.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string n = ascii_lower(name);
     if (n.size() > 4 && n.ends_with(".exe"))
         n.resize(n.size() - 4);
     if (!n.empty() && n.front() == '-')  // login shells: argv[0] "-zsh"

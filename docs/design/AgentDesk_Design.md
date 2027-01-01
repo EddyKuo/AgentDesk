@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.15｜日期：2027-01-01｜產品版本 0.6.1｜需求契約：`contracts/approved/PRD.md` 5.5.0
+版本 v3.16｜日期：2027-01-01｜產品版本 0.6.1｜需求契約：`contracts/approved/PRD.md` 5.5.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.16 | 2027-01-01 | 第二次重構，行為不變（ADR-56）：命令分成四個檔案、agent-host 兩個入口共用一份、啟動參數兩個平台共用（2.1）。順便修正四個原有的錯，列在 ADR-56。需求不變，PRD 維持 5.5.0 |
 | 3.15 | 2027-01-01 | 再降低視窗與 agent-host 的 CPU 用量（ADR-55）：轉圈改為每秒約 15 幀，看不見時不重畫（7.1）；不在畫面上的終端機有輸出時不喚醒視窗（7.1）；前景程式改成只查自己的程序（3.3）；Files／Changes 關掉後停止監看（7.13）。原因與量測在 `docs/research/cpu-review-2027-01.md`。需求不變，PRD 維持 5.5.0 |
 | 3.14 | 2027-01-01 | 修正視窗一直以螢幕的更新率重畫、吃掉大半個 CPU 核心（7.1「重繪」、ADR-54）。兩個平台的主迴圈共用同一套幀數規則；會動的東西要自己要求下一幀；最小化時不畫；程式圖示的檔案位置最多每 2 秒查一次。需求不變，PRD 維持 5.5.0 |
 | 3.13 | 2026-12-31 | 終端機顯示圖片（7.29、ADR-53）：支援 kitty 圖片協定，圖片資料留在 agent-host，視窗用新的 `session.image` 分段取（4.3）。終端機改以 `TERM_PROGRAM=ghostty` 自稱，程式才會送圖（3.6）。縮小終端機時，超出畫面的捲動區會取消，之前 agent-host 會崩潰（3.3） |
@@ -108,10 +109,10 @@ flowchart TD
 
 | 路徑 | 內容 |
 |---|---|
-| `apps/desktop` | agent-ui。共用的視窗內容依功能分檔：`app`、`frame`（每幀流程與版面繪製）、`sidebar`、`tab_bar`、`sheet_layout`（Sheet 的分頁列、面板、底色與設定列）、`sheet_side`（Sheet 的側欄）、`terminals_layout`、`panes`、`files_changes`、`side_panels`、`code_preview`、`overlays`（命令面板、picker、說明、啟動器、改名）、`notices`（通知、peek、更新提示）、`notes`（What's new、意見回饋、確認、結束）、`welcome`、`machine_add`、`worktrees`、`settings_dialog`、`settings_pages`、`settings_store`（ui.json）、`layouts`、`themes`、`programs`、`commands`、`sessions`、`git_cache`、`chrome`。共用宣告在 `app_internal.hpp`、`overlay_kit.hpp`。系統相關：`desktop_os.hpp`、`window_ops.hpp`；Windows 外殼 `win/`（入口 `win/main_win.cpp`）；macOS 外殼 `macos/` |
-| `apps/host` | agent-host 入口：Windows `main_win.cpp`、macOS `main_posix.cpp` |
+| `apps/desktop` | agent-ui。共用的視窗內容依功能分檔：`app`、`frame`（每幀流程與版面繪製）、`sidebar`、`tab_bar`、`sheet_layout`（Sheet 的分頁列、面板、底色與設定列）、`sheet_side`（Sheet 的側欄）、`terminals_layout`、`panes`、`files_changes`、`side_panels`、`code_preview`、`overlays`（命令面板、picker、說明、啟動器、改名）、`notices`（通知、peek、更新提示）、`notes`（What's new、意見回饋、確認、結束）、`welcome`、`machine_add`、`worktrees`、`settings_dialog`、`settings_pages`、`settings_store`（ui.json）、`layouts`、`themes`、`programs`、`commands`（命令的總入口，以及 space、分頁、面板、終端機的命令）、`worktree_commands`、`layout_commands`（版面、側欄、mod）、`app_commands`（視窗、對話框、外觀、更新）、`sessions`、`git_cache`、`chrome`、`dev_options`（自動化驗證用的啟動參數，兩個平台共用）。共用宣告在 `app_internal.hpp`、`overlay_kit.hpp`、`commands_internal.hpp`。系統相關：`desktop_os.hpp`、`window_ops.hpp`；Windows 外殼 `win/`（入口 `win/main_win.cpp`）；macOS 外殼 `macos/` |
+| `apps/host` | agent-host 入口：Windows `main_win.cpp`、macOS `main_posix.cpp`；兩邊相同的步驟（`host.log`、偵測 profile、送出事件、更新時交接）在 `host_main.cpp` |
 | `apps/cli` | agentctl：共用的指令在 `main.cpp`，入口與系統相關部分在 `cli_win.cpp`、`cli_posix.cpp` |
-| `libs/platform` | 平台層。`include/agentdesk/platform/` 是兩個平台共用的介面（`pty.hpp`、`process.hpp`、`ipc_transport.hpp`、`system.hpp`、`dynamic_library.hpp`、`text.hpp`）；`windows/`、`posix/` 各是一份實作，CMake 只建其中一份，目標名稱都是 `agentdesk::platform` |
+| `libs/platform` | 平台層。`include/agentdesk/platform/` 是兩個平台共用的介面（`pty.hpp`、`process.hpp`、`ipc_transport.hpp`、`system.hpp`、`dynamic_library.hpp`、`text.hpp`、`file_bytes.hpp`）；`windows/`、`posix/` 各是一份實作，CMake 只建其中一份，目標名稱都是 `agentdesk::platform` |
 | `libs/terminal` | VtEngine、OSC 7501 解析與紀錄（`program_status`）、OSC 7 路徑轉換（`cwd_uri`）、終端機圖片（`kitty_graphics`） |
 | `libs/protocol` | 分幀、訊息封包、錯誤碼、畫面編碼 |
 | `libs/ipc` | 本機通道的伺服器與 client、啟動或連上 host、ssh 轉接。走平台層的位元組串流，兩個平台同一份程式 |
@@ -329,7 +330,7 @@ macOS 上每個 shell 另外取得登入 shell 的 `PATH`（從 Finder 啟動的
 
 ### 4.2 hello
 
-參數 `{version, client}`。回覆：`version`、`host_instance_id`（每次啟動新的 UUID）、`host_version`、`host_pid`、`succeeds`（這個 host 接手過的實例 id）、`host_exe`、`capabilities{osc7501, bundled_conpty}`。UI 看到原本的實例 id 在新 host 的 `succeeds` 裡，就不把 session 標成 Lost（5.2）。
+參數 `{version, client}`。回覆：`version`、`host_instance_id`（每次啟動新的 UUID）、`host_version`、`host_pid`、`succeeds`（這個 host 接手過的實例 id）、`host_exe`、`capabilities{osc7501, bundled_conpty}`。UI 看到原本的實例 id 在新 host 的 `succeeds` 裡，就不把 session 標成 Lost（5.2）。client 逐欄檢查型別，不對的欄位當作沒有，不會因此結束。
 
 ### 4.3 session 方法
 
@@ -625,7 +626,7 @@ sequenceDiagram
 
 ### 7.6 命令
 
-命令的格式是 `名稱:參數`（`apps/desktop/commands.cpp`），快捷鍵、命令面板、選單、mod 都經同一個入口；失敗時跳出「<命令> failed」通知 8 秒。舊名稱的別名：`terminal.park` → `pane.park`、`terminal.peek` → `agent.peek`、`terminal.open` → `tab.new`、`app.quit` → `window.close`、`mod.open:picker` → `app.picker`。`<mod>.<命令>` 在該 mod 資料夾存在時交給 mod。
+命令的格式是 `名稱:參數`（總入口在 `apps/desktop/commands.cpp`，各組命令在同資料夾的 `*_commands.cpp`），快捷鍵、命令面板、選單、mod 都經同一個入口；失敗時跳出「<命令> failed」通知 8 秒。舊名稱的別名：`terminal.park` → `pane.park`、`terminal.peek` → `agent.peek`、`terminal.open` → `tab.new`、`app.quit` → `window.close`、`mod.open:picker` → `app.picker`。`<mod>.<命令>` 在該 mod 資料夾存在時交給 mod。
 
 | 群組 | 命令 |
 |---|---|
@@ -1342,6 +1343,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-53 | 用 kitty 圖片協定顯示圖片，終端機自稱 ghostty（2026-12-31） | 使用者在 herdr 裡看得到 Claude Code 顯示的圖片，在 AgentDesk 看不到。Claude Code 依終端機的名稱決定送不送圖，只認 kitty、Ghostty 這類已知的終端機；herdr 的引擎就是 Ghostty，環境變數也這樣設。AgentDesk 做到同一套協定後用同一個名稱，否則程式不會送。代價是程式可能以為 Ghostty 的其他功能也有：kitty 鍵盤協定用查詢判斷，AgentDesk 不回答，程式會退回一般按鍵（在隨附 ConPTY 下實測，查詢沒有回覆，按鍵照舊）。考慮過：(1) Sixel，Claude Code 不用，而且沒有透明度；(2) iTerm2 的圖片指令，沒有佔位字元，全螢幕程式捲動時難以處理；(3) 換成 libghostty，要 Zig（ADR-11 不允許）。圖片資料留在 host、視窗要畫才取，快照不會因為圖片變大。協定的行為參考 Ghostty 與 kitty 的文件，程式是自己寫的 |
 | ADR-54 | 幀數規則獨立成一個類別，動畫自己要求下一幀（2027-01-01） | 使用者回報視窗吃 CPU：0.4.0 的視窗執行 7 天，平均用掉 81% 的一個核心。原因是 Windows 主迴圈從第一版介面（2026-11-17）就有的錯：有幀要畫時等待 0 ms，必定逾時，逾時又把要畫的幀數補回 2，所以一直以螢幕的更新率（120 Hz）重畫。每一幀又為每個程式圖示建立資料資料夾並查一次檔案，取樣時佔主執行緒約三分之一的時間。macOS 的迴圈沒有這個錯。決定：(1) 規則抽成不讀時鐘、不畫圖的 `FramePacer`，兩個平台共用並寫單元測試。(2) 原本「有 Agent 在 Working 就每 50 ms 喚醒」改成畫出轉圈的地方自己要求，沒畫轉圈就不喚醒。(3) 轉圈約每秒 30 幀：以前跟著螢幕更新率，看起來更順，但為了一個 14 px 的圖示重畫整個視窗不划算。(4) 輸出造成的重畫不另外設上限，保持打字的回應速度，最高仍是螢幕更新率。(5) 沒畫到的終端機不再回報期限：切走分頁時還沒送出的尺寸會留下過去的期限，讓視窗停不下來 |
 | ADR-55 | 每一幀做更少的事，看不見的東西不喚醒視窗（2027-01-01） | 使用者要求找出 CPU 高的原因，看過審查紀錄後同意照建議修改。ADR-54 之後，兩個 Agent 都在輸出時視窗仍用 12% 左右的一個核心，只有轉圈時也要 9.5%。決定：(1) 轉圈從每秒約 30 幀降到約 15 幀，取代 ADR-54 的 (3)：每一步都要重畫整個視窗。視窗沒有焦點時約 10 幀，捲到看不見時不要求下一幀，系統開了「減少動畫」時停在起點。herdr 是每秒最多 10 幀、減少動畫時同樣不轉；這裡取使用者同意的 15 幀。(2) 程式表建立小寫名稱的索引，不再每次比對全部名稱。(3) mod 的面板內容分段複製，不再每幀準備 1 MiB。(4) 工作區有沒有變，每輪只檢查一次；按鍵先問 ImGui 再問 Windows；`keys.json` 的資料夾只查一次。(5) 終端機的輸出只在畫面有人讀時喚醒視窗，清單沒變時不喚醒，已結束的終端機不再重試 attach。(6) host 查前景程式時只查 Job 裡的程序：原本每 2 秒為每個終端機列一次全系統的程序，是閒置時 2% 的來源。(7) 送出與接收畫面更新時少複製一次 JSON。(8) Files／Changes 關掉就停止監看；Pair 的變更計數只在 Pair 版面上更新；離開 Inbox 或 Stage 後，它們的動畫要求不會留著。結果：兩個 Agent 都在輸出時視窗 11.8% → 4.9%，只有轉圈時 9.5% → 3.3%；agent-host 有輸出時 4.4% → 1.1%，閒置時 1.6% → 0.1%。沒有做的：終端機內容依畫面序號快取、`/Ob2`、host 只轉換有變的列，效果與風險見 `docs/research/cpu-review-2027-01.md` |
+| ADR-56 | 第二次重構，行為不變（2027-01-01） | 使用者要求再重構一次。這次先用程式碼圖譜列出長函式、分支最多的函式、相似的函式和沒有人呼叫的函式，再逐項讀過才決定要不要改。決定：(1) 同一件事只留一份：UTF-8 逐字元、讀整個檔案、ASCII 轉小寫、agent-host 兩個入口的共同步驟、交接通道的讀取、兩個平台的啟動參數、整組圖形的淡出。(2) 沒有人用的函式刪掉，只有測試在用的也算。(3) 長函式拆成有名字的步驟；會一起傳的值放進小的 struct，不靠一長串參數。超過 100 行的函式從 32 個變成 7 個，超過 150 行的從 14 個變成 0。(4) 命令依對象分成四個檔案，總入口不變。刻意不做：平鋪的表格（`telemetry.cpp` 的 `programs()`）和一條一條判斷名稱的函式不拆，拆了反而要跳著看；會驗證外部輸入的 UTF-8 解析器不和 `utf8.hpp` 合併，後者只給已經驗證過的文字用；`letter_of` 與 `file_mark_of` 看起來一樣，但判斷的順序不同。驗收沿用 ADR-22：全部測試通過，重構前後的截圖逐像素比對；終端機圖片的指令解析另外用隨機指令比對新舊結果；交接另外用 0.6.1 實際換版。過程中查到四個重構前就有的錯，分開修正：Pair 對決條的「Review」按鈕送出的命令沒有人處理（7.23 的 `pair.review`，做多語系時名稱被換成文字的 key）；`hello` 回覆的欄位型別不對時視窗會結束（4.2）；Classic 的分頁列太窄時多畫一條分隔線；換版交接在某些步驟丟出例外時，已經停住的終端機不會恢復（5.2，靠讀程式發現，沒有實際遇到過），現在任何一步失敗都會全部恢復 |
 
 ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提到的「設計文件 2.4」等章節編號是 v2.21 的，對照舊版 `docs/archive/AgentDesk_Design_v2.21.md`。
 

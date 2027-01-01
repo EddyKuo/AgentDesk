@@ -34,7 +34,6 @@ struct Program {
     std::string color;  // "#rrggbb" or empty
     bool shell = false;
     bool agent = false;
-    std::vector<std::string> run;  // startable() only
 };
 
 class Programs {
@@ -51,8 +50,6 @@ public:
     [[nodiscard]] Program of(std::string_view app, const std::vector<std::string>& argv) const;
     // How the app calls an agent, from its 7501 `app`.
     [[nodiscard]] std::string name(std::string_view app) const;
-    // Every entry with `run`, the most picked first.
-    [[nodiscard]] std::vector<Program> startable() const;
 
     [[nodiscard]] const std::map<std::string, ProgramEntry>& entries() const { return programs_; }
     // One more entry, or another in place of one.

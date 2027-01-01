@@ -189,9 +189,7 @@ std::vector<FontFamily> installed_font_families() {
     std::map<std::string, FontFamily> by_name;
     const auto put = [&](const std::string& family, int weight, const std::filesystem::path& file,
                          bool bundled) {
-        std::string ext = file.extension().string();
-        for (auto& c : ext)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const std::string ext = platform::ascii_lower(file.extension().string());
         if (family.empty() || (ext != ".ttf" && ext != ".otf" && ext != ".ttc"))
             return;
         auto& f = by_name[family];

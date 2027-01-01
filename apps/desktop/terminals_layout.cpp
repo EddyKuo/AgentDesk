@@ -60,172 +60,208 @@ void terminals_tile(App::State& s, ImDrawList* dl, ImVec2 a, const std::string& 
     }
 }
 
+// What every piece of the top bar is drawn with.
+struct TerminalsBar {
+    ImDrawList* dl = nullptr;
+    TerminalsLook l{};
+    float cy = 0.0f;  // the bar's vertical middle
+};
+
+// Window buttons: 6 px left and 4 px right padding, 8 px apart; 24 px round chips with 14 px
+// icons; hover uses the edge colour and the text colour. Returns the right edge left for the rest.
+float terminals_window_buttons(App::State& s, const TerminalsBar& bar, float right) {
+    if (!windows_window_buttons(s))  // round ones sit at the top left instead
+        return right;
+    const auto& [dl, l, cy] = bar;
+    const bool zoomed = window_is_maximized(s.config.window);
+    struct B {
+        const char* id;
+        const char* glyph;
+        const char* cmd;
+    };
+    const B buttons[] = {{"##tm-close", ui::icon::kWinClose, "window.close"},
+                         {"##tm-max", zoomed ? ui::icon::kRestore : ui::icon::kMaximize, "window.maximize"},
+                         {"##tm-min", ui::icon::kMinimize, "window.minimize"}};
+    right -= px(4);
+    for (const auto& b : buttons) {
+        right -= px(24);
+        const ImVec2 a(right, cy - px(12));
+        ImGui::SetCursorScreenPos(a);
+        const bool hit = ImGui::InvisibleButton(b.id, ImVec2(px(24), px(24)));
+        const bool hov = ImGui::IsItemHovered();
+        dl->AddCircleFilled(ImVec2(a.x + px(12), cy), px(12), hov ? l.edge : l.chip);
+        draw_icon(s, dl, b.glyph, fpx(14), ImVec2(a.x + px(12), cy), hov ? l.text : l.dim);
+        if (hit)
+            run_command(s, b.cmd);
+        right -= px(8);
+    }
+    right += px(8) - px(6) - px(8);  // the group's 6 px left padding, then the bar's 8 px gap
+    return right;
+}
+
+// Icon buttons are 17 px icons with 7 px padding.
+float terminals_icon_side() {
+    return px(17) + px(14);
+}
+
+// An icon button with its left edge at x that runs `cmd`: radius 8, a dim icon; hover adds the chip
+// and the text colour. Returns whether it is hovered: each caller words its own tooltip.
+bool terminals_icon_button(App::State& s, const TerminalsBar& bar, float x, const char* id, const char* glyph,
+                           const char* cmd) {
+    const auto& [dl, l, cy] = bar;
+    const float side = terminals_icon_side();
+    const ImVec2 a(x, cy - side * 0.5f);
+    ImGui::SetCursorScreenPos(a);
+    const bool hit = ImGui::InvisibleButton(id, ImVec2(side, side));
+    const bool hov = ImGui::IsItemHovered();
+    if (hov)
+        dl->AddRectFilled(a, ImVec2(a.x + side, a.y + side), l.chip, px(8));
+    draw_icon(s, dl, glyph, fpx(17), ImVec2(a.x + side * 0.5f, cy), hov ? l.text : l.dim);
+    if (hit)
+        run_command(s, cmd);
+    return hov;
+}
+
+// An icon button that ends at `right`. Its tooltip has the button's name and its shortcut, so the
+// bar can be learned by pointing. Returns the right edge left for the next one.
+float terminals_right_button(App::State& s, const TerminalsBar& bar, float right, const char* id,
+                             const char* glyph, const char* cmd, const char* name) {
+    right -= terminals_icon_side();
+    if (terminals_icon_button(s, bar, right, id, glyph, cmd)) {
+        const std::string chord = s.keymap.chord_for(cmd);
+        ImGui::SetTooltip("%s", chord.empty() ? name : (std::string(name) + "  " + chord).c_str());
+    }
+    return right - px(8);
+}
+
+// Not in the original bar: this layout has no sidebar, so its first button brings one back
+// (sidebar.toggle switches to the AgentDesk layout), the same button and shortcut as there.
+// Returns where the next piece starts.
+float terminals_sidebar_button(App::State& s, const TerminalsBar& bar, float x) {
+    if (terminals_icon_button(s, bar, x, "##tm-sidebar", ui::icon::kSidebar, "sidebar.toggle")) {
+        const std::string chord = s.keymap.chord_for("sidebar.toggle");
+        ImGui::SetTooltip("%s", chord.empty() ? tr("common.show_sidebar")
+                                              : trf("terminals.show_sidebar_key", {chord}).c_str());
+    }
+    x += terminals_icon_side() + px(8);
+    return x;
+}
+
+// Space chip: 30 px high and round, 10 px left and 12 px right padding, 8 px gap; a 15 px icon
+// and the space name (at most 160 px). Returns where the next piece starts.
+float terminals_space_chip(App::State& s, const TerminalsBar& bar, float x) {
+    const auto& [dl, l, cy] = bar;
+    const auto cwds = s.session_cwds();
+    const std::string sname = s.ws.space_title(s.ws.active_space, cwds);
+    const float nw = std::min(s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, sname.c_str()).x, px(160));
+    const float chip_w = px(10) + px(15) + px(8) + nw + px(12);
+    const ImVec2 a(x, cy - px(15));
+    ImGui::SetCursorScreenPos(a);
+    const bool hit = ImGui::InvisibleButton("##tm-space", ImVec2(chip_w, px(30)));
+    const bool hov = ImGui::IsItemHovered();
+    dl->AddRectFilled(a, ImVec2(a.x + chip_w, a.y + px(30)), l.chip, px(15));
+    draw_icon(s, dl, ui::icon::kLayers, fpx(15), ImVec2(a.x + px(10) + px(7.5f), cy), hov ? l.text : l.dim);
+    text_clipped(dl, s.fonts.ui, fpx(13), ImVec2(a.x + px(10) + px(15) + px(8), cy - fpx(13) * 0.6f), l.text,
+                 sname, px(160));
+    if (hit)
+        run_command(s, "app.picker");  // the picker drops from the top (popup at top, offset 40)
+    x += chip_w + px(8);
+    return x;
+}
+
+// The i-th tab of the tray, `w` wide from x: the tile, the full name, then the folder (dim,
+// truncated), with 5 px left and 12 px right padding and a 9 px gap. A click shows it; its menu's
+// Close leaves the tab's id in `close_tab` for the caller to close after drawing.
+void terminals_tab(App::State& s, const TerminalsBar& bar, const ui::Space& sp, int i, float x, float w,
+                   std::string& close_tab) {
+    const auto& [dl, l, cy] = bar;
+    const ui::Tab& tab = sp.tabs[static_cast<std::size_t>(i)];
+    const bool active = i == sp.active_tab;
+    const float tray_top = cy - px(18);
+    const ImVec2 a(x, tray_top + px(3));
+    const ImVec2 b(x + w, tray_top + px(33));
+    ImGui::PushID(tab.id.c_str());
+    ImGui::SetCursorScreenPos(a);
+    const bool hit = ImGui::InvisibleButton("##tm-tab", ImVec2(std::max(1.0f, w), px(30)));
+    const bool hov = ImGui::IsItemHovered();
+    if (hit) {
+        s.ws.select_tab(i);
+        s.focus_view(s.ws.focused_session());
+    }
+    tab_menu(s, tab, close_tab);
+    if (active) {
+        dl->AddRectFilled(a, b, l.tab, px(13));
+        dl->AddRect(a, b, l.tab_edge, px(13));
+    } else if (hov) {
+        dl->AddRectFilled(a, b, l.hover, px(13));
+    }
+    dl->PushClipRect(a, ImVec2(b.x - px(12), b.y), true);
+    const std::string lead = terminals_lead(s, tab);
+    terminals_tile(s, dl, ImVec2(a.x + px(5), a.y + px(2)), lead, l);
+    float nx = a.x + px(5) + px(26) + px(9);
+    const std::string name = ui::Workspace::tab_title(tab, i);
+    const float name_w = text_clipped(dl, s.fonts.ui, fpx(13), ImVec2(nx, a.y + px(15) - fpx(13) * 0.6f),
+                                      active ? l.text : l.tab_text, name, std::max(0.0f, b.x - px(12) - nx));
+    nx += name_w + px(6);
+    if (const auto vi = s.views_by_id.find(lead); vi != s.views_by_id.end() && !vi->second.cwd.empty())
+        text_clipped(dl, s.fonts.ui, fpx(13), ImVec2(nx, a.y + px(15) - fpx(13) * 0.6f), l.dim,
+                     display_path(vi->second.cwd), b.x - px(12) - nx);
+    dl->PopClipRect();
+    ImGui::PopID();
+}
+
+// The tray between x and `right`: 36 px high, 3 px padding and gap, radius 16; tabs 260 px wide
+// that shrink to fit.
+void terminals_tray(App::State& s, const TerminalsBar& bar, const ui::Space& sp, float x, float right,
+                    std::string& close_tab) {
+    const auto& [dl, l, cy] = bar;
+    const int n = static_cast<int>(sp.tabs.size());
+    const float avail = std::max(0.0f, right - x);
+    const float want =
+        static_cast<float>(n) * px(260) + static_cast<float>(std::max(0, n - 1)) * px(3) + px(6);
+    const float tray_w = std::min(want, avail);
+    const float tab_w =
+        n > 0 ? std::max(0.0f, (tray_w - px(6) - static_cast<float>(n - 1) * px(3)) / static_cast<float>(n))
+              : 0.0f;
+    const ImVec2 ta(x, cy - px(18));
+    if (n > 0 && tray_w > px(6))
+        dl->AddRectFilled(ta, ImVec2(ta.x + tray_w, ta.y + px(36)), l.tray, px(16));
+    dl->PushClipRect(ta, ImVec2(ta.x + tray_w, ta.y + px(36)), true);
+    float tx = ta.x + px(3);
+    for (int i = 0; i < n; ++i) {
+        terminals_tab(s, bar, sp, i, tx, tab_w, close_tab);
+        tx += tab_w + px(3);
+    }
+    dl->PopClipRect();
+}
+
 }  // namespace
 
 // The draggable top bar: the space chip (opens the picker), the tabs in a tray, then the palette,
 // "+" (a new tab at once) and the window buttons.
 void draw_terminals_bar(App::State& s, ImVec2 pos, float width, float height) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const TerminalsLook l = terminals_look();
-    auto* sp = s.ws.active();
-    const float cy = pos.y + height * 0.5f;
-    float right = pos.x + width;
-    // Window buttons: 6 px left and 4 px right padding, 8 px apart; 24 px round chips with 14 px
-    // icons; hover uses the edge colour and the text colour.
-    if (windows_window_buttons(s)) {  // round ones sit at the top left instead
-        const bool zoomed = window_is_maximized(s.config.window);
-        struct B {
-            const char* id;
-            const char* glyph;
-            const char* cmd;
-        };
-        const B buttons[] = {{"##tm-close", ui::icon::kWinClose, "window.close"},
-                             {"##tm-max", zoomed ? ui::icon::kRestore : ui::icon::kMaximize, "window.maximize"},
-                             {"##tm-min", ui::icon::kMinimize, "window.minimize"}};
-        right -= px(4);
-        for (const auto& b : buttons) {
-            right -= px(24);
-            const ImVec2 a(right, cy - px(12));
-            ImGui::SetCursorScreenPos(a);
-            const bool hit = ImGui::InvisibleButton(b.id, ImVec2(px(24), px(24)));
-            const bool hov = ImGui::IsItemHovered();
-            dl->AddCircleFilled(ImVec2(a.x + px(12), cy), px(12), hov ? l.edge : l.chip);
-            draw_icon(s, dl, b.glyph, fpx(14), ImVec2(a.x + px(12), cy), hov ? l.text : l.dim);
-            if (hit)
-                run_command(s, b.cmd);
-            right -= px(8);
-        }
-        right += px(8) - px(6) - px(8);  // the group's 6 px left padding, then the bar's 8 px gap
-    }
+    const TerminalsBar bar{ImGui::GetWindowDrawList(), terminals_look(), pos.y + height * 0.5f};
+    const ui::Space* sp = s.ws.active();
+    float right = terminals_window_buttons(s, bar, pos.x + width);
     if (sp == nullptr) {
         window_drag_area(s, pos, ImVec2(pos.x + width, pos.y + height));
         return;
     }
-    // Icon buttons: 7 px padding, radius 8, 17 px dim icons; hover adds the chip and the text colour
-    // and a tooltip with the button's name and its shortcut, so the bar can be learned by pointing.
-    auto icon_btn = [&](const char* id, const char* glyph, const char* cmd, const char* name) {
-        const float side = px(17) + px(14);
-        right -= side;
-        const ImVec2 a(right, cy - side * 0.5f);
-        ImGui::SetCursorScreenPos(a);
-        const bool hit = ImGui::InvisibleButton(id, ImVec2(side, side));
-        const bool hov = ImGui::IsItemHovered();
-        if (hov)
-            dl->AddRectFilled(a, ImVec2(a.x + side, a.y + side), l.chip, px(8));
-        draw_icon(s, dl, glyph, fpx(17), ImVec2(a.x + side * 0.5f, cy), hov ? l.text : l.dim);
-        if (hov) {
-            const std::string chord = s.keymap.chord_for(cmd);
-            ImGui::SetTooltip("%s", chord.empty() ? name : (std::string(name) + "  " + chord).c_str());
-        }
-        if (hit)
-            run_command(s, cmd);
-        right -= px(8);
-    };
-    icon_btn("##tm-new", ui::icon::kPlus, "tab.new", tr("common.new_tab"));  // no menu: a new tab at once
-    icon_btn("##tm-keys", "\xF3\xB0\x98\xB3", "app.palette",
-             tr("terminals.commands"));  // nf-md-apple_keyboard_command
+    // No menu on "+": a new tab at once.
+    right =
+        terminals_right_button(s, bar, right, "##tm-new", ui::icon::kPlus, "tab.new", tr("common.new_tab"));
+    right = terminals_right_button(s, bar, right, "##tm-keys", "\xF3\xB0\x98\xB3", "app.palette",
+                                   tr("terminals.commands"));  // nf-md-apple_keyboard_command
     // Not in the original bar: this layout has no sidebar, so without this button Settings (and the
     // layout picker on its Look page) could only be found through a shortcut or the palette.
-    icon_btn("##tm-settings", ui::icon::kSettings, "app.settings", tr("terminals.settings"));
-    // Space chip: 30 px high and round, 10 px left and 12 px right padding, 8 px gap; a 15 px icon
-    // and the space name (at most 160 px).
+    right = terminals_right_button(s, bar, right, "##tm-settings", ui::icon::kSettings, "app.settings",
+                                   tr("terminals.settings"));
     // With the round window buttons the bar starts 10 px after them.
     float x = clear_of_traffic_lights(s, pos.x, pos.y, pos.y + height, px(10));
-    // Not in the original bar: this layout has no sidebar, so its first button brings one back
-    // (sidebar.toggle switches to the AgentDesk layout), the same button and shortcut as there.
-    {
-        const float side = px(17) + px(14);
-        const ImVec2 a(x, cy - side * 0.5f);
-        ImGui::SetCursorScreenPos(a);
-        const bool hit = ImGui::InvisibleButton("##tm-sidebar", ImVec2(side, side));
-        const bool hov = ImGui::IsItemHovered();
-        if (hov) {
-            dl->AddRectFilled(a, ImVec2(a.x + side, a.y + side), l.chip, px(8));
-            const std::string chord = s.keymap.chord_for("sidebar.toggle");
-            ImGui::SetTooltip("%s", chord.empty() ? tr("common.show_sidebar")
-                                                  : trf("terminals.show_sidebar_key", {chord}).c_str());
-        }
-        draw_icon(s, dl, ui::icon::kSidebar, fpx(17), ImVec2(a.x + side * 0.5f, cy), hov ? l.text : l.dim);
-        if (hit)
-            run_command(s, "sidebar.toggle");
-        x += side + px(8);
-    }
-    const auto cwds = s.session_cwds();
-    const std::string sname = s.ws.space_title(s.ws.active_space, cwds);
-    const float nw = std::min(s.fonts.ui->CalcTextSizeA(fpx(13), FLT_MAX, 0, sname.c_str()).x, px(160));
-    const float chip_w = px(10) + px(15) + px(8) + nw + px(12);
-    {
-        const ImVec2 a(x, cy - px(15));
-        ImGui::SetCursorScreenPos(a);
-        const bool hit = ImGui::InvisibleButton("##tm-space", ImVec2(chip_w, px(30)));
-        const bool hov = ImGui::IsItemHovered();
-        dl->AddRectFilled(a, ImVec2(a.x + chip_w, a.y + px(30)), l.chip, px(15));
-        draw_icon(s, dl, ui::icon::kLayers, fpx(15), ImVec2(a.x + px(10) + px(7.5f), cy), hov ? l.text : l.dim);
-        text_clipped(dl, s.fonts.ui, fpx(13), ImVec2(a.x + px(10) + px(15) + px(8), cy - fpx(13) * 0.6f), l.text, sname,
-                     px(160));
-        if (hit)
-            run_command(s, "app.picker");  // the picker drops from the top (popup at top, offset 40)
-        x += chip_w + px(8);
-    }
-    // The tray: 36 px high, 3 px padding and gap, radius 16; tabs 260 px wide that shrink to fit.
-    const int n = static_cast<int>(sp->tabs.size());
-    const float avail = std::max(0.0f, right - x);
-    const float want = static_cast<float>(n) * px(260) + static_cast<float>(std::max(0, n - 1)) * px(3) + px(6);
-    const float tray_w = std::min(want, avail);
-    const float tab_w = n > 0 ? std::max(0.0f, (tray_w - px(6) - static_cast<float>(n - 1) * px(3)) / static_cast<float>(n)) : 0.0f;
-    const ImVec2 ta(x, cy - px(18));
-    if (n > 0 && tray_w > px(6))
-        dl->AddRectFilled(ta, ImVec2(ta.x + tray_w, ta.y + px(36)), l.tray, px(16));
-    dl->PushClipRect(ta, ImVec2(ta.x + tray_w, ta.y + px(36)), true);
+    x = terminals_sidebar_button(s, bar, x);
+    x = terminals_space_chip(s, bar, x);
     std::string close_tab;
-    float tx = ta.x + px(3);
-    for (int i = 0; i < n; ++i) {
-        auto& tab = sp->tabs[static_cast<std::size_t>(i)];
-        const bool active = i == sp->active_tab;
-        const ImVec2 a(tx, ta.y + px(3));
-        const ImVec2 b(tx + tab_w, ta.y + px(33));
-        tx += tab_w + px(3);
-        ImGui::PushID(tab.id.c_str());
-        ImGui::SetCursorScreenPos(a);
-        const bool hit = ImGui::InvisibleButton("##tm-tab", ImVec2(std::max(1.0f, tab_w), px(30)));
-        const bool hov = ImGui::IsItemHovered();
-        if (hit) {
-            s.ws.select_tab(i);
-            s.focus_view(s.ws.focused_session());
-        }
-        if (begin_menu("##tabctx")) {  // Rename, New tab, Close, acting on this tab by id
-            if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("tab.rename")))
-                run_command(s, "tab.rename:" + tab.id);
-            if (menu_row(s, ui::icon::kPlus, trl("common.new_tab"), s.keymap.chord_for("tab.new")))
-                run_command(s, "tab.new");
-            menu_separator();
-            if (menu_row(s, ui::icon::kClose, trl("common.close"), s.keymap.chord_for("tab.close")))
-                close_tab = tab.id;
-            ImGui::EndPopup();
-        }
-        if (active) {
-            dl->AddRectFilled(a, b, l.tab, px(13));
-            dl->AddRect(a, b, l.tab_edge, px(13));
-        } else if (hov) {
-            dl->AddRectFilled(a, b, l.hover, px(13));
-        }
-        // 5 px left and 12 px right padding, 9 px gap: the tile, the full name, then the folder
-        // (dim, truncated).
-        dl->PushClipRect(a, ImVec2(b.x - px(12), b.y), true);
-        const std::string lead = terminals_lead(s, tab);
-        terminals_tile(s, dl, ImVec2(a.x + px(5), a.y + px(2)), lead, l);
-        float nx = a.x + px(5) + px(26) + px(9);
-        const std::string name = ui::Workspace::tab_title(tab, i);
-        const float name_w = text_clipped(dl, s.fonts.ui, fpx(13), ImVec2(nx, a.y + px(15) - fpx(13) * 0.6f),
-                                          active ? l.text : l.tab_text, name, std::max(0.0f, b.x - px(12) - nx));
-        nx += name_w + px(6);
-        if (const auto vi = s.views_by_id.find(lead); vi != s.views_by_id.end() && !vi->second.cwd.empty())
-            text_clipped(dl, s.fonts.ui, fpx(13), ImVec2(nx, a.y + px(15) - fpx(13) * 0.6f), l.dim,
-                         display_path(vi->second.cwd), b.x - px(12) - nx);
-        dl->PopClipRect();
-        ImGui::PopID();
-    }
-    dl->PopClipRect();
+    terminals_tray(s, bar, *sp, x, right, close_tab);
     if (!close_tab.empty())
         run_command(s, "tab.close:" + close_tab);
     window_drag_area(s, pos, ImVec2(pos.x + width, pos.y + height));

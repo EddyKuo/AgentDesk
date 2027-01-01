@@ -205,7 +205,6 @@ public:
     // (X10/UTF-8/SGR). button: 1 left, 2 middle, 3 right, 4/5 wheel up/down, 0 for a plain move.
     // Ignored while the program has mouse reporting off; moves are sent only when it asked.
     void mouse(int row, int col, int button, MouseAction action, std::uint8_t mods = kModNone);
-    [[nodiscard]] MouseMode mouse_mode() const noexcept { return mouse_mode_; }
     // The program asked for win32-input-mode (CSI ?9001h, ConPTY does): modified Enter and
     // Escape are then sent as win32 key events, and a query for the mode (CSI ?9001$p) is answered
     // with its state. Codex needs that answer to turn on bracketed paste under ConPTY.

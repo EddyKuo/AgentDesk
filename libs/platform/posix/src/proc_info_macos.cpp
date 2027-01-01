@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -8,6 +7,8 @@
 #include <sys/proc_info.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+
+#include "agentdesk/platform/text.hpp"
 
 #include "proc_info.hpp"
 
@@ -26,10 +27,7 @@ std::string program_name(pid_t pid) {
     std::array<char, PROC_PIDPATHINFO_MAXSIZE> path{};
     if (::proc_pidpath(pid, path.data(), static_cast<std::uint32_t>(path.size())) <= 0)
         return {};
-    std::string name = std::filesystem::path(path.data()).stem().string();
-    std::transform(name.begin(), name.end(), name.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return name;
+    return ascii_lower(std::filesystem::path(path.data()).stem().string());
 }
 
 std::string current_folder(pid_t pid) {

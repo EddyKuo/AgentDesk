@@ -6,17 +6,10 @@
 namespace agentdesk::desktop {
 namespace detail {
 
-namespace {
-bool palette_listed(const std::string& id) {
-    const auto all = all_palettes();
-    return std::any_of(all.begin(), all.end(), [&](const Palette* p) { return id == p->id; });
-}
-}  // namespace
-
 std::optional<std::pair<std::string, std::string>> usable_suggestion(const LayoutSpec& l) {
     if (!l.suggested || !l.theme.empty())  // a layout that names its own theme overrides any choice
         return std::nullopt;
-    if (!palette_listed(l.suggested->first) || !palette_listed(l.suggested->second)) {
+    if (!palette_exists(l.suggested->first) || !palette_exists(l.suggested->second)) {
         static std::set<std::string> told;  // once per layout and run
         if (told.insert(l.name).second)
             g_settings_problem = trf("theme.suggest.missing", {l.name});

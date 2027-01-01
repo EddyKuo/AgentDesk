@@ -6,21 +6,11 @@
 #include <cmath>
 
 #include "agentdesk/ui/input_mapping.hpp"
+#include "agentdesk/ui/utf8.hpp"
 
 namespace agentdesk::ui::classic {
 
 namespace {
-// The next code point of `s` from byte `i` (moves `i` past it) and its byte length.
-char32_t next_cp(std::string_view s, std::size_t& i) {
-    const auto b0 = static_cast<unsigned char>(s[i]);
-    const std::size_t len = b0 < 0x80 ? 1 : (b0 & 0xE0) == 0xC0 ? 2 : (b0 & 0xF0) == 0xE0 ? 3 : 4;
-    char32_t cp = len == 1 ? b0 : len == 2 ? (b0 & 0x1Fu) : len == 3 ? (b0 & 0x0Fu) : (b0 & 0x07u);
-    for (std::size_t m = 1; m < len && i + m < s.size(); ++m)
-        cp = (cp << 6) | (static_cast<unsigned char>(s[i + m]) & 0x3Fu);
-    i = std::min(s.size(), i + len);
-    return cp;
-}
-
 int cp_cols(char32_t cp) {
     return is_wide_codepoint(cp) ? 2 : 1;
 }

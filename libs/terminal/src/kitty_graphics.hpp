@@ -132,10 +132,12 @@ private:
     enum class Where { kScreen, kHistory };
 
     static std::optional<Command> parse(std::string_view text);
+    static bool set_key(Command& c, char key, std::string_view value);
     static Image* find(Screen& s, std::uint32_t id);
     static const Image* find(const Screen& s, std::uint32_t id);
     static Image* find_number(Screen& s, std::uint32_t number);
     static const Placement* find_virtual(const Screen& s, std::uint32_t image_id);
+    static Placement slots_of(const Placement& virtual_one, const ImageSlots& run, int row);
     static ImagePlacement at_cell(const Placement& p, const TerminalImage& image, const ImageGrid& grid);
     static ImagePlacement at_slots(const Placement& p, const TerminalImage& image, const ImageGrid& grid);
     static ImagePlacement shown(const Placement& p, const TerminalImage& image, const ImageGrid& grid);

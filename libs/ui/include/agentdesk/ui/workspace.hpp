@@ -185,7 +185,6 @@ private:
 // Most urgent first: blocked > done > working > idle > none.
 int attention_rank(Attention a);
 Attention most_urgent(const std::vector<Attention>& list);
-const char* attention_label(Attention a);
 
 // ---- spaces list
 // One space's checkout: `key` names its repo (machine + common git dir); `linked` = a linked

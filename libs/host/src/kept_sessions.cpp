@@ -204,114 +204,144 @@ void SessionManager::bring_back_all() {
         start_again(m);
 }
 
-void SessionManager::start_again(const ManagedPtr& m) {
+// One try at starting a waiting terminal again: what to start, then what came of it. Only the thread that
+// runs start_again has it, so no lock guards it.
+struct SessionManager::Restart {
+    // Copied from the terminal under mutex_ (plan_restart).
     SessionRecord record;
     std::optional<ResumeState> saved;
     std::vector<Profile> shells;
     std::uint32_t run = 0;
-    {
-        const std::lock_guard lock(mutex_);
-        if (!m->waiting || stopping_ || stopping_sessions_)
-            return;
-        record = m->record;
-        saved = m->bring_back;
-        shells = shells_for_locked(record);
-        run = m->run + 1;
-    }
-    const std::string folder =
-        first_folder({record.last_cwd, record.cwd, platform::to_utf8(platform::home_dir().native())});
-    const auto dir = resume_dir();
+
+    std::string folder;  // where its shell starts; empty when there is none
+
+    // Written while it starts, so that they are right also when the start throws halfway.
     std::string launch;
-    std::string cwd = folder;
-    std::string shell;  // the profile used
+    std::string cwd;
+    std::string shell;   // the profile used
     bool tried = false;  // the program's command was used
     std::shared_ptr<ProgramResume> resume;
-
-    // nullptr when there is no program to start or nothing to do it; throws when the start fails.
-    const auto with_program = [&]() -> std::unique_ptr<Session> {
-        const ResumeCommand* command = resume && saved && may_start(*saved) ? saved->choice() : nullptr;
-        const auto wanted = command != nullptr ? resume_folder(*command, folder) : std::nullopt;
-        const auto able = std::find_if(shells.begin(), shells.end(), [](const Profile& p) {
-            return detail::can_run_helper(p.executable, p.args);
-        });
-        std::error_code ec;
-        if (!wanted || able == shells.end() || !std::filesystem::is_regular_file(config_.ctl_path, ec))
-            return nullptr;
-        shell = able->id;
-        cwd = *wanted;
-        SessionConfig sc = session_config(*able, {}, record.id, cwd, record.cols, record.rows, resume.get());
-        ResumeLaunch content{command->argv, cwd, {platform::to_utf8(able->executable.native())}};
-        content.shell.insert(content.shell.end(), able->args.begin(), able->args.end());
-        launch = write_resume_launch(dir, record.id, content);
-        detail::run_helper_in_shell(sc.spec, config_.ctl_path, std::filesystem::absolute(dir) / launch,
-                                    command->ancestors.empty());
-        // Higher than any of the terminal before it, so clients take its first screen as a new one.
-        sc.engine.first_generation = static_cast<std::uint64_t>(wall_ms() / 1000);
-        resume->mark_resumed(wall_ms());
-        tried = true;
-        return Session::start(std::move(sc), listener_for(record.id, run, resume));
-    };
-    const auto shell_only = [&] {
-        shell = shells.front().id;
-        cwd = folder;
-        SessionConfig sc =
-            session_config(shells.front(), {}, record.id, cwd, record.cols, record.rows, resume.get());
-        sc.engine.first_generation = static_cast<std::uint64_t>(wall_ms() / 1000);
-        detail::add_folder_hook(sc.spec);
-        return Session::start(std::move(sc), listener_for(record.id, run, resume));
-    };
-
     std::shared_ptr<Session> session;
-    if (!shells.empty() && !folder.empty()) {
-        try {
-            resume = ProgramResume::create(dir);
-            session = with_program();
-        } catch (const std::exception&) {
-            // The program does not start: its shell may.
-        }
-        if (!session) {
-            remove_resume_launch(dir, std::exchange(launch, {}));
-            try {
-                resume = ProgramResume::create(dir);
-                session = shell_only();
-            } catch (const std::exception&) {
-                // Tried again later.
-            }
-        }
-    }
+};
 
+// starting_mutex_ is held by the caller all the way; mutex_ only inside the first and the last step.
+void SessionManager::start_again(const ManagedPtr& m) {
+    Restart r;
+    if (!plan_restart(m, r))
+        return;
+    // Not under mutex_: a folder on a network drive may take a while to answer.
+    r.folder =
+        first_folder({r.record.last_cwd, r.record.cwd, platform::to_utf8(platform::home_dir().native())});
+    if (!r.shells.empty() && !r.folder.empty())
+        launch_restart(r);
+    settle_restart(m, r);
+}
+
+// Takes mutex_ for all of it: the copies belong together.
+bool SessionManager::plan_restart(const ManagedPtr& m, Restart& r) {
+    const std::lock_guard lock(mutex_);
+    if (!m->waiting || stopping_ || stopping_sessions_)
+        return false;
+    r.record = m->record;
+    r.saved = m->bring_back;
+    r.shells = shells_for_locked(r.record);
+    r.run = m->run + 1;
+    return true;
+}
+
+// Not under mutex_: starting a process takes time, and the new session's threads already report to the
+// manager, which takes mutex_.
+void SessionManager::launch_restart(Restart& r) {
+    const auto dir = resume_dir();
+    try {
+        r.resume = ProgramResume::create(dir);
+        r.session = start_with_program(r);
+    } catch (const std::exception&) {
+        // The program does not start: its shell may.
+    }
+    if (r.session)
+        return;
+    remove_resume_launch(dir, std::exchange(r.launch, {}));
+    try {
+        r.resume = ProgramResume::create(dir);
+        r.session = start_shell_only(r);
+    } catch (const std::exception&) {
+        // Tried again later.
+    }
+}
+
+// Not under mutex_ (launch_restart).
+std::unique_ptr<Session> SessionManager::start_with_program(Restart& r) {
+    const ResumeCommand* command = r.resume && r.saved && may_start(*r.saved) ? r.saved->choice() : nullptr;
+    const auto wanted = command != nullptr ? resume_folder(*command, r.folder) : std::nullopt;
+    const auto able = std::find_if(r.shells.begin(), r.shells.end(), [](const Profile& p) {
+        return detail::can_run_helper(p.executable, p.args);
+    });
+    std::error_code ec;
+    if (!wanted || able == r.shells.end() || !std::filesystem::is_regular_file(config_.ctl_path, ec))
+        return nullptr;
+    r.shell = able->id;
+    r.cwd = *wanted;
+    SessionConfig sc =
+        session_config(*able, {}, r.record.id, r.cwd, r.record.cols, r.record.rows, r.resume.get());
+    ResumeLaunch content{command->argv, r.cwd, {platform::to_utf8(able->executable.native())}};
+    content.shell.insert(content.shell.end(), able->args.begin(), able->args.end());
+    const auto dir = resume_dir();
+    r.launch = write_resume_launch(dir, r.record.id, content);
+    detail::run_helper_in_shell(sc.spec, config_.ctl_path, std::filesystem::absolute(dir) / r.launch,
+                                command->ancestors.empty());
+    // Higher than any of the terminal before it, so clients take its first screen as a new one.
+    sc.engine.first_generation = static_cast<std::uint64_t>(wall_ms() / 1000);
+    r.resume->mark_resumed(wall_ms());
+    r.tried = true;
+    return Session::start(std::move(sc), listener_for(r.record.id, r.run, r.resume));
+}
+
+// Not under mutex_ (launch_restart).
+std::unique_ptr<Session> SessionManager::start_shell_only(Restart& r) {
+    r.shell = r.shells.front().id;
+    r.cwd = r.folder;
+    SessionConfig sc = session_config(r.shells.front(), {}, r.record.id, r.cwd, r.record.cols, r.record.rows,
+                                      r.resume.get());
+    sc.engine.first_generation = static_cast<std::uint64_t>(wall_ms() / 1000);
+    detail::add_folder_hook(sc.spec);
+    return Session::start(std::move(sc), listener_for(r.record.id, r.run, r.resume));
+}
+
+// Takes mutex_ for all of it, and looks at `waiting` again: the terminal may have been ended meanwhile.
+void SessionManager::settle_restart(const ManagedPtr& m, Restart& r) {
     std::shared_ptr<Session> unused;  // released outside mutex_
     const std::lock_guard lock(mutex_);
     if (!m->waiting || stopping_sessions_) {
         // Ended for good, or everything is stopping: this one never was.
-        unused = std::move(session);
-        remove_resume_launch(dir, launch);
+        unused = std::move(r.session);
+        remove_resume_launch(resume_dir(), r.launch);
         return;
     }
-    if (!session) {
+    if (!r.session) {
         // A command that nothing could be started for stays for the next try.
-        if (tried)
+        if (r.tried)
             m->bring_back.reset();
         schedule_locked(*m);
         save_commands_locked();
         return;
     }
-    unused = std::exchange(m->session, session);
-    m->run = run;
-    m->resume = std::move(resume);
+    unused = std::exchange(m->session, r.session);
+    m->run = r.run;
+    m->resume = std::move(r.resume);
     m->waiting = false;
     m->bring_back.reset();
-    m->launch = launch;
+    m->launch = r.launch;
     m->retry.started(Clock::now());
     m->cwd_checked_at_byte = 0;
     m->pending_task.clear();
     m->pending_reports.clear();
-    m->record.cwd = cwd;
-    m->record.profile_id = shell;
+    m->record.cwd = r.cwd;
+    m->record.profile_id = r.shell;
     m->record.exit_code.reset();
     // Everything it reported so far found the terminal still waiting.
-    on_session_info_locked(record.id, *m, session->info());
-    fanout_locked(record.id, *m, session->snapshot());
+    on_session_info_locked(r.record.id, *m, r.session->info());
+    fanout_locked(r.record.id, *m, r.session->snapshot());
     persist_locked();
     save_commands_locked();
 }

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "agentdesk/platform/crt.hpp"
+#include "agentdesk/platform/text.hpp"
 #include "agentdesk/ui/i18n.hpp"
 #include "system_process.hpp"
 
@@ -1096,22 +1097,6 @@ Attention most_urgent(const std::vector<Attention>& list) {
     return best;
 }
 
-const char* attention_label(Attention a) {
-    switch (a) {
-        case Attention::kBlocked:
-            return i18n::tr("common.needs_you_2");
-        case Attention::kDone:
-            return i18n::tr("state.attention.done");
-        case Attention::kWorking:
-            return i18n::tr("common.working_2");
-        case Attention::kIdle:
-            return i18n::tr("common.idle_2");
-        case Attention::kNone:
-            return "";
-    }
-    return "";
-}
-
 // ------------------------------------------------------------------ spaces list
 std::vector<int> nest_worktrees(const std::vector<SpaceRepo>& info, std::vector<bool>* tree) {
     // Mains are repos with a main checkout; a worktree of one goes under the
@@ -1210,12 +1195,6 @@ std::size_t skip_until(const std::string& s, Pred stop) {
     return i;
 }
 
-std::string lower(std::string s) {
-    for (auto& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 }  // namespace
 
 std::string clean_agent_title(const std::string& title) {
@@ -1244,7 +1223,8 @@ std::string agent_tab_label(const TabLabel& in) {
                       (bare.size() >= 3 && std::isalpha(static_cast<unsigned char>(bare[0])) != 0 && bare[1] == ':' &&
                        bare[2] == '\\');
     const bool telling = !live.empty() && live != in.address && live != in.program_name && !path &&
-                         live.find('@') == std::string::npos && lower(live) != lower(in.program_key);
+                         live.find('@') == std::string::npos &&
+                         platform::ascii_lower(live) != platform::ascii_lower(in.program_key);
     return (in.tab_name == in.program_name || !in.tab_named) && telling ? live : in.tab_name;
 }
 

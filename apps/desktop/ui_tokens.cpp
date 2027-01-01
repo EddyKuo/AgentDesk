@@ -219,6 +219,18 @@ long long wakeup_ms() {
     return static_cast<long long>(std::ceil(std::max(0.0, g_next_at - now_ms())));
 }
 
+void fade_since(ImDrawList* dl, int from, float alpha, float dx) {
+    if (alpha >= 1.0f && dx == 0.0f)
+        return;
+    const float k = std::clamp(alpha, 0.0f, 1.0f);
+    for (int i = from; i < dl->VtxBuffer.Size; ++i) {
+        ImDrawVert& v = dl->VtxBuffer[i];
+        v.pos.x += dx;
+        const auto a = static_cast<float>((v.col >> IM_COL32_A_SHIFT) & 0xFFu);
+        v.col = (v.col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a * k + 0.5f) << IM_COL32_A_SHIFT);
+    }
+}
+
 void set_window_focused(bool focused) {
     g_window_focused = focused;
 }

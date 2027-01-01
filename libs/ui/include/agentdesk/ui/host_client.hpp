@@ -164,6 +164,14 @@ private:
     void enqueue(std::function<void(ipc::PipeClient&)> run,
                  std::function<void(const std::string& error)> fail = nullptr);
     void worker_loop();
+    // ---- steps of worker_loop (worker thread, called without mutex_)
+    // Drops the old connection and makes a new one; when that fails, waits until the next try is due (or
+    // asked for) and returns false.
+    [[nodiscard]] bool reconnect();
+    // The next request, waiting for one until `until`: an empty Task when none came by then or the
+    // connection was lost, nullopt when the client is closing.
+    [[nodiscard]] std::optional<Task> next_task(std::chrono::steady_clock::time_point until);
+    void run_task(const Task& task);
     bool try_connect(bool allow_start);
     void refresh_sessions(ipc::PipeClient& client);
     void on_event(protocol::Event e);

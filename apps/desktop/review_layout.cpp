@@ -1,7 +1,9 @@
 // The Review layout: the agent's terminal on the left and, on the right, the uncommitted changes
 // of the folder it works in (list, diff, commit), following the focused agent.
 #include "agentdesk/ui/review.hpp"
+#include "agentdesk/ui/utf8.hpp"
 #include "overlay_kit.hpp"
+#include "style_layouts.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -68,13 +70,6 @@ int agents_in_repo(App::State& s, const std::string& top, const std::string& mac
     return n;
 }
 
-std::string chord_in_layout(const App::State& s, std::string_view command) {
-    for (const auto& [chord, cmd] : s.keymap.layout_map())
-        if (cmd == command)
-            return ui::Keymap::format(chord);
-    return s.keymap.chord_for(command);
-}
-
 std::string with_chord(const std::string& label, const std::string& chord) {
     return chord.empty() ? label : label + "  " + chord;
 }
@@ -108,13 +103,11 @@ void draw_head_contents(App::State& s, ImVec2 pos, float w, float h) {
     float x = clear_of_traffic_lights(s, pos.x + px(10), pos.y, pos.y + h, px(12));
     const float bs = px(24);
     if (icon_button(s, "##rv-prev", kChevronLeft, ImVec2(x, cy - bs * 0.5f), bs, fpx(14),
-                    with_chord(tr("cmd.agent.prev"), s.keymap.chord_for("agent.prev")).c_str(),
-                    g_pal->dim))
+                    with_chord(tr("cmd.agent.prev"), s.keymap.chord_for("agent.prev")).c_str(), g_pal->dim))
         run_command(s, "agent.prev");
     x += bs + px(2);
     if (icon_button(s, "##rv-next", ui::icon::kChevronRight, ImVec2(x, cy - bs * 0.5f), bs, fpx(14),
-                    with_chord(tr("cmd.agent.next"), s.keymap.chord_for("agent.next")).c_str(),
-                    g_pal->dim))
+                    with_chord(tr("cmd.agent.next"), s.keymap.chord_for("agent.next")).c_str(), g_pal->dim))
         run_command(s, "agent.next");
     x += bs + px(10);
 
@@ -199,16 +192,10 @@ void draw_head(App::State& s, ImVec2 pos, float w, float h) {
 }
 
 // ---------------------------------------------------------------- the list of changed files
-struct ListClicks {
-    std::string select;
-};
-
-// Header (30): "CHANGES n" and the totals; rows of 26: letter, folder (dim) and name, counts.
-void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size, bool unreachable,
-                      ListClicks& out) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float hh = px(30);
-    const float cy = at.y + hh * 0.5f;
+// "CHANGES n" and, on the right, the totals or why there are none.
+void draw_change_head(App::State& s, ImDrawList* dl, const SidePanels& p, ImVec2 at, float w, float h,
+                      bool unreachable) {
+    const float cy = at.y + h * 0.5f;
     const std::string title =
         p.changes.empty()
             ? std::string(tr("review.changes"))
@@ -217,17 +204,14 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
     // characters, so a translated title is not cut inside one.
     float tx = at.x + px(14);
     for (std::size_t i = 0; i < title.size();) {
-        const auto lead = static_cast<unsigned char>(title[i]);
-        const std::size_t len = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
-        const std::string one = title.substr(i, len);
-        i += len;
+        const std::string one(ui::next_char(title, i));
         dl->AddText(s.fonts.ui_bold, fpx(11.5f), ImVec2(tx, cy - fpx(11.5f) * 0.6f), g_pal->dim, one.c_str());
         tx += s.fonts.ui_bold->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, one.c_str()).x + px(0.5f);
     }
     if (unreachable) {
         const char* u = tr("common.machine_unreachable");
         const float uw = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, u).x;
-        dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(at.x + size.x - px(14) - uw, cy - fpx(11.5f) * 0.6f),
+        dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(at.x + w - px(14) - uw, cy - fpx(11.5f) * 0.6f),
                     g_pal->needs_you, u);
     } else if (!p.changes.empty()) {
         int adds = 0, dels = 0;
@@ -235,7 +219,7 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
             adds += c.add;
             dels += c.del;
         }
-        float rx = at.x + size.x - px(14);
+        float rx = at.x + w - px(14);
         const std::string del = "\xE2\x88\x92" + std::to_string(dels);
         const std::string add = "+" + std::to_string(adds);
         rx -= s.fonts.ui_medium->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, del.c_str()).x;
@@ -245,20 +229,76 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
         dl->AddText(s.fonts.ui_medium, fpx(11.5f), ImVec2(rx, cy - fpx(11.5f) * 0.6f), g_pal->done,
                     add.c_str());
     }
+}
+
+// One file from `a` to `b`: its letter, its folder (dim) and name, its counts.
+void draw_change_row(App::State& s, ImDrawList* d, const SidePanels::Change& c, ImVec2 a, ImVec2 b, bool sel,
+                     bool hov) {
+    if (sel) {
+        d->AddRectFilled(a, b, tok::selected(g_pal->bg));
+        d->AddRectFilled(a, ImVec2(a.x + px(2), b.y), g_pal->focus);
+    } else if (hov) {
+        d->AddRectFilled(a, b, g_pal->hover);
+    }
+    const float ry = (a.y + b.y) * 0.5f;
+    const char letter[2] = {c.untracked ? '?' : c.letter, 0};
+    d->AddText(s.fonts.ui_bold, fpx(12), ImVec2(a.x + px(14), ry - fpx(12) * 0.6f),
+               c.untracked ? g_pal->dim : mark_color(c.letter), letter);
+    // Right: counts, or "binary" / "untracked".
+    float rx = b.x - px(14);
+    auto right_text = [&](const std::string& t, ImU32 col) {
+        if (t.empty())
+            return;
+        rx -= s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, t.c_str()).x;
+        d->AddText(s.fonts.ui, fpx(11.5f), ImVec2(rx, ry - fpx(11.5f) * 0.6f), col, t.c_str());
+        rx -= px(8);
+    };
+    if (c.binary) {
+        right_text(tr("review.binary"), g_pal->faint);
+    } else if (c.untracked) {
+        right_text(tr("review.untracked"), g_pal->faint);
+    } else {
+        right_text(c.del > 0 ? "\xE2\x88\x92" + std::to_string(c.del) : std::string(), g_pal->needs_you);
+        right_text(c.add > 0 ? "+" + std::to_string(c.add) : std::string(), g_pal->done);
+    }
+    // Path: shortened in the middle (the root folder and the file name stay); the folder part dim.
+    const float px0 = a.x + px(14) + px(18);
+    const float room = std::max(0.0f, rx - px0 - px(4));
+    ImFont* font = s.fonts.ui;
+    const float fs = fpx(12.5f);
+    const std::string shown = rv::middle_ellipsis(c.path, room, [&](std::string_view t) {
+        return font->CalcTextSizeA(fs, FLT_MAX, 0, t.data(), t.data() + t.size()).x;
+    });
+    const auto slash = shown.find_last_of('/');
+    const std::string dir = slash == std::string::npos ? std::string() : shown.substr(0, slash + 1);
+    const std::string file = slash == std::string::npos ? shown : shown.substr(slash + 1);
+    float x = px0;
+    if (!dir.empty()) {
+        d->AddText(s.fonts.ui, fs, ImVec2(x, ry - fs * 0.6f), g_pal->dim, dir.c_str());
+        x += s.fonts.ui->CalcTextSizeA(fs, FLT_MAX, 0, dir.c_str()).x;
+    }
+    d->AddText(s.fonts.ui, fs, ImVec2(x, ry - fs * 0.6f), g_pal->text, file.c_str());
+}
+
+// A header (30) and a row of 26 for each file. Returns the path of the one clicked.
+std::string draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size, bool unreachable) {
+    std::string picked;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float hh = px(30);
+    draw_change_head(s, dl, p, at, size.x, hh, unreachable);
     const ImVec2 body(at.x, at.y + hh);
     const ImVec2 body_size(size.x, std::max(px(10), size.y - hh));
     if (p.changes.empty()) {
-        const char* note = nullptr;
         if (!p.changes_error.empty())
-            return;  // the caller shows the error card
+            return picked;  // the caller shows the error card
         if (p.repo_top.empty() || p.changes_loading) {
             draw_skeleton_rows(dl, ImVec2(body.x + px(14), body.y + px(13)), body_size.x - px(28),
                                {0.70f, 0.50f, 0.60f, 0.45f}, px(26), px(8));
-            return;
+            return picked;
         }
-        note = tr("common.no_uncommitted_changes");
-        dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(body.x + px(14), body.y + px(6)), g_pal->faint, note);
-        return;
+        dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(body.x + px(14), body.y + px(6)), g_pal->faint,
+                    tr("common.no_uncommitted_changes"));
+        return picked;
     }
     ImGui::SetCursorScreenPos(body);
     ImGui::BeginChild("##rv-list", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
@@ -275,53 +315,9 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
         const bool sel = c.path == p.open_diff;
         if (sel && scroll_to_open)
             ImGui::SetScrollHereY(0.5f);
-        const ImVec2 b(a.x + rw, a.y + rh);
-        if (sel) {
-            d->AddRectFilled(a, b, tok::selected(g_pal->bg));
-            d->AddRectFilled(a, ImVec2(a.x + px(2), b.y), g_pal->focus);
-        } else if (hov) {
-            d->AddRectFilled(a, b, g_pal->hover);
-        }
         if (clicked)
-            out.select = c.path;
-        const float ry = a.y + rh * 0.5f;
-        const char letter[2] = {c.untracked ? '?' : c.letter, 0};
-        d->AddText(s.fonts.ui_bold, fpx(12), ImVec2(a.x + px(14), ry - fpx(12) * 0.6f),
-                   c.untracked ? g_pal->dim : mark_color(c.letter), letter);
-        // Right: counts, or "binary" / "untracked".
-        float rx = a.x + rw - px(14);
-        auto right_text = [&](const std::string& t, ImU32 col) {
-            if (t.empty())
-                return;
-            rx -= s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, t.c_str()).x;
-            d->AddText(s.fonts.ui, fpx(11.5f), ImVec2(rx, ry - fpx(11.5f) * 0.6f), col, t.c_str());
-            rx -= px(8);
-        };
-        if (c.binary) {
-            right_text(tr("review.binary"), g_pal->faint);
-        } else if (c.untracked) {
-            right_text(tr("review.untracked"), g_pal->faint);
-        } else {
-            right_text(c.del > 0 ? "\xE2\x88\x92" + std::to_string(c.del) : std::string(), g_pal->needs_you);
-            right_text(c.add > 0 ? "+" + std::to_string(c.add) : std::string(), g_pal->done);
-        }
-        // Path: shortened in the middle (the root folder and the file name stay); the folder part dim.
-        const float px0 = a.x + px(14) + px(18);
-        const float room = std::max(0.0f, rx - px0 - px(4));
-        ImFont* font = s.fonts.ui;
-        const float fs = fpx(12.5f);
-        const std::string shown = rv::middle_ellipsis(c.path, room, [&](std::string_view t) {
-            return font->CalcTextSizeA(fs, FLT_MAX, 0, t.data(), t.data() + t.size()).x;
-        });
-        const auto slash = shown.find_last_of('/');
-        const std::string dir = slash == std::string::npos ? std::string() : shown.substr(0, slash + 1);
-        const std::string file = slash == std::string::npos ? shown : shown.substr(slash + 1);
-        float x = px0;
-        if (!dir.empty()) {
-            d->AddText(s.fonts.ui, fs, ImVec2(x, ry - fs * 0.6f), g_pal->dim, dir.c_str());
-            x += s.fonts.ui->CalcTextSizeA(fs, FLT_MAX, 0, dir.c_str()).x;
-        }
-        d->AddText(s.fonts.ui, fs, ImVec2(x, ry - fs * 0.6f), g_pal->text, file.c_str());
+            picked = c.path;
+        draw_change_row(s, d, c, a, ImVec2(a.x + rw, a.y + rh), sel, hov);
         if (hov)
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
@@ -332,15 +328,87 @@ void draw_change_list(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size
                    tr("review.more_files"));
     }
     ImGui::EndChild();
+    return picked;
 }
 
 // ---------------------------------------------------------------- the diff
-// Title (30): the file and < > for the previous / next file. Rows: line number (faint), the +/-
-// mark, the text in the terminal font at 12 (17 high); no wrapping, scrolls sideways.
+// Title: the file and < > for the previous / next file, `h` high.
+void draw_diff_head(App::State& s, ImDrawList* dl, const SidePanels& p, ImVec2 at, float w, float h) {
+    const float cy = at.y + h * 0.5f;
+    dl->AddLine(ImVec2(at.x, at.y + h), ImVec2(at.x + w, at.y + h), g_pal->border);
+    const float bs = px(22);
+    const float bx = at.x + w - px(10) - bs * 2 - px(2);
+    if (!p.changes.empty()) {
+        if (icon_button(s, "##rv-fprev", kChevronLeft, ImVec2(bx, cy - bs * 0.5f), bs, fpx(13),
+                        with_chord(tr("review.prev_file"), style_chord_for(s, "review.prev_file")).c_str(),
+                        g_pal->dim))
+            run_command(s, "review.prev_file");
+        if (icon_button(s, "##rv-fnext", ui::icon::kChevronRight, ImVec2(bx + bs + px(2), cy - bs * 0.5f), bs,
+                        fpx(13),
+                        with_chord(tr("review.next_file"), style_chord_for(s, "review.next_file")).c_str(),
+                        g_pal->dim))
+            run_command(s, "review.next_file");
+    }
+    if (!p.open_diff.empty())
+        text_clipped(dl, s.fonts.ui_medium, fpx(12.5f), ImVec2(at.x + px(14), cy - fpx(12.5f) * 0.6f),
+                     g_pal->text, p.open_diff, bx - at.x - px(24));
+}
+
+// What to say when there are no rows to show; "" says nothing.
+std::string no_diff_text(const SidePanels& p) {
+    const SidePanels::Change* open = nullptr;
+    for (const auto& c : p.changes)
+        if (c.path == p.open_diff)
+            open = &c;
+    if (open != nullptr && open->binary)
+        return tr("review.binary_no_preview");
+    if (p.diff_message.empty() && !p.changes.empty() && p.open_diff.empty())
+        return tr("review.select_file");
+    return p.diff_message;
+}
+
+// The columns of the rows, from a row's left edge: as wide as the longest number of the diff needs.
+struct DiffColumns {
+    float num_w = 0;   // the line numbers
+    float text_x = 0;  // the text, after the number and the mark
+};
+
+// One row from `a` to `b`, its text at `ty`: line number (faint), the +/- mark, the text.
+void draw_diff_row(App::State& s, ImDrawList* d, const SidePanels::DiffRow& r, const DiffColumns& cols,
+                   ImVec2 a, ImVec2 b, float ty) {
+    const float fs = fpx(12);
+    if (r.kind == SidePanels::DiffRow::kHunk) {
+        d->AddRectFilled(a, b, alpha(g_pal->info, 0x18));
+        d->AddText(s.fonts.mono, fs, ImVec2(a.x + px(14), ty), g_pal->dim, r.text.c_str());
+        return;
+    }
+    const char* mark = nullptr;
+    ImU32 mark_col = 0;
+    if (r.kind == SidePanels::DiffRow::kAdd) {
+        d->AddRectFilled(a, b, alpha(g_pal->done, 0x1F));
+        mark = "+";
+        mark_col = g_pal->done;
+    } else if (r.kind == SidePanels::DiffRow::kDel) {
+        d->AddRectFilled(a, b, alpha(g_pal->needs_you, 0x1F));
+        mark = "\xE2\x88\x92";
+        mark_col = g_pal->needs_you;
+    }
+    if (r.kind != SidePanels::DiffRow::kOther && r.number > 0) {
+        const std::string n = std::to_string(r.number);
+        const float nw = s.fonts.mono->CalcTextSizeA(fs, FLT_MAX, 0, n.c_str()).x;
+        d->AddText(s.fonts.mono, fs, ImVec2(a.x + px(6) + cols.num_w - px(6) - nw, ty), g_pal->faint,
+                   n.c_str());
+    }
+    if (mark != nullptr)
+        d->AddText(s.fonts.mono, fs, ImVec2(a.x + px(6) + cols.num_w + px(6), ty), mark_col, mark);
+    d->AddText(s.fonts.mono, fs, ImVec2(a.x + cols.text_x, ty),
+               r.kind == SidePanels::DiffRow::kOther ? g_pal->dim : g_pal->text, r.text.c_str());
+}
+
+// A title (30), then the rows in the terminal font at 12 (17 high); no wrapping, scrolls sideways.
 void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float hh = px(30);
-    const float cy = at.y + hh * 0.5f;
     if (p.changes.empty() && !p.repo_top.empty() && !p.changes_loading && p.changes_error.empty()) {
         // Nothing changed: the "all done" drawing and one line, no file title.
         StateCard card;
@@ -351,36 +419,12 @@ void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) 
         draw_state_card(s, at, size, card);
         return;
     }
-    dl->AddLine(ImVec2(at.x, at.y + hh), ImVec2(at.x + size.x, at.y + hh), g_pal->border);
-    const float bs = px(22);
-    const float bx = at.x + size.x - px(10) - bs * 2 - px(2);
-    if (!p.changes.empty()) {
-        if (icon_button(s, "##rv-fprev", kChevronLeft, ImVec2(bx, cy - bs * 0.5f), bs, fpx(13),
-                        with_chord(tr("review.prev_file"), chord_in_layout(s, "review.prev_file")).c_str(),
-                        g_pal->dim))
-            run_command(s, "review.prev_file");
-        if (icon_button(s, "##rv-fnext", ui::icon::kChevronRight, ImVec2(bx + bs + px(2), cy - bs * 0.5f), bs,
-                        fpx(13),
-                        with_chord(tr("review.next_file"), chord_in_layout(s, "review.next_file")).c_str(),
-                        g_pal->dim))
-            run_command(s, "review.next_file");
-    }
-    if (!p.open_diff.empty())
-        text_clipped(dl, s.fonts.ui_medium, fpx(12.5f), ImVec2(at.x + px(14), cy - fpx(12.5f) * 0.6f),
-                     g_pal->text, p.open_diff, bx - at.x - px(24));
+    draw_diff_head(s, dl, p, at, size.x, hh);
     const ImVec2 body(at.x, at.y + hh + 1);
     const ImVec2 body_size(size.x, std::max(px(10), size.y - hh - 1));
     // Nothing to show: say why.
-    const SidePanels::Change* open = nullptr;
-    for (const auto& c : p.changes)
-        if (c.path == p.open_diff)
-            open = &c;
     if (p.diff.empty()) {
-        std::string msg = p.diff_message;
-        if (open != nullptr && open->binary)
-            msg = tr("review.binary_no_preview");
-        else if (msg.empty() && !p.changes.empty())
-            msg = p.open_diff.empty() ? tr("review.select_file") : "";
+        const std::string msg = no_diff_text(p);
         if (!msg.empty())
             dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(body.x + px(14), body.y + px(10)), g_pal->faint,
                         msg.c_str());
@@ -399,11 +443,12 @@ void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) 
         max_no = std::max(max_no, r.number);
         longest = std::max(longest, rv::display_width(r.text));
     }
-    const float num_w = std::max(px(44), static_cast<float>(std::to_string(max_no).size()) * cw + px(16));
-    const float text_x = px(6) + num_w + px(6) + cw + px(6);
+    DiffColumns cols;
+    cols.num_w = std::max(px(44), static_cast<float>(std::to_string(max_no).size()) * cw + px(16));
+    cols.text_x = px(6) + cols.num_w + px(6) + cw + px(6);
     const bool truncated = p.diff.size() >= 1500;
     const int rows = static_cast<int>(p.diff.size()) + (truncated ? 1 : 0);
-    const float width = std::max(body_size.x, text_x + static_cast<float>(longest + 2) * cw);
+    const float width = std::max(body_size.x, cols.text_x + static_cast<float>(longest + 2) * cw);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGuiListClipper clip;
     clip.Begin(rows, rh);
@@ -418,33 +463,7 @@ void draw_diff_view(App::State& s, const SidePanels& p, ImVec2 at, ImVec2 size) 
                            tr("review.diff_truncated"));
                 continue;
             }
-            const auto& r = p.diff[static_cast<std::size_t>(i)];
-            if (r.kind == SidePanels::DiffRow::kHunk) {
-                d->AddRectFilled(a, b, alpha(g_pal->info, 0x18));
-                d->AddText(s.fonts.mono, fs, ImVec2(a.x + px(14), ty), g_pal->dim, r.text.c_str());
-                continue;
-            }
-            const char* mark = nullptr;
-            ImU32 mark_col = 0;
-            if (r.kind == SidePanels::DiffRow::kAdd) {
-                d->AddRectFilled(a, b, alpha(g_pal->done, 0x1F));
-                mark = "+";
-                mark_col = g_pal->done;
-            } else if (r.kind == SidePanels::DiffRow::kDel) {
-                d->AddRectFilled(a, b, alpha(g_pal->needs_you, 0x1F));
-                mark = "\xE2\x88\x92";
-                mark_col = g_pal->needs_you;
-            }
-            if (r.kind != SidePanels::DiffRow::kOther && r.number > 0) {
-                const std::string n = std::to_string(r.number);
-                const float nw = s.fonts.mono->CalcTextSizeA(fs, FLT_MAX, 0, n.c_str()).x;
-                d->AddText(s.fonts.mono, fs, ImVec2(a.x + px(6) + num_w - px(6) - nw, ty), g_pal->faint,
-                           n.c_str());
-            }
-            if (mark != nullptr)
-                d->AddText(s.fonts.mono, fs, ImVec2(a.x + px(6) + num_w + px(6), ty), mark_col, mark);
-            d->AddText(s.fonts.mono, fs, ImVec2(a.x + text_x, ty),
-                       r.kind == SidePanels::DiffRow::kOther ? g_pal->dim : g_pal->text, r.text.c_str());
+            draw_diff_row(s, d, p.diff[static_cast<std::size_t>(i)], cols, a, b, ty);
         }
     }
     ImGui::PopStyleVar();
@@ -473,7 +492,7 @@ void draw_changes(App::State& s, ImVec2 pos, ImVec2 size) {
     ImGui::BeginChild(
         "##rv-changes", size, ImGuiChildFlags_None,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-    ListClicks clicks;
+    std::string picked;
     {
         std::unique_lock lock(p.mutex);
         if (p.not_repo) {
@@ -501,7 +520,7 @@ void draw_changes(App::State& s, ImVec2 pos, ImVec2 size) {
         }
         const rv::Split split = rv::review_split(size.x, size.y, g_scale, s.review.list_size);
         auto at = [&](const rv::Rect& r) { return ImVec2(pos.x + r.x, pos.y + r.y); };
-        draw_change_list(s, p, at(split.list), ImVec2(split.list.w, split.list.h), unreachable, clicks);
+        picked = draw_change_list(s, p, at(split.list), ImVec2(split.list.w, split.list.h), unreachable);
         draw_diff_view(s, p, at(split.diff), ImVec2(split.diff.w, split.diff.h));
         s.review.shown_diff = p.open_diff;
         // The splitter: a 1 px line in a 6 px handle the person can drag.
@@ -529,8 +548,8 @@ void draw_changes(App::State& s, ImVec2 pos, ImVec2 size) {
         }
     }
     ImGui::EndChild();
-    if (!clicks.select.empty())
-        p.select_change(clicks.select);
+    if (!picked.empty())
+        p.select_change(picked);
 }
 
 // ---------------------------------------------------------------- review-commit (88 px)

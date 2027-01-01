@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "agentdesk/platform/text.hpp"
 #include "agentdesk/ui/i18n.hpp"
 
 namespace agentdesk::ui::pair {
@@ -211,14 +212,6 @@ std::string headline(const Result& r, std::string_view left_name, std::string_vi
     return i18n::trf("pair.headline.won", {who, format_duration(r.margin_ms)});
 }
 
-std::string changes_text(int files, int added, int removed) {
-    if (files < 0)
-        return i18n::tr("pair.changes.reading");
-    if (files == 0)
-        return i18n::tr("pair.changes.none");
-    return i18n::trnf("pair.changes", files, {std::to_string(added), std::to_string(removed)});
-}
-
 // ---------------------------------------------------------------- setup
 std::string branch_name(std::string_view program, Side s, std::string_view stamp) {
     std::string p;
@@ -239,18 +232,12 @@ std::string stamp_of(int month, int day, int hour, int minute) {
 }
 
 namespace {
-std::string lower(std::string_view s) {
-    std::string out;
-    for (const char c : s)
-        out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 // The first profile whose id or name holds `word` (case aside).
 std::string find_profile(const std::vector<std::pair<std::string, std::string>>& profiles,
                          std::string_view word) {
     for (const auto& [id, name] : profiles)
-        if (lower(id).find(word) != std::string::npos || lower(name).find(word) != std::string::npos)
+        if (platform::ascii_lower(id).find(word) != std::string::npos ||
+            platform::ascii_lower(name).find(word) != std::string::npos)
             return id;
     return {};
 }
@@ -289,7 +276,7 @@ std::optional<Target> parse_target(std::string_view arg) {
 const std::vector<std::string>& command_names() {
     static const std::vector<std::string> k = {"pair.toggle", "pair.start",  "pair.send",  "pair.prompt",
                                                "pair.swap",   "pair.repair", "pair.close", "pair.keep",
-                                               "common.review", "pair.dismiss"};
+                                               "pair.review", "pair.dismiss"};
     return k;
 }
 

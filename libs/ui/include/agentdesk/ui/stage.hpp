@@ -114,8 +114,6 @@ std::string auto_switch_target(const AutoSwitch& in, const std::vector<std::stri
 float content_width(int count, float thumb_w, float gap);
 // `scroll` kept between 0 and what is left over past `view_w`.
 float clamp_scroll(float scroll, float content_w, float view_w);
-// The scroll that brings thumbnail `index` fully into view, moving as little as possible.
-float scroll_to_show(float scroll, int index, float thumb_w, float gap, float view_w);
 
 // ---------------------------------------------------------------- the needs-you glow
 // How strongly a thumbnail that needs you glows (0..1), `ms` after it started: a soft pulse for

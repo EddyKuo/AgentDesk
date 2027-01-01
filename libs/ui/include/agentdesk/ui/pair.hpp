@@ -115,8 +115,6 @@ private:
 std::string format_duration(long long ms);
 // The strip's headline: "<left> finished first, 12s ahead", "<right> ..." or "A dead heat".
 std::string headline(const Result& r, std::string_view left_name, std::string_view right_name);
-// "3 files  +42 -7", "1 file  +3 -0", "No changes"; files < 0: "Reading changes...".
-std::string changes_text(int files, int added, int removed);
 
 // ---------------------------------------------------------------- setup
 // The branch a side's worktree gets: "pair/<stamp>-<program>-<a|b>". `stamp` is the start time as

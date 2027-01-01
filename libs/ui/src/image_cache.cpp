@@ -2,26 +2,16 @@
 #include "agentdesk/ui/image_cache.hpp"
 
 #include <cstring>
-#include <fstream>
-#include <sstream>
 #include <vector>
 
 #include <lunasvg/lunasvg.h>
 
+#include "agentdesk/platform/file_bytes.hpp"
 #include "agentdesk/ui/imgui_adapter.hpp"
 
 namespace agentdesk::ui {
 
 namespace {
-
-std::string read_file(const std::filesystem::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    if (!in)
-        return {};
-    std::stringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
-}
 
 // Premultiplied ARGB (lunasvg) to straight RGBA (ImGui).
 std::unique_ptr<unsigned char[]> to_rgba(const lunasvg::Bitmap& b) {
@@ -85,7 +75,7 @@ ImageCache::Image ImageCache::svg(const std::filesystem::path& file, int w, int 
     const auto key = std::make_tuple(file.wstring(), w, h, mono);
     if (const auto it = entries_.find(key); it != entries_.end())
         return it->second.image;
-    std::string text = read_file(file);
+    std::string text = platform::read_file(file);
     if (text.empty()) {
         entries_[key] = Entry{};
         return {};

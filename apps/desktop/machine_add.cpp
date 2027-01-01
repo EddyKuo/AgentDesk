@@ -95,7 +95,7 @@ void SshConfigReader::read(const std::filesystem::path& file, int depth) {
             ++k;
         if (k == 0)
             continue;
-        const std::string key = ascii_lower(line.substr(0, k));
+        const std::string key = platform::ascii_lower(line.substr(0, k));
         std::size_t v = k;
         while (v < line.size() && std::isspace(static_cast<unsigned char>(line[v])))
             ++v;
@@ -232,7 +232,7 @@ void follow_pending_adds(App::State& s) {
                     why = r.host->last_error();
         }
         if (!why.empty()) {
-            const std::string low = ascii_lower(why);
+            const std::string low = platform::ascii_lower(why);
             const bool answer =
                 low.find("password") != std::string::npos || low.find("passphrase") != std::string::npos ||
                 low.find("host key") != std::string::npos ||

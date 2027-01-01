@@ -5,19 +5,20 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
+#include <bitset>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <limits>
-#include <set>
 #include <tuple>
 
+#include "agentdesk/platform/text.hpp"
 #include "agentdesk/ui/clipboard.hpp"
 #include "agentdesk/ui/i18n.hpp"
 #include "agentdesk/ui/imgui_adapter.hpp"
 #include "agentdesk/ui/keyboard.hpp"
 #include "agentdesk/ui/sprites.hpp"
+#include "agentdesk/ui/utf8.hpp"
 #include "keyboard_os.hpp"
 
 namespace agentdesk::ui {
@@ -32,13 +33,13 @@ constexpr auto kDragScrollEvery = std::chrono::milliseconds(50);
 // A Ctrl+hover link may span soft-wrapped lines; look at most this many lines up and down.
 constexpr int kMaxLinkWrapLines = 8;
 
-constexpr std::array<ImGuiKey, 26> kNamedKeys = {
+constexpr std::array<ImGuiKey, 27> kNamedKeys = {
     ImGuiKey_Enter,   ImGuiKey_KeypadEnter, ImGuiKey_Tab,       ImGuiKey_Backspace,  ImGuiKey_Escape,
     ImGuiKey_UpArrow, ImGuiKey_DownArrow,   ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_Insert,
     ImGuiKey_Delete,  ImGuiKey_Home,        ImGuiKey_End,       ImGuiKey_PageUp,     ImGuiKey_PageDown,
     ImGuiKey_F1,      ImGuiKey_F2,          ImGuiKey_F3,        ImGuiKey_F4,         ImGuiKey_F5,
     ImGuiKey_F6,      ImGuiKey_F7,          ImGuiKey_F8,        ImGuiKey_F9,         ImGuiKey_F10,
-    ImGuiKey_F11,
+    ImGuiKey_F11,     ImGuiKey_F12,
 };
 
 ImU32 to_color(const terminal::Rgb& c) {
@@ -94,28 +95,12 @@ CellColors colors_of(const terminal::Cell& cell, const TerminalTheme& theme) {
     return out;
 }
 
-char32_t next_cp(const std::string& s, std::size_t& i) {
-    const auto b0 = static_cast<unsigned char>(s[i]);
-    const std::size_t len = b0 < 0x80 ? 1 : (b0 & 0xE0) == 0xC0 ? 2 : (b0 & 0xF0) == 0xE0 ? 3 : 4;
-    char32_t cp = len == 1 ? b0 : len == 2 ? (b0 & 0x1Fu) : len == 3 ? (b0 & 0x0Fu) : (b0 & 0x07u);
-    for (std::size_t m = 1; m < len && i + m < s.size(); ++m)
-        cp = (cp << 6) | (static_cast<unsigned char>(s[i + m]) & 0x3Fu);
-    i += len;
-    return cp;
-}
-
 // Cells taken by s[0, bytes).
 int columns_of(const std::string& s, std::size_t bytes) {
     int cols = 0;
     for (std::size_t i = 0; i < std::min(bytes, s.size());)
         cols += is_wide_codepoint(next_cp(s, i)) ? 2 : 1;
     return cols;
-}
-
-std::string lower_ascii(std::string s) {
-    for (char& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
 }
 
 bool is_word_char(char32_t c) {
@@ -384,6 +369,31 @@ ScrollbarGeom scrollbar_geom(const ImVec2& origin, const ImVec2& area_max, float
 }
 
 }  // namespace
+
+// The mouse in one frame: where it is and who gets it.
+struct TerminalView::Pointer {
+    bool hovered = false;      // over the terminal
+    bool clicked = false;      // the left button went down on it in this frame
+    bool for_program = false;  // the program reads it
+    CellPos cell;              // the cell under it, or the nearest one
+    bool on_link = false;      // Ctrl held over a link
+    bool link_clicked = false;
+    ScrollbarGeom bar;
+};
+
+// The keyboard in one frame.
+struct TerminalView::Keys {
+    const char* str_id = nullptr;               // of the grid, which owns the keys
+    Modifiers mods;                             // as the program gets them
+    ImGuiKeyChord held = 0;                     // as the keymap names them
+    std::bitset<ImGuiKey_NamedKey_COUNT> used;  // did something here or in the app: not for the program
+
+    void use(ImGuiKey key) { used.set(static_cast<std::size_t>(key - ImGuiKey_NamedKey_BEGIN)); }
+    [[nodiscard]] bool pressed(ImGuiKey key) const {
+        return !used.test(static_cast<std::size_t>(key - ImGuiKey_NamedKey_BEGIN)) &&
+               adapter::key_pressed_owned(key, str_id);
+    }
+};
 
 // Looks for a URL or file path under (mouse_line, mouse_col) in the text of lines [first, last]
 // joined together, and on success stores it in `h`. A link across several lines counts only when
@@ -736,88 +746,95 @@ void TerminalView::run_command(const std::string& cmd, TerminalSource& source,
 void TerminalView::handle_keyboard(const char* str_id, TerminalSource& source,
                                    const terminal::ScreenSnapshot& snap) {
     const ImGuiIO& io = ImGui::GetIO();
-    const Modifiers mods = terminal_modifiers(io);
-    const bool alt_gr = keyboard_os::is_alt_gr(mods);
     const bool command = keyboard_os::app_only_modifier(io);
-    const ImGuiKeyChord held = held_chord(Modifiers{io.KeyCtrl, io.KeyShift, io.KeyAlt});
+    Keys keys;
+    keys.str_id = str_id;
+    keys.mods = terminal_modifiers(io);
+    keys.held = held_chord(Modifiers{io.KeyCtrl, io.KeyShift, io.KeyAlt});
+    run_bound_keys(keys, source, snap);
 
-    // Bound chords first: global ones go to the app, terminal ones run here. Neither reaches
-    // the program.
-    std::set<int> consumed;
-    if (keymap != nullptr && held != 0) {
-        for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
-            const auto key = static_cast<ImGuiKey>(k);
-            if (is_modifier_key(key) || !adapter::key_pressed_owned(key, str_id))
-                continue;
-            const auto chord = static_cast<ImGuiKeyChord>(held | key);
-            // The terminal section wins over the global one.
-            if (const auto t = keymap->terminal(chord)) {
-                if (*t != "terminal") {  // "terminal": the program gets the key
-                    run_command(*t, source, snap);
-                    consumed.insert(k);
-                }
-            } else if (const auto g = keymap->global(chord)) {
-                commands_.push_back(*g);
-                consumed.insert(k);
-            }
-        }
-    } else if (keymap != nullptr) {
+    // Ctrl+C copies when something is selected, otherwise it is an interrupt for the program.
+    // (macOS: Cmd+C copies through keys.json; Control+C is always the interrupt.)
+    if (!command && !held_has_super(keys.held) && keys.pressed(ImGuiKey_C) &&
+        classify_clipboard_chord(ImGuiKey_C, keys.mods, has_selection()) == ClipboardAction::kCopy) {
+        copy_selection(snap);
+        clear_selection();
+        keys.use(ImGuiKey_C);
+    }
+    if (!command)  // an unbound Cmd chord: nothing for the program
+        send_typed(keys, source);
+}
+
+// Bound chords first: global ones go to the app, terminal ones run here. Neither reaches
+// the program.
+void TerminalView::run_bound_keys(Keys& keys, TerminalSource& source, const terminal::ScreenSnapshot& snap) {
+    if (keymap == nullptr)
+        return;
+    if (keys.held == 0) {
         // Unmodified function keys bound for the window (F2 rename; F8 in the Review layout).
         // Unbound ones still go to the program.
         for (int f = ImGuiKey_F1; f <= ImGuiKey_F12; ++f) {
             const auto key = static_cast<ImGuiKey>(f);
-            if (!adapter::key_pressed_owned(key, str_id))
+            if (!keys.pressed(key))
                 continue;
             if (const auto g = keymap->global(key)) {
                 commands_.push_back(*g);
-                consumed.insert(key);
+                keys.use(key);
             }
         }
+        return;
     }
-
-    // Ctrl+C copies when something is selected, otherwise it is an interrupt for the program.
-    // (macOS: Cmd+C copies through keys.json; Control+C is always the interrupt.)
-    if (!command && !held_has_super(held) && !consumed.contains(ImGuiKey_C) &&
-        adapter::key_pressed_owned(ImGuiKey_C, str_id) &&
-        classify_clipboard_chord(ImGuiKey_C, mods, has_selection()) == ClipboardAction::kCopy) {
-        copy_selection(snap);
-        clear_selection();
-        consumed.insert(ImGuiKey_C);
+    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
+        const auto key = static_cast<ImGuiKey>(k);
+        if (is_modifier_key(key) || !keys.pressed(key))
+            continue;
+        const auto chord = static_cast<ImGuiKeyChord>(keys.held | key);
+        // The terminal section wins over the global one.
+        if (const auto t = keymap->terminal(chord)) {
+            if (*t != "terminal") {  // "terminal": the program gets the key
+                run_command(*t, source, snap);
+                keys.use(key);
+            }
+        } else if (const auto g = keymap->global(chord)) {
+            commands_.push_back(*g);
+            keys.use(key);
+        }
     }
+}
 
+void TerminalView::send_typed(const Keys& keys, TerminalSource& source) {
+    const Modifiers& mods = keys.mods;
+    const bool alt_gr = keyboard_os::is_alt_gr(mods);
     // Anything typed for the program scrolls back to the live screen and clears a selection.
-    auto send_typed = [&](host::InputEvent input) {
+    auto send = [&](host::InputEvent input) {
         scroll_offset_ = 0;
         clear_selection();
         source.send(std::move(input));
     };
-    if (command)
-        return;  // an unbound Cmd chord: nothing for the program
     for (const ImGuiKey key : kNamedKeys) {
-        if (consumed.contains(key) || !adapter::key_pressed_owned(key, str_id))
+        if (!keys.pressed(key))
             continue;
         if (const auto mapped = map_named_key(key))
-            send_typed(host::KeyInput{*mapped, to_terminal_mods(mods)});
+            send(host::KeyInput{*mapped, to_terminal_mods(mods)});
     }
-    if (!consumed.contains(ImGuiKey_F12) && adapter::key_pressed_owned(ImGuiKey_F12, str_id))
-        send_typed(host::KeyInput{terminal::Key::kF12, to_terminal_mods(mods)});
 
     // Ctrl/Alt chords (Ctrl+C without selection lands here as an interrupt byte).
     if ((mods.ctrl || mods.alt) && !alt_gr) {
         for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
             const auto key = static_cast<ImGuiKey>(k);
             const auto ch = chord_char(key);
-            if (!ch || consumed.contains(k) || !adapter::key_pressed_owned(key, str_id))
+            if (!ch || !keys.pressed(key))
                 continue;
-            send_typed(host::TextInput{std::u32string(1, *ch), to_terminal_mods(mods)});
+            send(host::TextInput{std::u32string(1, *ch), to_terminal_mods(mods)});
         }
     }
 
     // Printable text (including committed IME strings) only from the character queue.
     if (!mods.ctrl || alt_gr) {
+        const ImGuiIO& io = ImGui::GetIO();
         auto text = printable_from_queue(io.InputQueueCharacters.Data, io.InputQueueCharacters.Size);
         if (!text.empty())
-            send_typed(host::TextInput{std::move(text), terminal::kModNone});
+            send(host::TextInput{std::move(text), terminal::kModNone});
     }
 }
 
@@ -893,7 +910,7 @@ void TerminalView::draw_context_menu(TerminalSource& source, const terminal::Scr
 
 void TerminalView::update_search(const std::vector<HistoryLineText>* hist,
                                  const terminal::ScreenSnapshot& snap) {
-    const std::string query = lower_ascii(search_buf_);
+    const std::string query = platform::ascii_lower(search_buf_);
     const std::size_t hist_n = hist != nullptr ? hist->size() : 0;
     if (query == search_query_ && hist_n == search_lines_seen_ && snap.seq == search_screen_seq_)
         return;
@@ -907,7 +924,7 @@ void TerminalView::update_search(const std::vector<HistoryLineText>* hist,
         return;
     }
     auto scan = [&](int line, const std::string& text) {
-        const std::string low = lower_ascii(text);
+        const std::string low = platform::ascii_lower(text);
         for (std::size_t pos = low.find(query); pos != std::string::npos; pos = low.find(query, pos + 1)) {
             const int col = columns_of(text, pos);
             const int len = columns_of(text.substr(pos, query.size()), query.size());
@@ -1272,15 +1289,8 @@ std::vector<std::optional<std::uint32_t>> drawn_backgrounds(const terminal::Scre
     return out;
 }
 
-bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSet& fonts,
-                        bool request_focus) {
-    const auto snap_ptr = source.snapshot();
-    if (!snap_ptr)
-        return false;
-    const terminal::ScreenSnapshot& snap = *snap_ptr;
-    drawn_in_ = ImGui::GetFrameCount();
-
-    ImGui::PushFont(fonts.mono, fonts.mono_size);
+// The font is pushed already. Also asks for the size that fits the room there is.
+TerminalView::Frame TerminalView::begin_frame(TerminalSource& source, const terminal::ScreenSnapshot& snap) {
     Frame f;
     f.font = ImGui::GetFont();
     f.font_size = ImGui::GetFontSize();
@@ -1300,35 +1310,23 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     f.origin = ImGui::GetCursorScreenPos();
     f.area_max =
         ImVec2(f.origin.x + std::max(avail.x, f.cell_w * 2), f.origin.y + std::max(avail.y, f.cell_h));
-    const auto item = adapter::grid_item(str_id, f.origin, f.area_max, request_focus || refocus_);
-    refocus_ = false;
-    if (!item.visible) {
-        ImGui::PopFont();
-        return false;
-    }
+    return f;
+}
 
-    const GridSize grid{snap.rows, snap.cols};
-    const ImGuiIO& io = ImGui::GetIO();
-    hovered_ = item.hovered;
-    hist_ = source.history();
+void TerminalView::run_requests(TerminalSource& source, const terminal::ScreenSnapshot& snap) {
     for (auto& c : std::exchange(requested_, {}))
         run_command(c, source, snap);
     for (auto& paths : std::exchange(dropped_, {})) {
         if (source.can_input())
             paste_paths(source, paths);
     }
+}
 
-    // The program turned mouse reporting on; Shift keeps the mouse for AgentDesk.
-    const bool report_mouse = snap.mouse != terminal::MouseMode::kNone && !io.KeyShift && scroll_offset_ == 0;
-    scroll_with_wheel(source, snap, item.hovered, report_mouse);
-
-    // History window: combined lines = fetched history (oldest first) + screen rows.
-    const auto hist = hist_;
-    const Lines lines{hist.get(), &snap};
+void TerminalView::place_lines(Frame& f, const Lines& lines) {
     f.available = lines.available();
-    scroll_offset_ = std::min(scroll_offset_, f.available + snap.rows);  // a little past: fetch more
+    scroll_offset_ = std::min(scroll_offset_, f.available + lines.snap->rows);  // a little past: fetch more
     if (search_open_)
-        update_search(hist.get(), snap);
+        update_search(lines.hist, *lines.snap);
     if (jump_to_match_ && match_index_ >= 0 && match_index_ < static_cast<int>(matches_.size())) {
         jump_to_match_ = false;
         const int line = matches_[static_cast<std::size_t>(match_index_)].line;
@@ -1337,48 +1335,58 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     }
     f.offset = std::min(scroll_offset_, f.available);
     f.top = f.available - f.offset;
-    const CellPos mouse_cell =
-        cell_at(io.MousePos.x, io.MousePos.y, f.origin.x, f.origin.y, f.cell_w, f.cell_h, grid);
+}
 
-    // Ctrl+hover links: OSC 8 links, then URLs and file paths in the text. They open only on the
-    // person's own Ctrl+click.
+// Ctrl+hover links: OSC 8 links, then URLs and file paths in the text. They open only on the
+// person's own Ctrl+click.
+void TerminalView::handle_link(TerminalSource& source, const Lines& lines, const Frame& f, Pointer& mouse) {
+    const ImGuiIO& io = ImGui::GetIO();
     const bool link_key = io.KeyCtrl && !io.KeyShift && !io.KeyAlt;
-    if (!link_key || !item.hovered)
+    if (!link_key || !mouse.hovered)
         hover_link_ = HoverLink{};
     else
-        update_hover_link(source, snap, lines, f.top + mouse_cell.row, mouse_cell.col);
-    const bool show_link = link_key && item.hovered && hover_link_.target.has_value();
-    bool link_clicked = false;
-    if (show_link) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            open_link(*hover_link_.target);
-            link_clicked = true;
-        }
+        update_hover_link(source, *lines.snap, lines, f.top + mouse.cell.row, mouse.cell.col);
+    mouse.on_link = link_key && mouse.hovered && hover_link_.target.has_value();
+    if (!mouse.on_link)
+        return;
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        open_link(*hover_link_.target);
+        mouse.link_clicked = true;
     }
+}
 
-    if ((report_mouse || mouse_buttons_ != 0) && !link_clicked)
-        forward_mouse(source, snap, item.hovered, mouse_cell);
+void TerminalView::handle_mouse(TerminalSource& source, const Lines& lines, const Frame& f, Pointer& mouse) {
+    const terminal::ScreenSnapshot& snap = *lines.snap;
+    const ImVec2 pos = ImGui::GetIO().MousePos;
+    mouse.cell = cell_at(pos.x, pos.y, f.origin.x, f.origin.y, f.cell_w, f.cell_h, {snap.rows, snap.cols});
+    handle_link(source, lines, f, mouse);
+
+    if ((mouse.for_program || mouse_buttons_ != 0) && !mouse.link_clicked)
+        forward_mouse(source, snap, mouse.hovered, mouse.cell);
 
     // Scrollbar, only when there is history to scroll to.
-    const ScrollbarGeom bar =
-        scrollbar_geom(f.origin, f.area_max, f.cell_w, f.cell_h, f.available, snap.rows, io.MousePos);
-    handle_scrollbar_drag(f, bar.track_h, bar.thumb_h, item.clicked && bar.hovered);
+    mouse.bar = scrollbar_geom(f.origin, f.area_max, f.cell_w, f.cell_h, f.available, snap.rows, pos);
+    handle_scrollbar_drag(f, mouse.bar.track_h, mouse.bar.thumb_h, mouse.clicked && mouse.bar.hovered);
 
     // Mouse selection: click, drag, double-click word, triple-click line. Cells of history lines
     // select the same way as the screen's.
-    if (item.clicked && !bar.hovered && !report_mouse && !link_clicked)
-        start_selection(lines, f, snap, mouse_cell);
+    if (mouse.clicked && !mouse.bar.hovered && !mouse.for_program && !mouse.link_clicked)
+        start_selection(lines, f, snap, mouse.cell);
     if (selecting_)
-        extend_selection(lines, f, snap, mouse_cell);
-    if (item.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right) &&
-        !(report_mouse && right_click_to_program))
+        extend_selection(lines, f, snap, mouse.cell);
+    if (mouse.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right) &&
+        !(mouse.for_program && right_click_to_program))
         open_context_menu_ = true;
     // Middle-click pastes when the program doesn't take it.
-    if (item.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle) && !report_mouse && source.can_input())
+    if (mouse.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle) && !mouse.for_program &&
+        source.can_input())
         paste_clipboard(source, false);
+}
 
-    // Paint.
+ImVec2 TerminalView::paint(TerminalSource& source, const Lines& lines, const Frame& f, const Pointer& mouse,
+                           bool active) const {
+    const terminal::ScreenSnapshot& snap = *lines.snap;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(f.origin, f.area_max, true);
     if (theme.fill_background)
@@ -1390,15 +1398,16 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     paint_images(dl, f, source, snap, kLowest, kLowest / 2 - 1);
     paint_screen_backgrounds(dl, f, snap);
     paint_images(dl, f, source, snap, kLowest / 2, -1);
-    if (hist)
-        paint_history_rows(dl, f, snap, *hist, scratch);
+    if (lines.hist != nullptr)
+        paint_history_rows(dl, f, snap, *lines.hist, scratch);
     paint_screen_rows(dl, f, snap, scratch);
     paint_images(dl, f, source, snap, 0, std::numeric_limits<int>::max());
     paint_matches(dl, f, snap.rows);
     paint_selection(dl, f, lines, snap);
-    if (show_link)
+    if (mouse.on_link)
         paint_link_underline(dl, f, snap.rows);
-    const ImVec2 caret = paint_cursor(dl, f, snap, item.active);
+    const ImVec2 caret = paint_cursor(dl, f, snap, active);
+    const ScrollbarGeom& bar = mouse.bar;
     if (f.available > 0 && (f.offset > 0 || bar.hovered || dragging_scrollbar_)) {
         const float frac = static_cast<float>(f.top) / static_cast<float>(f.available);
         const float ty = f.origin.y + (bar.track_h - bar.thumb_h) * frac;
@@ -1406,19 +1415,68 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
                           theme.scrollbar, bar.bar_w * 0.5f);
     }
     dl->PopClipRect();
+    return caret;
+}
 
-    // An input method's composition (macOS): drawn over the caret, underlined, until committed.
-    if (item.active) {
-        if (const std::string pre = keyboard::preedit(); !pre.empty()) {
-            const ImVec2 size = f.font->CalcTextSizeA(f.font_size, FLT_MAX, 0.0f, pre.c_str());
-            const ImVec2 b(caret.x + size.x + 2, caret.y + f.cell_h);
-            dl->AddRectFilled(caret, b, theme.default_bg);
-            dl->AddText(f.font, f.font_size, ImVec2(caret.x + 1, caret.y + (f.cell_h - size.y) * 0.5f),
-                        theme.default_fg, pre.c_str());
-            dl->AddLine(ImVec2(caret.x, b.y - 1), ImVec2(b.x, b.y - 1), theme.default_fg);
-        }
+// An input method's composition (macOS): drawn over the caret, underlined, until committed.
+void TerminalView::paint_preedit(const Frame& f, ImVec2 caret) const {
+    const std::string pre = keyboard::preedit();
+    if (pre.empty())
+        return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 size = f.font->CalcTextSizeA(f.font_size, FLT_MAX, 0.0f, pre.c_str());
+    const ImVec2 b(caret.x + size.x + 2, caret.y + f.cell_h);
+    dl->AddRectFilled(caret, b, theme.default_bg);
+    dl->AddText(f.font, f.font_size, ImVec2(caret.x + 1, caret.y + (f.cell_h - size.y) * 0.5f),
+                theme.default_fg, pre.c_str());
+    dl->AddLine(ImVec2(caret.x, b.y - 1), ImVec2(b.x, b.y - 1), theme.default_fg);
+}
+
+void TerminalView::draw_notice() {
+    if (notice_.empty())
+        return;
+    // notice_ holds a key, translated here so a language switch shows at once.
+    ImGui::SetTooltip("%s", i18n::tr(notice_));
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        notice_.clear();
+}
+
+bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSet& fonts,
+                        bool request_focus) {
+    const auto snap_ptr = source.snapshot();
+    if (!snap_ptr)
+        return false;
+    const terminal::ScreenSnapshot& snap = *snap_ptr;
+    drawn_in_ = ImGui::GetFrameCount();
+
+    ImGui::PushFont(fonts.mono, fonts.mono_size);
+    Frame f = begin_frame(source, snap);
+    const auto item = adapter::grid_item(str_id, f.origin, f.area_max, request_focus || refocus_);
+    refocus_ = false;
+    if (!item.visible) {
+        ImGui::PopFont();
+        return false;
     }
+
+    hovered_ = item.hovered;
+    hist_ = source.history();
+    run_requests(source, snap);
+
+    Pointer mouse;
+    mouse.hovered = item.hovered;
+    mouse.clicked = item.clicked;
+    // The program turned mouse reporting on; Shift keeps the mouse for AgentDesk.
+    mouse.for_program =
+        snap.mouse != terminal::MouseMode::kNone && !ImGui::GetIO().KeyShift && scroll_offset_ == 0;
+    scroll_with_wheel(source, snap, mouse.hovered, mouse.for_program);
+
+    // History window: combined lines = fetched history (oldest first) + screen rows.
+    const Lines lines{hist_.get(), &snap};
+    place_lines(f, lines);
+    handle_mouse(source, lines, f, mouse);
+    const ImVec2 caret = paint(source, lines, f, mouse, item.active);
     if (item.active) {
+        paint_preedit(f, caret);
         adapter::set_ime_caret(caret, f.cell_h);
         if (source.can_input())
             handle_keyboard(str_id, source, snap);
@@ -1431,12 +1489,7 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
         draw_search_bar(f.origin, f.area_max);
     draw_context_menu(source, snap);
     draw_paste_popup(source);
-    if (!notice_.empty()) {
-        // notice_ holds a key, translated here so a language switch shows at once.
-        ImGui::SetTooltip("%s", i18n::tr(notice_));
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            notice_.clear();
-    }
+    draw_notice();
     return item.active;
 }
 

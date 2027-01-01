@@ -7,13 +7,16 @@
 find_package(imgui CONFIG REQUIRED)
 set(_ui_app_sources
     app.cpp
+    app_commands.cpp
     chrome.cpp
     classic_layout.cpp
     code_preview.cpp
     commands.cpp
+    dev_options.cpp
     files_changes.cpp
     frame.cpp
     git_cache.cpp
+    layout_commands.cpp
     layouts.cpp
     mac_layout.cpp
     machine_add.cpp
@@ -46,6 +49,7 @@ set(_ui_app_sources
     ambient.cpp
     theme_editor.cpp
     welcome.cpp
+    worktree_commands.cpp
     worktrees.cpp
     focus_mode.cpp
     stage_layout.cpp

@@ -756,46 +756,12 @@ void HostClient::on_event(protocol::Event e) {
 void HostClient::worker_loop() {
     auto next_refresh = std::chrono::steady_clock::now();
     while (!stop_) {
-        if (!connected_) {
-            if (client_) {
-                client_->close();
-                client_.reset();
-            }
-            const bool allow_start = start_requested_.exchange(false);
-            if (!try_connect(allow_start)) {
-                notify();
-                std::unique_lock lock(mutex_);
-                cv_.wait_for(lock, options_.connector ? std::chrono::seconds(10) : kReconnectDelay,
-                             [&] { return stop_.load() || start_requested_.load(); });
-                continue;
-            }
-        }
-        Task task;
-        {
-            std::unique_lock lock(mutex_);
-            cv_.wait_until(lock, next_refresh,
-                           [&] { return stop_.load() || !tasks_.empty() || !connected_; });
-            if (stop_)
-                return;
-            if (!tasks_.empty()) {
-                task = std::move(tasks_.front());
-                tasks_.pop_front();
-            }
-        }
-        // Replies are host data: a malformed one (json at/get/value throwing) costs that request,
-        // never the worker thread (an escaping exception would end agent-ui.exe).
-        if (task.run && client_ && connected_) {
-            try {
-                task.run(*client_);
-            } catch (const std::exception&) {
-                notify();
-            }
-        } else if (task.fail) {
-            try {
-                task.fail("not connected to agent-host");
-            } catch (const std::exception&) {
-            }
-        }
+        if (!connected_ && !reconnect())
+            continue;
+        const std::optional<Task> task = next_task(next_refresh);
+        if (!task)
+            return;
+        run_task(*task);
         if (std::chrono::steady_clock::now() >= next_refresh && client_ && connected_) {
             try {
                 refresh_sessions(*client_);
@@ -803,6 +769,54 @@ void HostClient::worker_loop() {
                 notify();
             }
             next_refresh = std::chrono::steady_clock::now() + kListRefresh;
+        }
+    }
+}
+
+// mutex_ is held only for the wait: closing and connecting block, and try_connect takes it itself.
+bool HostClient::reconnect() {
+    if (client_) {
+        client_->close();
+        client_.reset();
+    }
+    const bool allow_start = start_requested_.exchange(false);
+    if (try_connect(allow_start))
+        return true;
+    notify();
+    std::unique_lock lock(mutex_);
+    cv_.wait_for(lock, options_.connector ? std::chrono::seconds(10) : kReconnectDelay,
+                 [&] { return stop_.load() || start_requested_.load(); });
+    return false;
+}
+
+// Takes mutex_ (released while it waits); the task itself runs after it was let go.
+std::optional<HostClient::Task> HostClient::next_task(std::chrono::steady_clock::time_point until) {
+    Task task;
+    std::unique_lock lock(mutex_);
+    cv_.wait_until(lock, until, [&] { return stop_.load() || !tasks_.empty() || !connected_; });
+    if (stop_)
+        return std::nullopt;
+    if (!tasks_.empty()) {
+        task = std::move(tasks_.front());
+        tasks_.pop_front();
+    }
+    return task;
+}
+
+// Not under mutex_: a task waits for the host's reply and takes the locks it needs.
+void HostClient::run_task(const Task& task) {
+    // Replies are host data: a malformed one (json at/get/value throwing) costs that request,
+    // never the worker thread (an escaping exception would end agent-ui.exe).
+    if (task.run && client_ && connected_) {
+        try {
+            task.run(*client_);
+        } catch (const std::exception&) {
+            notify();
+        }
+    } else if (task.fail) {
+        try {
+            task.fail("not connected to agent-host");
+        } catch (const std::exception&) {
         }
     }
 }

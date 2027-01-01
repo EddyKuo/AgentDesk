@@ -435,104 +435,79 @@ void draw_label(App::State& s, ImDrawList* dl, const RowData& r, ImVec2 a, float
         text_clipped(dl, s.fonts.ui, fpx(11), ImVec2(x, cy + px(1)), g_pal->dim, detail, room);
 }
 
-// The rows and everything around them. In the overlay `header` is true (title row, range,
-// "Since you left", counts and Esc); a layout block has none.
-BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& close) {
-    BodyResult out;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const long long offset = utc_offset_ms();
-    const bool narrow = size.x < px(640);
-    Geometry g;
-    g.a = a;
-    g.size = size;
-    g.label_w = narrow ? px(140) : px(220);
-    g.track_x0 = a.x + g.label_w + px(8);
-    g.track_x1 = a.x + size.x - px(18);
-    g.to = view_end(s);
-    g.from = g.to - tl::range_ms(s.settings.timeline_range);
-    // Rows of every machine (a header row per machine when there is more than one).
-    const auto machines = machine_names(s);
-    std::vector<std::pair<std::string, std::vector<RowData>>> groups;
-    int agents = 0, need = 0;
-    for (const auto& m : machines) {
-        auto rows = build_rows(s, m, g.from, g.to);
-        for (const auto& r : rows) {
-            agents += r.depth == 0 ? 1 : 0;
-            need += r.needs_you ? 1 : 0;
-        }
-        groups.emplace_back(m, std::move(rows));
+float legend_height() {
+    return px(28);
+}
+
+using MachineRows =
+    std::vector<std::pair<std::string, std::vector<RowData>>>;  // each machine's rows, in order
+
+// The "Since you left" check box at `x`, which moves past it.
+void draw_since_left(App::State& s, ImDrawList* dl, float& x, float cy) {
+    const char* label = tr("timeline.since_left");
+    const ImVec2 lt = s.fonts.ui->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, label);
+    const float box = px(14);
+    ImGui::SetCursorScreenPos(ImVec2(x, cy - px(11)));
+    if (ImGui::InvisibleButton("##sinceleft", ImVec2(box + px(8) + lt.x, px(22)))) {
+        s.settings.timeline_since_left = !s.settings.timeline_since_left;
+        save_settings(s.settings);
     }
-    float y = a.y;
-    if (header) {
-        const float hh = px(48);
-        const float cy = y + hh * 0.5f;
-        float x = a.x + px(18);
-        const char* title = tr("timeline.title");
-        const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(15), FLT_MAX, 0, title);
-        dl->AddText(s.fonts.ui_bold, fpx(15), ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
-        x += t.x + px(18);
-        if (const auto r = range_buttons(s, dl, ImVec2(x, cy - px(13)), s.settings.timeline_range))
-            run_command(s, "timeline.range:" + *r);
-        x += px(4);
-        for (const char* k : {"15m", "1h", "4h", "24h"})
-            x += s.fonts.ui_medium->CalcTextSizeA(fpx(12), FLT_MAX, 0, k).x + px(20);
-        x += px(16);
-        // "Since you left": a check box.
-        {
-            const char* label = tr("timeline.since_left");
-            const ImVec2 lt = s.fonts.ui->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, label);
-            const float box = px(14);
-            ImGui::SetCursorScreenPos(ImVec2(x, cy - px(11)));
-            if (ImGui::InvisibleButton("##sinceleft", ImVec2(box + px(8) + lt.x, px(22)))) {
-                s.settings.timeline_since_left = !s.settings.timeline_since_left;
-                save_settings(s.settings);
-            }
-            const bool hov = ImGui::IsItemHovered();
-            const ImVec2 ba(x, cy - box * 0.5f);
-            if (s.settings.timeline_since_left) {
-                dl->AddRectFilled(ba, ImVec2(ba.x + box, ba.y + box), g_pal->focus, px(3));
-                draw_icon(s, dl, ui::icon::kCheck, fpx(11), ImVec2(ba.x + box * 0.5f, cy),
-                          accent_foreground());
-            } else {
-                dl->AddRect(ba, ImVec2(ba.x + box, ba.y + box), hov ? g_pal->text : g_pal->dim, px(3), 0,
-                            px(1.2f));
-            }
-            dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(x + box + px(8), cy - lt.y * 0.5f), g_pal->text,
-                        label);
-            x += box + px(8) + lt.x;
-        }
-        // Right: Esc, then the counts.
-        const ImVec2 e = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, "Esc");
-        const ImVec2 cs(e.x + px(12), e.y + px(4));
-        const ImVec2 ea(a.x + size.x - px(18) - cs.x, cy - cs.y * 0.5f);
-        ImGui::SetCursorScreenPos(ea);
-        if (ImGui::InvisibleButton("##tl-esc", cs))
-            close = true;
-        const bool eh = ImGui::IsItemHovered();
-        if (eh)
-            dl->AddRectFilled(ea, ImVec2(ea.x + cs.x, ea.y + cs.y), g_pal->hover, px(5));
-        dl->AddText(s.fonts.ui, fpx(11), ImVec2(ea.x + px(6), ea.y + px(2)), eh ? g_pal->text : g_pal->faint,
-                    "Esc");
-        std::string counts = trnf("common.n_agent", agents);
-        if (need > 0)
-            counts += " \xC2\xB7 " + trnf("common.n_needs_you", need);
-        const ImVec2 ct = s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, counts.c_str());
-        if (ea.x - px(14) - ct.x > x + px(12))
-            dl->AddText(s.fonts.ui, fpx(12), ImVec2(ea.x - px(14) - ct.x, cy - ct.y * 0.5f),
-                        need > 0 ? g_pal->needs_you : g_pal->dim, counts.c_str());
-        y += hh;
-        dl->AddLine(ImVec2(a.x, y), ImVec2(a.x + size.x, y), g_pal->border);
+    const bool hov = ImGui::IsItemHovered();
+    const ImVec2 ba(x, cy - box * 0.5f);
+    if (s.settings.timeline_since_left) {
+        dl->AddRectFilled(ba, ImVec2(ba.x + box, ba.y + box), g_pal->focus, px(3));
+        draw_icon(s, dl, ui::icon::kCheck, fpx(11), ImVec2(ba.x + box * 0.5f, cy), accent_foreground());
+    } else {
+        dl->AddRect(ba, ImVec2(ba.x + box, ba.y + box), hov ? g_pal->text : g_pal->dim, px(3), 0, px(1.2f));
     }
-    // Axis.
-    const float axis_h = px(28);
-    const float axis_y = y;
-    draw_axis(s, dl, g, y, axis_h, offset);
-    dl->AddLine(ImVec2(a.x + g.label_w, axis_y), ImVec2(a.x + g.label_w, axis_y + axis_h), g_pal->border);
-    y += axis_h;
-    const float legend_h = px(28);
-    const ImVec2 body_a(a.x, y);
-    const ImVec2 body_size(size.x, std::max(px(40), a.y + size.y - legend_h - y));
-    // States of the whole body: not connected, loading, nothing yet.
+    dl->AddText(s.fonts.ui, fpx(12.5f), ImVec2(x + box + px(8), cy - lt.y * 0.5f), g_pal->text, label);
+    x += box + px(8) + lt.x;
+}
+
+// The overlay's title row at `a`, `w` wide: the title, the range, "Since you left", how many agents and how
+// many need the person, and Esc (`close`). Returns its height.
+float draw_header(App::State& s, ImDrawList* dl, ImVec2 a, float w, int agents, int need, bool& close) {
+    const float hh = px(48);
+    const float cy = a.y + hh * 0.5f;
+    float x = a.x + px(18);
+    const char* title = tr("timeline.title");
+    const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(15), FLT_MAX, 0, title);
+    dl->AddText(s.fonts.ui_bold, fpx(15), ImVec2(x, cy - t.y * 0.5f), g_pal->text, title);
+    x += t.x + px(18);
+    if (const auto r = range_buttons(s, dl, ImVec2(x, cy - px(13)), s.settings.timeline_range))
+        run_command(s, "timeline.range:" + *r);
+    x += px(4);
+    for (const char* k : {"15m", "1h", "4h", "24h"})
+        x += s.fonts.ui_medium->CalcTextSizeA(fpx(12), FLT_MAX, 0, k).x + px(20);
+    x += px(16);
+    draw_since_left(s, dl, x, cy);
+    // Right: Esc, then the counts.
+    const ImVec2 e = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, "Esc");
+    const ImVec2 cs(e.x + px(12), e.y + px(4));
+    const ImVec2 ea(a.x + w - px(18) - cs.x, cy - cs.y * 0.5f);
+    ImGui::SetCursorScreenPos(ea);
+    if (ImGui::InvisibleButton("##tl-esc", cs))
+        close = true;
+    const bool eh = ImGui::IsItemHovered();
+    if (eh)
+        dl->AddRectFilled(ea, ImVec2(ea.x + cs.x, ea.y + cs.y), g_pal->hover, px(5));
+    dl->AddText(s.fonts.ui, fpx(11), ImVec2(ea.x + px(6), ea.y + px(2)), eh ? g_pal->text : g_pal->faint,
+                "Esc");
+    std::string counts = trnf("common.n_agent", agents);
+    if (need > 0)
+        counts += " \xC2\xB7 " + trnf("common.n_needs_you", need);
+    const ImVec2 ct = s.fonts.ui->CalcTextSizeA(fpx(12), FLT_MAX, 0, counts.c_str());
+    if (ea.x - px(14) - ct.x > x + px(12))
+        dl->AddText(s.fonts.ui, fpx(12), ImVec2(ea.x - px(14) - ct.x, cy - ct.y * 0.5f),
+                    need > 0 ? g_pal->needs_you : g_pal->dim, counts.c_str());
+    dl->AddLine(ImVec2(a.x, a.y + hh), ImVec2(a.x + w, a.y + hh), g_pal->border);
+    return hh;
+}
+
+// What stands in for the rows when there are none: not connected, loading or nothing yet. False when there
+// are rows, or a machine has something to say in its header row.
+bool draw_no_rows(App::State& s, ImDrawList* dl, const Geometry& g, const MachineRows& groups, ImVec2 body_a,
+                  ImVec2 body_size) {
     const auto& local = s.timeline.machines[""];
     const bool any_rows =
         std::any_of(groups.begin(), groups.end(), [](const auto& gr) { return !gr.second.empty(); });
@@ -547,7 +522,8 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
     } else if (loading && !any_rows) {
         for (int i = 0; i < 4; ++i) {
             const float ry = body_a.y + static_cast<float>(i) * px(32);
-            draw_skeleton_rows(dl, ImVec2(a.x + px(14), ry + px(12)), g.label_w - px(28), {0.70f}, px(32), px(8));
+            draw_skeleton_rows(dl, ImVec2(body_a.x + px(14), ry + px(12)), g.label_w - px(28), {0.70f},
+                               px(32), px(8));
             draw_skeleton_rows(dl, ImVec2(g.track_x0, ry + px(12)),
                                (g.track_x1 - g.track_x0) * (0.5f + 0.1f * static_cast<float>(i)), {1.0f}, px(32),
                                px(8));
@@ -565,129 +541,153 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
             card.buttons = {{tr("timeline.show_24h"), "timeline.range:24h"}};
         draw_state_card(s, body_a, body_size, card);
     } else {
-        // The rows, scrolling under a fixed axis.
-        ImGui::SetCursorScreenPos(body_a);
-        // The label column's edge runs down beside the rows (not through the empty-state card).
-        dl->AddLine(ImVec2(a.x + g.label_w, body_a.y), ImVec2(a.x + g.label_w, a.y + size.y - legend_h),
-                    g_pal->border);
-        ImGui::BeginChild("##tl-rows", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-        ImDrawList* d = ImGui::GetWindowDrawList();
-        const float top = ImGui::GetCursorScreenPos().y;
-        float ry = top;
-        int index = 0;
-        std::string tip;
-        std::vector<std::string> ids;  // in display order, for the keyboard
-        for (const auto& [machine, rows] : groups) {
-            const auto& tm = s.timeline.machines[machine];
-            const bool show_header =
-                machines.size() > 1 && (!rows.empty() || tm.unsupported || !tm.error.empty());
-            const float group_top = ry;
-            if (show_header) {
-                const float gh = px(24);
-                d->AddRectFilled(ImVec2(a.x, ry), ImVec2(a.x + size.x, ry + gh), alpha(g_pal->hover, 0x60));
-                d->AddText(s.fonts.ui_bold, fpx(11.5f),
-                           ImVec2(a.x + px(14), ry + (gh - fpx(11.5f)) * 0.5f - px(1)), g_pal->dim,
-                           s.machine_label(machine).c_str());
-                std::string note;
-                if (tm.unsupported)
-                    note = tr("timeline.needs_newer_host");
-                else if (!tm.error.empty())
-                    note = tm.last_ok_ms > 0
-                               ? trf("timeline.unreachable_since", {tl::clock_text(tm.last_ok_ms, offset)})
-                               : std::string(tr("common.machine_unreachable"));
-                if (!note.empty())
-                    d->AddText(s.fonts.ui, fpx(11.5f),
-                               ImVec2(g.track_x0, ry + (gh - fpx(11.5f)) * 0.5f - px(1)), g_pal->needs_you,
-                               note.c_str());
-                ImGui::Dummy(ImVec2(size.x, gh));
-                ry += gh;
-            }
-            for (const auto& r : rows) {
-                const float h = px(r.depth > 0 ? 24.0f : 32.0f);
-                const ImVec2 ra(a.x, ry);
-                ImGui::SetCursorScreenPos(ra);
-                ImGui::PushID(r.session->id.c_str());
-                const bool label_clicked = ImGui::InvisibleButton("##label", ImVec2(g.label_w, h));
-                const bool label_hov = ImGui::IsItemHovered();
-                ImGui::PopID();
-                ImGui::SetCursorScreenPos(ImVec2(a.x, ry + h));
-                if (index % 2 == 1)
-                    d->AddRectFilled(ra, ImVec2(a.x + size.x, ry + h), alpha(g_pal->hover, 0x40));
-                const bool sel = s.timeline.selected == r.session->id;
-                if (sel) {
-                    d->AddRectFilled(ra, ImVec2(a.x + g.label_w, ry + h), g_pal->selected);
-                    d->AddRectFilled(ra, ImVec2(a.x + px(2), ry + h), g_pal->focus);
-                } else if (label_hov) {
-                    d->AddRectFilled(ra, ImVec2(a.x + g.label_w, ry + h), g_pal->hover);
-                }
-                draw_label(s, d, r, ra, g.label_w, h, narrow);
-                if (label_hov) {
-                    std::string t = r.live ? tr("timeline.go_to_agent") : tr("timeline.agent_ended");
-                    if (r.session->truncated)
-                        t += std::string("\n") + tr("timeline.history_dropped");
-                    if (r.session->adopted)
-                        t += std::string("\n") + tr("timeline.history_from_update");
-                    tip = t;
-                }
-                if (r.session->truncated)
-                    d->AddText(s.fonts.ui, fpx(10), ImVec2(g.track_x0 - px(2), ry + px(1)), g_pal->faint,
-                               tr("timeline.earlier_dropped"));
-                bool clicked = false;
-                const std::string bar_tip = draw_bars(s, d, g, r, ry, h, offset, clicked);
-                if (!bar_tip.empty())
-                    tip = bar_tip;
-                if ((clicked || label_clicked) && r.live)
-                    out.focus = r.session->id;
-                ids.push_back(r.session->id);
-                ry += h;
-                ++index;
-            }
-            // A machine that stopped answering: hatched from its last answer to now.
-            if (!tm.error.empty() && tm.last_ok_ms > 0 && ry > group_top) {
-                const float hx = std::max(g.track_x0, g.x_of(tm.last_ok_ms));
-                hatch(d, ImVec2(hx, group_top), ImVec2(g.track_x1, ry), alpha(g_pal->faint, 0x50));
-            }
+        return false;
+    }
+    return true;
+}
+
+// A machine's own row, above its agents: its name and why it has nothing newer. Returns its height.
+float draw_machine_row(App::State& s, ImDrawList* d, const Geometry& g, const std::string& machine, float ry,
+                       long long offset) {
+    const auto& tm = s.timeline.machines[machine];
+    const float gh = px(24);
+    d->AddRectFilled(ImVec2(g.a.x, ry), ImVec2(g.a.x + g.size.x, ry + gh), alpha(g_pal->hover, 0x60));
+    d->AddText(s.fonts.ui_bold, fpx(11.5f), ImVec2(g.a.x + px(14), ry + (gh - fpx(11.5f)) * 0.5f - px(1)),
+               g_pal->dim, s.machine_label(machine).c_str());
+    std::string note;
+    if (tm.unsupported)
+        note = tr("timeline.needs_newer_host");
+    else if (!tm.error.empty())
+        note = tm.last_ok_ms > 0 ? trf("timeline.unreachable_since", {tl::clock_text(tm.last_ok_ms, offset)})
+                                 : std::string(tr("common.machine_unreachable"));
+    if (!note.empty())
+        d->AddText(s.fonts.ui, fpx(11.5f), ImVec2(g.track_x0, ry + (gh - fpx(11.5f)) * 0.5f - px(1)),
+                   g_pal->needs_you, note.c_str());
+    ImGui::Dummy(ImVec2(g.size.x, gh));
+    return gh;
+}
+
+// One agent's row at `ry`: its label and its bars. Adds a click to `out` and what to say about the place
+// under the pointer to `tip`; returns the row's height.
+float draw_row(App::State& s, ImDrawList* d, const Geometry& g, const RowData& r, float ry, bool striped,
+               bool narrow, long long offset, BodyResult& out, std::string& tip) {
+    const float h = px(r.depth > 0 ? 24.0f : 32.0f);
+    const ImVec2 ra(g.a.x, ry);
+    ImGui::SetCursorScreenPos(ra);
+    ImGui::PushID(r.session->id.c_str());
+    const bool label_clicked = ImGui::InvisibleButton("##label", ImVec2(g.label_w, h));
+    const bool label_hov = ImGui::IsItemHovered();
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos(ImVec2(g.a.x, ry + h));
+    if (striped)
+        d->AddRectFilled(ra, ImVec2(g.a.x + g.size.x, ry + h), alpha(g_pal->hover, 0x40));
+    const bool sel = s.timeline.selected == r.session->id;
+    if (sel) {
+        d->AddRectFilled(ra, ImVec2(g.a.x + g.label_w, ry + h), g_pal->selected);
+        d->AddRectFilled(ra, ImVec2(g.a.x + px(2), ry + h), g_pal->focus);
+    } else if (label_hov) {
+        d->AddRectFilled(ra, ImVec2(g.a.x + g.label_w, ry + h), g_pal->hover);
+    }
+    draw_label(s, d, r, ra, g.label_w, h, narrow);
+    if (label_hov) {
+        std::string t = r.live ? tr("timeline.go_to_agent") : tr("timeline.agent_ended");
+        if (r.session->truncated)
+            t += std::string("\n") + tr("timeline.history_dropped");
+        if (r.session->adopted)
+            t += std::string("\n") + tr("timeline.history_from_update");
+        tip = t;
+    }
+    if (r.session->truncated)
+        d->AddText(s.fonts.ui, fpx(10), ImVec2(g.track_x0 - px(2), ry + px(1)), g_pal->faint,
+                   tr("timeline.earlier_dropped"));
+    bool clicked = false;
+    const std::string bar_tip = draw_bars(s, d, g, r, ry, h, offset, clicked);
+    if (!bar_tip.empty())
+        tip = bar_tip;
+    if ((clicked || label_clicked) && r.live)
+        out.focus = r.session->id;
+    return h;
+}
+
+// Up and down choose a row, Enter goes to it. `ids`: the rows in display order.
+void move_with_keys(App::State& s, const std::vector<std::string>& ids, BodyResult& out) {
+    auto it = std::find(ids.begin(), ids.end(), s.timeline.selected);
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
+        s.timeline.selected = it == ids.end() || it + 1 == ids.end() ? ids.front() : *(it + 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
+        s.timeline.selected = it == ids.end() || it == ids.begin() ? ids.back() : *(it - 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) && it != ids.end())
+        out.focus = *it;
+}
+
+// The rows, scrolling under a fixed axis. `keyboard`: the overlay's keys work on them.
+void draw_rows(App::State& s, ImDrawList* dl, const Geometry& g, const MachineRows& groups, ImVec2 body_a,
+               ImVec2 body_size, bool narrow, bool keyboard, long long offset, BodyResult& out) {
+    ImGui::SetCursorScreenPos(body_a);
+    // The label column's edge runs down beside the rows (not through the empty-state card).
+    dl->AddLine(ImVec2(g.a.x + g.label_w, body_a.y),
+                ImVec2(g.a.x + g.label_w, g.a.y + g.size.y - legend_height()), g_pal->border);
+    ImGui::BeginChild("##tl-rows", body_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    const float top = ImGui::GetCursorScreenPos().y;
+    float ry = top;
+    int index = 0;
+    std::string tip;
+    std::vector<std::string> ids;  // in display order, for the keyboard
+    for (const auto& [machine, rows] : groups) {
+        const auto& tm = s.timeline.machines[machine];
+        const bool show_header = groups.size() > 1 && (!rows.empty() || tm.unsupported || !tm.error.empty());
+        const float group_top = ry;
+        if (show_header)
+            ry += draw_machine_row(s, d, g, machine, ry, offset);
+        for (const auto& r : rows) {
+            ry += draw_row(s, d, g, r, ry, index++ % 2 == 1, narrow, offset, out, tip);
+            ids.push_back(r.session->id);
         }
-        ImGui::Dummy(ImVec2(size.x, px(8)));
-        const float content_bottom = std::max(ry, top + body_size.y);
-        // Time away: shaded from when the window lost focus to now, labelled on the axis.
-        if (s.settings.timeline_since_left && s.timeline.left_at_ms && *s.timeline.left_at_ms < g.to) {
-            const float lx = std::max(g.track_x0, g.x_of(*s.timeline.left_at_ms));
-            d->AddRectFilled(ImVec2(lx, top), ImVec2(g.track_x1, content_bottom), alpha(g_pal->focus, 0x14));
-        }
-        // "now": a 1 px accent line through every row.
-        if (s.timeline.end_ms == 0)
-            d->AddLine(ImVec2(g.track_x1, top), ImVec2(g.track_x1, content_bottom), g_pal->focus, px(1));
-        ImGui::EndChild();
-        if (!tip.empty() &&
-            ImGui::IsMouseHoveringRect(body_a, ImVec2(body_a.x + body_size.x, body_a.y + body_size.y)))
-            ImGui::SetTooltip("%s", tip.c_str());
-        // Keyboard (overlay only): up / down choose a row, Enter goes to it.
-        if (header && !ids.empty()) {
-            auto it = std::find(ids.begin(), ids.end(), s.timeline.selected);
-            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
-                s.timeline.selected = it == ids.end() || it + 1 == ids.end() ? ids.front() : *(it + 1);
-            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
-                s.timeline.selected = it == ids.end() || it == ids.begin() ? ids.back() : *(it - 1);
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) && it != ids.end())
-                out.focus = *it;
+        // A machine that stopped answering: hatched from its last answer to now.
+        if (!tm.error.empty() && tm.last_ok_ms > 0 && ry > group_top) {
+            const float hx = std::max(g.track_x0, g.x_of(tm.last_ok_ms));
+            hatch(d, ImVec2(hx, group_top), ImVec2(g.track_x1, ry), alpha(g_pal->faint, 0x50));
         }
     }
-    // The axis label for the time away (over the tick labels, on its own pill).
-    if (s.settings.timeline_since_left && s.timeline.left_at_ms && *s.timeline.left_at_ms > g.from &&
-        *s.timeline.left_at_ms < g.to) {
-        const float lx = g.x_of(*s.timeline.left_at_ms);
-        const std::string t = trf("timeline.you_left", {tl::clock_text(*s.timeline.left_at_ms, offset)});
-        const ImVec2 sz = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, t.c_str());
-        const float tx = std::min(lx + px(4), g.track_x1 - sz.x - px(36));
-        dl->AddRectFilled(ImVec2(tx - px(4), axis_y + px(5)),
-                          ImVec2(tx + sz.x + px(4), axis_y + axis_h - px(7)),
-                          header ? g_pal->card : g_pal->bg, px(4));
-        dl->AddText(s.fonts.ui, fpx(11), ImVec2(tx, axis_y + (axis_h - sz.y) * 0.5f - px(1)), g_pal->dim,
-                    t.c_str());
-        dl->AddLine(ImVec2(lx, axis_y + axis_h - px(8)), ImVec2(lx, axis_y + axis_h), g_pal->focus, px(1));
+    ImGui::Dummy(ImVec2(g.size.x, px(8)));
+    const float content_bottom = std::max(ry, top + body_size.y);
+    // Time away: shaded from when the window lost focus to now, labelled on the axis.
+    if (s.settings.timeline_since_left && s.timeline.left_at_ms && *s.timeline.left_at_ms < g.to) {
+        const float lx = std::max(g.track_x0, g.x_of(*s.timeline.left_at_ms));
+        d->AddRectFilled(ImVec2(lx, top), ImVec2(g.track_x1, content_bottom), alpha(g_pal->focus, 0x14));
     }
-    // History of a machine whose agent-host was updated starts at the takeover.
+    // "now": a 1 px accent line through every row.
+    if (s.timeline.end_ms == 0)
+        d->AddLine(ImVec2(g.track_x1, top), ImVec2(g.track_x1, content_bottom), g_pal->focus, px(1));
+    ImGui::EndChild();
+    if (!tip.empty() &&
+        ImGui::IsMouseHoveringRect(body_a, ImVec2(body_a.x + body_size.x, body_a.y + body_size.y)))
+        ImGui::SetTooltip("%s", tip.c_str());
+    if (keyboard && !ids.empty())
+        move_with_keys(s, ids, out);
+}
+
+// The axis label for the time away (over the tick labels, on its own pill of colour `under`).
+void draw_left_label(App::State& s, ImDrawList* dl, const Geometry& g, float axis_y, float axis_h,
+                     ImU32 under, long long offset) {
+    if (!s.settings.timeline_since_left || !s.timeline.left_at_ms || *s.timeline.left_at_ms <= g.from ||
+        *s.timeline.left_at_ms >= g.to)
+        return;
+    const float lx = g.x_of(*s.timeline.left_at_ms);
+    const std::string t = trf("timeline.you_left", {tl::clock_text(*s.timeline.left_at_ms, offset)});
+    const ImVec2 sz = s.fonts.ui->CalcTextSizeA(fpx(11), FLT_MAX, 0, t.c_str());
+    const float tx = std::min(lx + px(4), g.track_x1 - sz.x - px(36));
+    dl->AddRectFilled(ImVec2(tx - px(4), axis_y + px(5)), ImVec2(tx + sz.x + px(4), axis_y + axis_h - px(7)),
+                      under, px(4));
+    dl->AddText(s.fonts.ui, fpx(11), ImVec2(tx, axis_y + (axis_h - sz.y) * 0.5f - px(1)), g_pal->dim,
+                t.c_str());
+    dl->AddLine(ImVec2(lx, axis_y + axis_h - px(8)), ImVec2(lx, axis_y + axis_h), g_pal->focus, px(1));
+}
+
+// History of a machine whose agent-host was updated starts at the takeover.
+void draw_history_starts(App::State& s, ImDrawList* dl, const Geometry& g, const MachineRows& groups,
+                         float axis_y, float axis_h, long long offset) {
     for (const auto& [machine, rows] : groups) {
         long long start = 0;
         for (const auto& r : rows)
@@ -700,7 +700,11 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
             dl->AddText(s.fonts.ui, fpx(10.5f), ImVec2(lx + px(4), axis_y + px(2)), g_pal->faint, t.c_str());
         }
     }
-    // Legend.
+}
+
+// The legend along the bottom, with `hint` on its right when there is room.
+void draw_legend(App::State& s, ImDrawList* dl, ImVec2 a, ImVec2 size, const char* hint) {
+    const float legend_h = legend_height();
     const float ly = a.y + size.y - legend_h;
     dl->AddLine(ImVec2(a.x, ly), ImVec2(a.x + size.x, ly), g_pal->border);
     float lx = a.x + px(18);
@@ -713,11 +717,54 @@ BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& cl
         dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(lx, lcy - fpx(11.5f) * 0.6f), g_pal->dim, label);
         lx += s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, label).x + px(16);
     }
-    const char* hint = header ? tr("timeline.hint.keys") : tr("timeline.hint");
     const ImVec2 hz = s.fonts.ui->CalcTextSizeA(fpx(11.5f), FLT_MAX, 0, hint);
     if (a.x + size.x - px(18) - hz.x > lx)
         dl->AddText(s.fonts.ui, fpx(11.5f), ImVec2(a.x + size.x - px(18) - hz.x, lcy - fpx(11.5f) * 0.6f),
                     g_pal->faint, hint);
+}
+
+// The rows and everything around them. In the overlay `header` is true (title row, range,
+// "Since you left", counts and Esc); a layout block has none.
+BodyResult draw_body(App::State& s, ImVec2 a, ImVec2 size, bool header, bool& close) {
+    BodyResult out;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const long long offset = utc_offset_ms();
+    const bool narrow = size.x < px(640);
+    Geometry g;
+    g.a = a;
+    g.size = size;
+    g.label_w = narrow ? px(140) : px(220);
+    g.track_x0 = a.x + g.label_w + px(8);
+    g.track_x1 = a.x + size.x - px(18);
+    g.to = view_end(s);
+    g.from = g.to - tl::range_ms(s.settings.timeline_range);
+    // Rows of every machine (a header row per machine when there is more than one).
+    MachineRows groups;
+    int agents = 0, need = 0;
+    for (const auto& m : machine_names(s)) {
+        auto rows = build_rows(s, m, g.from, g.to);
+        for (const auto& r : rows) {
+            agents += r.depth == 0 ? 1 : 0;
+            need += r.needs_you ? 1 : 0;
+        }
+        groups.emplace_back(m, std::move(rows));
+    }
+    float y = a.y;
+    if (header)
+        y += draw_header(s, dl, a, size.x, agents, need, close);
+    // Axis.
+    const float axis_h = px(28);
+    const float axis_y = y;
+    draw_axis(s, dl, g, y, axis_h, offset);
+    dl->AddLine(ImVec2(a.x + g.label_w, axis_y), ImVec2(a.x + g.label_w, axis_y + axis_h), g_pal->border);
+    y += axis_h;
+    const ImVec2 body_a(a.x, y);
+    const ImVec2 body_size(size.x, std::max(px(40), a.y + size.y - legend_height() - y));
+    if (!draw_no_rows(s, dl, g, groups, body_a, body_size))
+        draw_rows(s, dl, g, groups, body_a, body_size, narrow, header, offset, out);
+    draw_left_label(s, dl, g, axis_y, axis_h, header ? g_pal->card : g_pal->bg, offset);
+    draw_history_starts(s, dl, g, groups, axis_y, axis_h, offset);
+    draw_legend(s, dl, a, size, header ? tr("timeline.hint.keys") : tr("timeline.hint"));
     return out;
 }
 

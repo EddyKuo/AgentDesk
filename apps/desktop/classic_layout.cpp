@@ -5,6 +5,7 @@
 #include "agentdesk/ui/classic_layout.hpp"
 
 #include "agentdesk/ui/sprites.hpp"
+#include "agentdesk/ui/utf8.hpp"
 #include "app_internal.hpp"
 
 namespace agentdesk::desktop {
@@ -46,16 +47,6 @@ Chrome chrome(const App::State& s) {
     return c;
 }
 
-char32_t next_cp(std::string_view s, std::size_t& i) {
-    const auto b0 = static_cast<unsigned char>(s[i]);
-    const std::size_t len = b0 < 0x80 ? 1 : (b0 & 0xE0) == 0xC0 ? 2 : (b0 & 0xF0) == 0xE0 ? 3 : 4;
-    char32_t cp = len == 1 ? b0 : len == 2 ? (b0 & 0x1Fu) : len == 3 ? (b0 & 0x0Fu) : (b0 & 0x07u);
-    for (std::size_t m = 1; m < len && i + m < s.size(); ++m)
-        cp = (cp << 6) | (static_cast<unsigned char>(s[i + m]) & 0x3Fu);
-    i = std::min(s.size(), i + len);
-    return cp;
-}
-
 // A box or block character as shapes filling its cell, so lines join from cell to cell.
 void paint_sprite(ImDrawList* dl, char32_t c, float x, float y, float w, float h, ImU32 col) {
     const float scale = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
@@ -89,7 +80,7 @@ int put(ImDrawList* dl, const Chrome& c, float x0, float y, int col, std::string
     const float ty = std::round(y + c.g.cell_h * 0.5f - c.fs * 0.6f);
     for (std::size_t i = 0; i < text.size();) {
         const std::size_t start = i;
-        const char32_t cp = next_cp(text, i);
+        const char32_t cp = ui::next_cp(text, i);
         const int w = ui::is_wide_codepoint(cp) ? 2 : 1;
         const float x = x0 + static_cast<float>(col) * c.g.cell_w;
         if (ui::sprites::is_sprite(cp)) {
@@ -181,22 +172,6 @@ int put_mark(ImDrawList* dl, const Chrome& c, float x0, float y, int col, Attent
     return put(dl, c, x0, y, col, m, ink);
 }
 
-menus::MenuContext classic_menu_context(App::State& s) {
-    menus::MenuContext ctx;
-    for (const auto& l : s.layouts)  // fun layouts only when listed (the shown one always is)
-        if (ui::styles::is_listed(l.name, s.settings.styles.fun_layouts, s.layout().name))
-            ctx.layouts.emplace_back(l.name, ui::styles::display_name(l.name));
-    ctx.layout = s.layout().name;
-    if (ui::Space* sp = s.ws.active(); sp != nullptr) {
-        ctx.space = s.ws.active_space;
-        for (int i = 0; i < static_cast<int>(sp->tabs.size()); ++i) {
-            const ui::Tab& t = sp->tabs[static_cast<std::size_t>(i)];
-            ctx.tabs.push_back({tab_label(s, t, i, s.ws.sessions_in(t)), i == sp->active_tab, t.settled});
-        }
-    }
-    return ctx;
-}
-
 // The menus the bar shows: all six, or AGENTDESK and View in a narrow window.
 std::vector<menus::Menu> shown_menus(bool all) {
     if (all)
@@ -215,7 +190,7 @@ std::string menu_label(menus::Menu m) {
 
 // A menu's rows; in a narrow window AGENTDESK also carries the menus that have no title.
 std::vector<menus::MenuItem> rows_of(App::State& s, menus::Menu m, bool all) {
-    const auto ctx = classic_menu_context(s);
+    const auto ctx = menu_bar_context(s);
     auto out = menus::menu_items(m, ctx);
     if (!all && m == menus::Menu::kApp)
         for (const menus::Menu extra :
@@ -376,55 +351,58 @@ AgentTally tally(App::State& s) {
     t.agents = static_cast<int>(states.size());
     return t;
 }
+
+// A bar one row of cells high (the menu bar, the tab line): its box and the cells in the middle.
+struct BarRow {
+    ImDrawList* dl = nullptr;
+    Chrome c;
+    ImVec2 pos, b;   // the box; the cells start at its left edge
+    float y = 0.0f;  // the top of the cells
+    int cols = 0;    // how many fit
+};
+
+// Fills the bar and works out its row.
+BarRow begin_bar(const App::State& s, ImVec2 pos, float w, float h) {
+    BarRow row;
+    row.dl = ImGui::GetWindowDrawList();
+    row.c = chrome(s);
+    row.pos = pos;
+    row.b = ImVec2(pos.x + w, pos.y + h);
+    row.dl->AddRectFilled(pos, row.b, g_pal->sidebar);
+    row.y = std::round(pos.y + (h - row.c.g.cell_h) * 0.5f);
+    row.cols = row.c.g.cols(w);
+    return row;
+}
 }  // namespace
 
 // ------------------------------------------------------------------ the menu bar
-// The text window buttons, AGENTDESK and the menu titles; on the right the counts of agents that
-// need you (!) and are working (~), and the clock. A click opens a menu; while one is open,
-// pointing at another title opens that one. F10 opens the first. Empty cells move the window.
-void draw_classic_menubar(App::State& s, ImVec2 pos, float w, float h) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    auto& cs = s.styles.classic;
-    const Chrome c = chrome(s);
-    const ImVec2 b(pos.x + w, pos.y + h);
-    dl->AddRectFilled(pos, b, g_pal->sidebar);
-    const float y = std::round(pos.y + (h - c.g.cell_h) * 0.5f);
-    const int cols = c.g.cols(w);
-    const bool buttons = s.config.window != nullptr && window_draws_own_buttons();
-    const bool windows = buttons && s.settings.window_buttons == "windows";
-    // Cells the system's own buttons cover (macOS); none on Windows.
-    const int lead = static_cast<int>(std::ceil(
-        (clear_of_traffic_lights(s, pos.x, pos.y, b.y, 0.0f) - pos.x) / std::max(1.0f, c.g.cell_w)));
-
-    // What fits: all menus over 80 cells; the clock, then the counts go when it is tight.
-    const AgentTally t = tally(s);
+namespace {
+std::string clock_now() {
     std::time_t now = std::time(nullptr);
     std::tm local{};
     localtime_s(&local, &now);
-    const std::string clock = ui::chrome_common::clock_text(local.tm_wday, local.tm_hour, local.tm_min);
+    return ui::chrome_common::clock_text(local.tm_wday, local.tm_hour, local.tm_min);
+}
+
+// What fits in `cols` cells when the menu titles start at cell `left`: all menus over 80 cells; the
+// clock, then the counts go when it is tight.
+cl::BarFit fit_menubar(int cols, int left, const AgentTally& t, const std::string& clock) {
     const std::string counts = "!" + std::to_string(t.needs) + "  ~" + std::to_string(t.working);
-    int full = 1 + lead + (buttons && !windows ? 10 : 0), brief = full;
+    int full = left, brief = left;
     for (const menus::Menu m : shown_menus(true))
         full += cl::text_cols(menu_label(m)) + 2;
     for (const menus::Menu m : shown_menus(false))
         brief += cl::text_cols(menu_label(m)) + 2;
-    const int right_buttons = windows ? 10 : 0;
-    const cl::BarFit fit =
-        cl::fit_bar(cols - right_buttons, full, brief, cl::text_cols(counts) + 2, cl::text_cols(clock) + 2);
-    const auto shown = shown_menus(fit.all_menus);
+    return cl::fit_bar(cols, full, brief, cl::text_cols(counts) + 2, cl::text_cols(clock) + 2);
+}
 
-    // A click elsewhere or Esc closed the dropdown.
-    const int was_open = cs.menu;
-    if (cs.menu >= 0 && !ImGui::IsPopupOpen(kMenuPopup))
-        cs.menu = -1;
-    if (cs.open_request >= 0) {  // classic.menu (F10)
-        open_menu(s, std::min(cs.open_request, static_cast<int>(shown.size()) - 1));
-        cs.keyed = true;
-        cs.open_request = -1;
-    }
-    int col = 1 + lead;
-    if (buttons && !windows)
-        col = draw_text_buttons(s, dl, c, pos.x, y, col, false) + 1;
+// The menu titles from cell `col`, each noting where its dropdown opens. A press opens a title's
+// menu, or closes it when it was the open one as the frame began (`was_open`); while a menu is
+// open, pointing at another title opens that one.
+void draw_menu_titles(App::State& s, const BarRow& row, const std::vector<menus::Menu>& shown, int col,
+                      int was_open) {
+    auto& cs = s.styles.classic;
+    const auto& [dl, c, pos, b, y, cols] = row;
     cs.menu_at.assign(shown.size(), ImVec2(pos.x, b.y));
     for (int i = 0; i < static_cast<int>(shown.size()); ++i) {
         const std::string label = menu_label(shown[static_cast<std::size_t>(i)]);
@@ -453,147 +431,220 @@ void draw_classic_menubar(App::State& s, ImVec2 pos, float w, float h) {
         cs.menu_at[static_cast<std::size_t>(i)] = ImVec2(pos.x + static_cast<float>(col) * c.g.cell_w, b.y);
         col += n;
     }
+}
+
+// The counts, "!2  ~3", ending before cell `rcol`. A click goes to an agent that needs you, or
+// opens Go to when none does.
+void draw_agent_counts(App::State& s, const BarRow& row, int rcol, const AgentTally& t) {
+    const auto& [dl, c, pos, b, y, cols] = row;
+    const std::string need = "!" + std::to_string(t.needs);
+    const std::string work = "~" + std::to_string(t.working);
+    const int n = cl::text_cols(need) + 2 + cl::text_cols(work);
+    rcol -= n;
+    bool hov = false;
+    const bool clicked = cell_button("##classic-counts", c, pos.x, y, rcol, n, &hov);
+    if (hov)
+        fill_cells(dl, c, pos.x, y, rcol, n, alpha(g_pal->focus, 51));
+    if (t.needs > 0) {
+        fill_cells(dl, c, pos.x, y, rcol, cl::text_cols(need), g_pal->needs_you);
+        put(dl, c, pos.x, y, rcol, need, g_pal->sidebar, true);
+    } else {
+        put(dl, c, pos.x, y, rcol, need, g_pal->dim);
+    }
+    put(dl, c, pos.x, y, rcol + cl::text_cols(need) + 2, work, t.working > 0 ? g_pal->working : g_pal->dim);
+    if (clicked)
+        run_command(s,
+                    t.first_blocked.empty() ? std::string("app.picker") : "agent.focus:" + t.first_blocked);
+}
+}  // namespace
+
+// The text window buttons, AGENTDESK and the menu titles; on the right the counts of agents that
+// need you (!) and are working (~), and the clock. A click opens a menu; while one is open,
+// pointing at another title opens that one. F10 opens the first. Empty cells move the window.
+void draw_classic_menubar(App::State& s, ImVec2 pos, float w, float h) {
+    auto& cs = s.styles.classic;
+    const BarRow row = begin_bar(s, pos, w, h);
+    const Chrome& c = row.c;
+    const bool buttons = s.config.window != nullptr && window_draws_own_buttons();
+    const bool windows = buttons && s.settings.window_buttons == "windows";
+    // Cells the system's own buttons cover (macOS); none on Windows.
+    const int lead = static_cast<int>(std::ceil(
+        (clear_of_traffic_lights(s, pos.x, pos.y, row.b.y, 0.0f) - pos.x) / std::max(1.0f, c.g.cell_w)));
+    const AgentTally t = tally(s);
+    const std::string clock = clock_now();
+    const cl::BarFit fit =
+        fit_menubar(row.cols - (windows ? 10 : 0), 1 + lead + (buttons && !windows ? 10 : 0), t, clock);
+    const auto shown = shown_menus(fit.all_menus);
+
+    // A click elsewhere or Esc closed the dropdown.
+    const int was_open = cs.menu;
+    if (cs.menu >= 0 && !ImGui::IsPopupOpen(kMenuPopup))
+        cs.menu = -1;
+    if (cs.open_request >= 0) {  // classic.menu (F10)
+        open_menu(s, std::min(cs.open_request, static_cast<int>(shown.size()) - 1));
+        cs.keyed = true;
+        cs.open_request = -1;
+    }
+    int col = 1 + lead;
+    if (buttons && !windows)
+        col = draw_text_buttons(s, row.dl, c, pos.x, row.y, col, false) + 1;
+    draw_menu_titles(s, row, shown, col, was_open);
     draw_dropdown(s, c, shown, fit.all_menus);
     if (was_open >= 0 && cs.menu < 0)
         s.focus_view(s.ws.focused_session());  // the keyboard goes back to the terminal
 
     // Right, right to left: Windows' buttons, the clock, the counts.
-    int rcol = cols - 1;
+    int rcol = row.cols - 1;
     if (windows) {
         rcol -= 9;
-        draw_text_buttons(s, dl, c, pos.x, y, rcol, true);
+        draw_text_buttons(s, row.dl, c, pos.x, row.y, rcol, true);
         rcol -= 1;
     }
     if (fit.clock) {
         rcol -= cl::text_cols(clock);
-        put(dl, c, pos.x, y, rcol, clock, g_pal->text);
+        put(row.dl, c, pos.x, row.y, rcol, clock, g_pal->text);
         rcol -= 2;
     }
-    if (fit.counts) {
-        const std::string need = "!" + std::to_string(t.needs);
-        const std::string work = "~" + std::to_string(t.working);
-        const int n = cl::text_cols(need) + 2 + cl::text_cols(work);
-        rcol -= n;
-        bool hov = false;
-        const bool clicked = cell_button("##classic-counts", c, pos.x, y, rcol, n, &hov);
-        if (hov)
-            fill_cells(dl, c, pos.x, y, rcol, n, alpha(g_pal->focus, 51));
-        if (t.needs > 0) {
-            fill_cells(dl, c, pos.x, y, rcol, cl::text_cols(need), g_pal->needs_you);
-            put(dl, c, pos.x, y, rcol, need, g_pal->sidebar, true);
-        } else {
-            put(dl, c, pos.x, y, rcol, need, g_pal->dim);
-        }
-        put(dl, c, pos.x, y, rcol + cl::text_cols(need) + 2, work,
-            t.working > 0 ? g_pal->working : g_pal->dim);
-        if (clicked)
-            run_command(
-                s, t.first_blocked.empty() ? std::string("app.picker") : "agent.focus:" + t.first_blocked);
-    }
-    window_drag_area(s, pos, b);
+    if (fit.counts)
+        draw_agent_counts(s, row, rcol, t);
+    window_drag_area(s, pos, row.b);
 }
 
 // ------------------------------------------------------------------ the tab line
+namespace {
+// "[repo-a v]" from cell `col`: the space; a click opens Go to. Returns the cell after the gap
+// that follows it.
+int draw_space_button(App::State& s, const BarRow& row, int col) {
+    const auto& [dl, c, pos, b, y, cols] = row;
+    std::string name = s.ws.active() != nullptr ? s.ws.space_title(s.ws.active_space, s.session_cwds())
+                                                : std::string(tr("classic.no_space"));
+    name = "[" + cl::cut_cols(name, 18) + " v]";
+    const int n = cl::text_cols(name);
+    bool hov = false;
+    if (cell_button("##classic-space", c, pos.x, y, col, n, &hov))
+        run_command(s, "app.picker");
+    if (hov)
+        fill_cells(dl, c, pos.x, y, col, n, alpha(g_pal->focus, 51));
+    return put(dl, c, pos.x, y, col, name, g_pal->text) + 1;
+}
+
+// What a tab says on the tab line.
+struct TabText {
+    std::string label;  // "1 claude"
+    Attention att = Attention::kNone;
+    bool lost = false;   // every terminal in it is lost
+    std::string fitted;  // what there is room for: the label with its mark, or just its number
+    bool cut = false;    // `fitted` is just the number
+};
+
+bool has_mark(const TabText& t) {
+    return t.att != Attention::kNone && t.att != Attention::kIdle;
+}
+
+// The texts of the space's tabs, fitted into `cols` cells together.
+std::vector<TabText> tab_texts(App::State& s, const ui::Space& sp, int cols) {
+    std::vector<TabText> out;
+    std::vector<std::string> with_marks;  // a mark takes 4 or 5 cells after the name
+    for (int i = 0; i < static_cast<int>(sp.tabs.size()); ++i) {
+        const ui::Tab& t = sp.tabs[static_cast<std::size_t>(i)];
+        const auto ids = s.ws.sessions_in(t);
+        bool all_lost = !ids.empty();
+        for (const auto& id : ids)
+            if (const auto v = s.views_by_id.find(id); v == s.views_by_id.end() || !v->second.lost)
+                all_lost = false;
+        TabText text{std::to_string(i + 1) + " " + tab_label(s, t, i, ids), tab_attention(s, ids), all_lost};
+        with_marks.push_back(text.label);
+        if (text.lost)
+            with_marks.back() += std::string(" ") + tr("classic.lost");
+        else if (has_mark(text))
+            with_marks.back() += " " + mark_text(text.att);
+        out.push_back(std::move(text));
+    }
+    const auto fitted = cl::fit_tabs(with_marks, sp.active_tab, cols);
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i].fitted = fitted[i];
+        out[i].cut = fitted[i] != with_marks[i];
+    }
+    return out;
+}
+
+// The i-th tab from cell `col`, reversed when it is the current one. Returns the cell after it.
+int draw_tab_cells(App::State& s, const BarRow& row, const ui::Space& sp, int i, const TabText& text, int col,
+                   std::string& close_tab) {
+    const auto& [dl, c, pos, b, y, cols] = row;
+    const std::string& name = text.cut ? text.fitted : text.label;
+    const int n = cl::text_cols(text.fitted);
+    const ui::Tab& t = sp.tabs[static_cast<std::size_t>(i)];
+    bool hov = false;
+    ImGui::PushID(t.id.c_str());
+    const bool clicked = cell_button("##classic-tab", c, pos.x, y, col, n, &hov);
+    if (clicked)
+        run_command(s, "tab.goto:" + std::to_string(s.ws.active_space) + ":" + std::to_string(i));
+    if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        run_command(s, "tab.rename:" + t.id);
+    tab_menu(s, t, close_tab);
+    ImGui::PopID();
+    const bool on = i == sp.active_tab;
+    if (on)
+        fill_cells(dl, c, pos.x, y, col, cl::text_cols(name), g_pal->text);
+    else if (hov)
+        fill_cells(dl, c, pos.x, y, col, n, alpha(g_pal->focus, 51));
+    const ImU32 ink = on ? g_pal->sidebar : t.settled ? g_pal->faint : g_pal->text;
+    col = put(dl, c, pos.x, y, col, name, ink);
+    if (!text.cut && text.lost)
+        col = put(dl, c, pos.x, y, col, std::string(" ") + tr("classic.lost"), g_pal->faint);
+    else if (!text.cut && has_mark(text))
+        col = put_mark(dl, c, pos.x, y, put(dl, c, pos.x, y, col, " ", ink), text.att, g_pal->text);
+    return col;
+}
+
+// The tabs from cell `col`, split by "|", leaving cells for the "+" after them. Returns its cell.
+// Close in a tab's menu leaves its id in `close_tab` for the caller to close after the loop.
+int draw_tab_line(App::State& s, const BarRow& row, const ui::Space& sp, int col, std::string& close_tab) {
+    const auto& [dl, c, pos, b, y, cols] = row;
+    const std::vector<TabText> texts = tab_texts(s, sp, cols - col - 4);
+    for (int i = 0; i < static_cast<int>(texts.size()); ++i) {
+        const TabText& text = texts[static_cast<std::size_t>(i)];
+        if (col + (i > 0 ? 3 : 0) + cl::text_cols(text.fitted) > cols - 4)
+            break;
+        if (i > 0)
+            col = put(dl, c, pos.x, y, col, " | ", g_pal->border);
+        col = draw_tab_cells(s, row, sp, i, text, col, close_tab);
+    }
+    return put(dl, c, pos.x, y, col, " | ", g_pal->border);
+}
+
+// "+" at cell `col`, with the new menu under it.
+void draw_plus(App::State& s, const BarRow& row, int col) {
+    const auto& [dl, c, pos, b, y, cols] = row;
+    bool hov = false;
+    if (cell_button("##classic-plus", c, pos.x, y, col, 1, &hov))
+        ImGui::OpenPopup("##newmenu");
+    if (hov)
+        fill_cells(dl, c, pos.x, y, col, 1, alpha(g_pal->focus, 51));
+    put(dl, c, pos.x, y, col, "+", g_pal->text, true);
+    ImGui::SetNextWindowPos(ImVec2(pos.x + static_cast<float>(col) * c.g.cell_w, b.y), ImGuiCond_Always);
+    draw_new_menu(s);
+}
+}  // namespace
+
 // "[repo-a v]" (the space; a click opens Go to), then the tabs "1 claude [!]" split by "|", the
 // current one reversed, then "+". Tabs that do not fit shrink to their number, oldest first.
 void draw_classic_tabs(App::State& s, ImVec2 pos, float w, float h) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const Chrome c = chrome(s);
-    const ImVec2 b(pos.x + w, pos.y + h);
-    dl->AddRectFilled(pos, b, g_pal->sidebar);
-    const float y = std::round(pos.y + (h - c.g.cell_h) * 0.5f);
-    const int cols = c.g.cols(w);
-    int col = 1;
-    ui::Space* sp = s.ws.active();
-    {
-        std::string name = sp != nullptr ? s.ws.space_title(s.ws.active_space, s.session_cwds())
-                                         : std::string(tr("classic.no_space"));
-        name = "[" + cl::cut_cols(name, 18) + " v]";
-        const int n = cl::text_cols(name);
-        bool hov = false;
-        if (cell_button("##classic-space", c, pos.x, y, col, n, &hov))
-            run_command(s, "app.picker");
-        if (hov)
-            fill_cells(dl, c, pos.x, y, col, n, alpha(g_pal->focus, 51));
-        col = put(dl, c, pos.x, y, col, name, g_pal->text) + 1;
-    }
+    const BarRow row = begin_bar(s, pos, w, h);
+    int col = draw_space_button(s, row, 1);
     std::string close_tab;
-    if (sp == nullptr || sp->tabs.empty()) {
-        col = put(dl, c, pos.x, y, col, tr("classic.no_tabs"), g_pal->faint) + 1;
-    } else {
-        std::vector<std::string> labels;
-        std::vector<Attention> atts;
-        std::vector<bool> lost;
-        for (int i = 0; i < static_cast<int>(sp->tabs.size()); ++i) {
-            const ui::Tab& t = sp->tabs[static_cast<std::size_t>(i)];
-            const auto ids = s.ws.sessions_in(t);
-            bool all_lost = !ids.empty();
-            for (const auto& id : ids)
-                if (const auto v = s.views_by_id.find(id); v == s.views_by_id.end() || !v->second.lost)
-                    all_lost = false;
-            lost.push_back(all_lost);
-            atts.push_back(tab_attention(s, ids));
-            labels.push_back(std::to_string(i + 1) + " " + tab_label(s, t, i, ids));
-        }
-        // Each tab's mark takes 4 or 5 cells after its name; the "+" 3 at the end.
-        std::vector<std::string> with_marks = labels;
-        for (std::size_t i = 0; i < labels.size(); ++i)
-            if (lost[i])
-                with_marks[i] += std::string(" ") + tr("classic.lost");
-            else if (atts[i] != Attention::kNone && atts[i] != Attention::kIdle)
-                with_marks[i] += " " + mark_text(atts[i]);
-        const auto fitted = cl::fit_tabs(with_marks, sp->active_tab, cols - col - 4);
-        for (int i = 0; i < static_cast<int>(fitted.size()); ++i) {
-            if (i > 0)
-                col = put(dl, c, pos.x, y, col, " | ", g_pal->border);
-            const bool cut = fitted[static_cast<std::size_t>(i)] != with_marks[static_cast<std::size_t>(i)];
-            const std::string& name =
-                cut ? fitted[static_cast<std::size_t>(i)] : labels[static_cast<std::size_t>(i)];
-            const int n = cl::text_cols(fitted[static_cast<std::size_t>(i)]);
-            if (col + n > cols - 4)
-                break;
-            const ui::Tab& t = sp->tabs[static_cast<std::size_t>(i)];
-            bool hov = false;
-            ImGui::PushID(t.id.c_str());
-            const bool clicked = cell_button("##classic-tab", c, pos.x, y, col, n, &hov);
-            if (clicked)
-                run_command(s, "tab.goto:" + std::to_string(s.ws.active_space) + ":" + std::to_string(i));
-            if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                run_command(s, "tab.rename:" + t.id);
-            tab_menu(s, t, close_tab);
-            ImGui::PopID();
-            const bool on = i == sp->active_tab;
-            if (on)
-                fill_cells(dl, c, pos.x, y, col, cl::text_cols(name), g_pal->text);
-            else if (hov)
-                fill_cells(dl, c, pos.x, y, col, n, alpha(g_pal->focus, 51));
-            const ImU32 ink = on ? g_pal->sidebar : t.settled ? g_pal->faint : g_pal->text;
-            col = put(dl, c, pos.x, y, col, name, ink);
-            if (!cut && lost[static_cast<std::size_t>(i)])
-                col = put(dl, c, pos.x, y, col, std::string(" ") + tr("classic.lost"), g_pal->faint);
-            else if (!cut && atts[static_cast<std::size_t>(i)] != Attention::kNone &&
-                     atts[static_cast<std::size_t>(i)] != Attention::kIdle)
-                col = put_mark(dl, c, pos.x, y, put(dl, c, pos.x, y, col, " ", ink),
-                               atts[static_cast<std::size_t>(i)], g_pal->text);
-        }
-        col = put(dl, c, pos.x, y, col, " | ", g_pal->border);
-    }
+    if (const ui::Space* sp = s.ws.active(); sp == nullptr || sp->tabs.empty())
+        col = put(row.dl, row.c, pos.x, row.y, col, tr("classic.no_tabs"), g_pal->faint) + 1;
+    else
+        col = draw_tab_line(s, row, *sp, col, close_tab);
     if (!close_tab.empty())
         run_command(s, "tab.close:" + close_tab);
-    {
-        bool hov = false;
-        if (cell_button("##classic-plus", c, pos.x, y, col, 1, &hov))
-            ImGui::OpenPopup("##newmenu");
-        if (hov)
-            fill_cells(dl, c, pos.x, y, col, 1, alpha(g_pal->focus, 51));
-        put(dl, c, pos.x, y, col, "+", g_pal->text, true);
-        ImGui::SetNextWindowPos(ImVec2(pos.x + static_cast<float>(col) * c.g.cell_w, b.y), ImGuiCond_Always);
-        draw_new_menu(s);
-    }
+    draw_plus(s, row, col);
     const ImGuiIO& io = ImGui::GetIO();
-    if (io.MouseWheel != 0.0f && ImGui::IsMouseHoveringRect(pos, b) && ImGui::IsWindowHovered())
+    if (io.MouseWheel != 0.0f && ImGui::IsMouseHoveringRect(pos, row.b) && ImGui::IsWindowHovered())
         run_command(s, io.MouseWheel > 0 ? "tab.prev" : "tab.next");
-    window_drag_area(s, pos, b);
+    window_drag_area(s, pos, row.b);
 }
 
 // ------------------------------------------------------------------ the status line

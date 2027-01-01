@@ -225,10 +225,10 @@ void draw_worktree_open(App::State& s) {
     const GitInfo g = s.git.get(s.focused_cwd(), s.worktree_machine);
     const std::string repo = folder_name(g.common_top.empty() ? g.top : g.common_top);
     const bool no_repo = !s.worktree_not_repo.empty();
-    const std::string f = ascii_lower(s.wt_filter);
+    const std::string f = platform::ascii_lower(s.wt_filter);
     std::vector<const WorktreeEntry*> shown;
     for (const auto& e : s.worktree_list)
-        if (f.empty() || ascii_lower(e.branch + " " + e.path).find(f) != std::string::npos)
+        if (f.empty() || platform::ascii_lower(e.branch + " " + e.path).find(f) != std::string::npos)
             shown.push_back(&e);
     // "3 checkouts", or "1/3 checkouts" while filtering.
     const std::string total = std::to_string(s.worktree_list.size());

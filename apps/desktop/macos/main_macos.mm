@@ -42,6 +42,7 @@
 #include "agentdesk/ui/updates.hpp"
 #include "agentdesk/ui/window_place.hpp"
 #include "app.hpp"
+#include "dev_options.hpp"
 
 namespace ui = agentdesk::ui;
 namespace ipc = agentdesk::ipc;
@@ -52,53 +53,6 @@ static constexpr float kTrafficLightsWidth = 76.0f;
 static constexpr float kTrafficLightsHeight = 28.0f;
 
 namespace {
-
-// Developer options (automated checks), as on Windows.
-struct DevOptions {
-    std::string start_profile;
-    long long exit_after_ms = 0;
-    std::filesystem::path report;
-    std::string pipe;
-    std::vector<std::string> run;
-    std::string input;
-    std::filesystem::path screenshot;  // --screenshot <png>: the last frame, written at exit
-    std::string language;              // --lang <code>: this run's interface language
-};
-
-DevOptions parse_dev_options(int argc, char** argv) {
-    DevOptions o;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        if (a == "--start" && i + 1 < argc)
-            o.start_profile = argv[++i];
-        else if (a == "--exit-after-ms" && i + 1 < argc)
-            o.exit_after_ms = std::stoll(argv[++i]);
-        else if (a == "--report" && i + 1 < argc)
-            o.report = argv[++i];
-        else if (a == "--pipe" && i + 1 < argc)
-            o.pipe = argv[++i];
-        else if (a == "--input" && i + 1 < argc)
-            o.input = argv[++i];
-        else if (a == "--screenshot" && i + 1 < argc)
-            o.screenshot = argv[++i];
-        else if (a == "--lang" && i + 1 < argc)
-            o.language = argv[++i];
-
-        else if (a == "--run" && i + 1 < argc) {
-            const std::string all = argv[++i];
-            for (std::size_t p = 0; p <= all.size();) {
-                const auto q = all.find(';', p);
-                const std::string c = all.substr(p, q == std::string::npos ? std::string::npos : q - p);
-                if (!c.empty())
-                    o.run.push_back(c);
-                if (q == std::string::npos)
-                    break;
-                p = q + 1;
-            }
-        }
-    }
-    return o;
-}
 
 // A crash leaves ui-crash.txt (data folder) with the signal and the call stack. Sessions keep
 // running in the host either way.
@@ -147,7 +101,7 @@ struct Shell {
     id<MTLDevice> device = nil;
     id<MTLCommandQueue> queue = nil;
     agentdesk::desktop::App* app = nullptr;
-    DevOptions dev;
+    agentdesk::desktop::DevOptions dev;
     Clock::time_point launched{};
     Clock::time_point last_tick{};
     ui::FramePacer pacer;
@@ -638,7 +592,7 @@ int main(int argc, char** argv) {
         NSApp.delegate = app_delegate;
         build_menu();
 
-        g_shell.dev = parse_dev_options(argc, argv);
+        g_shell.dev = agentdesk::desktop::parse_dev_options(std::vector<std::string>(argv + 1, argv + argc));
         const bool automated = g_shell.dev.exit_after_ms > 0;
         const auto place = start_place(automated);
         const CGFloat main_height = NSScreen.screens.count > 0 ? NSScreen.screens[0].frame.size.height : 900;

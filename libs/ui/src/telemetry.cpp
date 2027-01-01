@@ -16,14 +16,15 @@
 #include <thread>
 #include <utility>
 
+#include "agentdesk/platform/file_bytes.hpp"
+#include "agentdesk/platform/text.hpp"
+
 #include "system_process.hpp"
 
 namespace agentdesk::ui::telemetry {
 
 namespace fs = std::filesystem;
 using SteadyClock = std::chrono::steady_clock;
-using detail::lower;
-using detail::read_file;
 using detail::trim;
 using detail::unix_now;
 
@@ -86,13 +87,13 @@ std::optional<std::string> set(const wchar_t* name) {
 // a CI machine.
 std::optional<std::string> read_env_off() {
     const auto truthy = [](const std::string& v) {
-        const std::string t = lower(trim(v));
+        const std::string t = platform::ascii_lower(trim(v));
         return t == "1" || t == "true" || t == "yes";
     };
     if (const auto v = set(L"DO_NOT_TRACK"); v && truthy(*v))
         return "DO_NOT_TRACK";
     if (const auto v = set(L"AGENTDESK_TELEMETRY")) {
-        const std::string t = lower(trim(*v));
+        const std::string t = platform::ascii_lower(trim(*v));
         if (t == "0" || t == "false" || t == "off" || t == "no")
             return "AGENTDESK_TELEMETRY";
     }
@@ -164,7 +165,7 @@ fs::path dir() {
 std::string install_id() {
     const fs::path path = dir() / L"id";
     bool ok = false;
-    const std::string id = read_file(path, &ok);
+    const std::string id = platform::read_file(path, &ok);
     if (ok && id.size() == 32 && std::all_of(id.begin(), id.end(), [](char c) {
             return std::isxdigit(static_cast<unsigned char>(c)) != 0;
         }))
@@ -278,7 +279,7 @@ private:
         fs::create_directories(d / L"queue", ec);
         install_ = install_id();
         bool ok = false;
-        const std::string text = read_file(d / L"today.json", &ok);
+        const std::string text = platform::read_file(d / L"today.json", &ok);
         if (ok) {
             const Json j = Json::parse(text, nullptr, false);
             if (j.is_object()) {
@@ -380,7 +381,7 @@ private:
         if (!install_)
             return;
         const fs::path marker = dir() / L"frozen";
-        const std::string latest = trim(read_file(marker));
+        const std::string latest = trim(platform::read_file(marker));
         if (day.day.empty() || day.day <= latest)
             return;
         if (write_atomic(marker, day.day))
@@ -419,7 +420,7 @@ private:
             if (!on())
                 return;
             bool ok = false;
-            const std::string body = read_file(path, &ok);
+            const std::string body = platform::read_file(path, &ok);
             if (!ok)
                 continue;
             const auto code = post(*url, body);
@@ -453,7 +454,7 @@ private:
         if (now_on) {
             for (const auto& [p, day] : queued()) {
                 bool ok = false;
-                const Json r = Json::parse(read_file(p, &ok), nullptr, false);
+                const Json r = Json::parse(platform::read_file(p, &ok), nullptr, false);
                 if (ok && !r.is_discarded())
                     queued_reports.push_back(r);
             }
@@ -461,7 +462,7 @@ private:
         Json last;
         if (now_on) {
             bool ok = false;
-            const std::string text = read_file(dir() / L"last-sent.json", &ok);
+            const std::string text = platform::read_file(dir() / L"last-sent.json", &ok);
             if (ok) {
                 const Json j = Json::parse(text, nullptr, false);
                 if (!j.is_discarded())
@@ -656,20 +657,20 @@ std::string agent_name(const std::optional<std::string>& app) {
                   [](const ProgramNames* a, const ProgramNames* b) { return std::string(a->key) < b->key; });
         for (const auto* p : sorted) {
             for (const char* alias : p->also)
-                m[lower(alias)] = p->key;
-            m[lower(p->key)] = p->key;
+                m[platform::ascii_lower(alias)] = p->key;
+            m[platform::ascii_lower(p->key)] = p->key;
         }
         // Cursor's CLI is `agent`; keep that alias over the generic `agent` key.
         for (const auto& p : programs())
             if (std::string(p.key) == "cursor")
                 for (const char* alias : p.also)
-                    m[lower(alias)] = "cursor";
+                    m[platform::ascii_lower(alias)] = "cursor";
         return m;
     }();
     const std::string a = app ? trim(*app) : std::string();
     if (a.empty())
         return "unknown";
-    const auto it = names.find(lower(a));
+    const auto it = names.find(platform::ascii_lower(a));
     return it == names.end() ? std::string("other") : it->second;
 }
 

@@ -83,7 +83,6 @@ public:
 
     void stop();
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
-    [[nodiscard]] std::size_t connection_count() const;
     [[nodiscard]] std::uint64_t rejected_clients() const noexcept;
 
 private:
