@@ -13,7 +13,7 @@ GitHub Release `v0.6.1`，由 `.github/workflows/release.yml` 建置、測試、
 | 依賴 | 同 0.5.0 | 同 0.5.0 |
 | 自動測試 | 本機 Debug 與 Release 全部通過：單元 599 項、Windows 整合 127 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
 | 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
-| CPU 用量（一個核心為 100%） | 隔離的視窗並排量，0.6.0 → 0.6.1：Agent 工作中 67% → 4.9%，持續輸出 66.5% → 8.0%，最小化 41% → 0.2% | 未實測；原本的主迴圈沒有這個問題 |
+| CPU 用量（一個核心為 100%） | 隔離的視窗並排量，0.6.0 → 0.6.1：兩個 Agent 都在輸出 79% → 14%，閒置 55% → 1.1%，最小化 49% → 2.4%（以 CPU 週期計算，見 `docs/research/cpu-review-2027-01.md`） | 未實測；原本的主迴圈沒有這個問題 |
 | 從舊版升級 | 未實測；agent-host 沒有改動，只換視窗也可以 | 未實測 |
 | 從 GitHub 更新 | 未實測 | 未實測 |
 | Claude Code、Codex CLI | 未實測 | 未實測 |

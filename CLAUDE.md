@@ -62,6 +62,7 @@ macOS（ADR-30，設計文件第 9 章）：
 | `.decisions/` | 治理與流程 ADR（`ADR_NNN`）。產品與技術決策是設計文件第 11 章的 `ADR-NN`，兩者不要混用 |
 | `docs/research/herdr-reference.md` | herdr 研究筆記（core 與主產品） |
 | `docs/research/herdr-app-review.md`、`docs/research/herdr-app/` | herdr-app 原始碼審閱與移植規格（版面、側欄、分頁、面板、選單、Files／Changes、設定、字型） |
+| `docs/research/cpu-review-2027-01.md` | 視窗與 agent-host 的 CPU 用量審查：原因、量測方法、各項修法的實測效果與建議順序 |
 | `third_party/*/README.agentdesk.md` | 每個收錄依賴的來源、版本、雜湊與授權 |
 
 設計文件裡的數字（佇列 8 MiB／4 MiB、frame 上限 4 MiB、歷史 10,000 行／16 MiB、停止等待 5 秒、RPC 逾時 5 秒、request_id 保留 10 分鐘）是驗收依據，引用時照抄。
