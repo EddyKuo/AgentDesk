@@ -2,6 +2,22 @@
 
 依設計文件 10.3：每次 release 記錄環境、Agent CLI 版本與測試結果。不以 shell 通過取代 Agent 驗收。沒有實測的項目寫「未實測」，不沿用前一版的結果。
 
+## 0.6.2（2027-01-01）
+
+GitHub Release `v0.6.2`，由 `.github/workflows/release.yml` 建置、測試、打包。沒有新功能：程式重構，行為不變，另外修正四個原有的錯（設計文件 ADR-56），使用者會注意到的是 Pair 的「Review」按鈕恢復作用。依賴與隨附 ConPTY 的版本不變。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| 平台 | 同 0.5.0 | 同 0.5.0 |
+| 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
+| 依賴 | 同 0.5.0 | 同 0.5.0 |
+| 自動測試 | 本機 Debug 與 Release 全部通過：單元 597 項、Windows 整合 129 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
+| 打包檢查 | 未實測 | 未實測 |
+| 畫面 | 35 個場景和重構前的建置比對，只差時鐘、動畫這類本來就會變的部分 | 未實測 |
+| 從舊版升級 | 未實測 | 未實測 |
+| 從 GitHub 更新 | 未實測 | 未實測 |
+| Claude Code、Codex CLI | 未實測 | 未實測 |
+
 ## 0.6.1（2027-01-01）
 
 GitHub Release `v0.6.1`，由 `.github/workflows/release.yml` 建置、測試、打包。只修正 CPU 用量，沒有新功能：0.6.0 的視窗一直重畫（設計文件 ADR-54），以及每一幀與 agent-host 的多餘工作（ADR-55）。工作中的轉圈圖示比以前慢一點更新，約每秒 15 幀。依賴與隨附 ConPTY 的版本不變。
