@@ -1,6 +1,7 @@
 // Protocol v1 envelopes (request, response, event) and the screen encoding used on the wire.
 #include "agentdesk/protocol/messages.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include "agentdesk/protocol/frame.hpp"
@@ -244,14 +245,60 @@ Json encode_rows(const terminal::ScreenSnapshot& s, int first_row, int last_row)
 }
 
 Json encode_snapshot_meta(const terminal::ScreenSnapshot& s) {
-    return {{"generation", s.generation},
-            {"seq", s.seq},
-            {"rows", s.rows},
-            {"cols", s.cols},
-            {"cursor", {{"row", s.cursor.row}, {"col", s.cursor.col}, {"visible", s.cursor.visible}}},
-            {"alt_screen", s.alt_screen},
-            {"mouse", static_cast<int>(s.mouse)},
-            {"title", s.title}};
+    Json meta = {{"generation", s.generation},
+                 {"seq", s.seq},
+                 {"rows", s.rows},
+                 {"cols", s.cols},
+                 {"cursor", {{"row", s.cursor.row}, {"col", s.cursor.col}, {"visible", s.cursor.visible}}},
+                 {"alt_screen", s.alt_screen},
+                 {"mouse", static_cast<int>(s.mouse)},
+                 {"title", s.title},
+                 {"cell", {s.cell_width, s.cell_height}},
+                 {"newest_line", s.newest_line_id}};
+    if (s.images.empty())
+        return meta;
+    Json& images = meta["images"] = Json::array();
+    for (const auto& p : s.images)
+        images.push_back({p.image, p.row, p.col, p.rows, p.cols, p.x, p.y, p.width, p.height, p.src_x,
+                          p.src_y, p.src_width, p.src_height, p.z});
+    return meta;
+}
+
+void decode_images_into(const Json& meta, terminal::ScreenSnapshot& s) {
+    s.cell_width = s.cell_height = 0;
+    s.newest_line_id = meta.value("newest_line", static_cast<std::uint64_t>(0));
+    s.images.clear();
+    if (const auto cell = meta.find("cell"); cell != meta.end() && cell->is_array() && cell->size() == 2) {
+        s.cell_width = std::max((*cell)[0].get<int>(), 0);
+        s.cell_height = std::max((*cell)[1].get<int>(), 0);
+    }
+    const auto images = meta.find("images");
+    if (images == meta.end() || !images->is_array())
+        return;
+    for (const auto& i : *images) {
+        const auto n = [&](std::size_t at) { return i[at].get<int>(); };
+        // Numbers added at the end by a later host do not matter to this one.
+        if (!i.is_array() || i.size() < 14 ||
+            !std::all_of(i.begin(), i.end(), [](const Json& v) { return v.is_number_integer(); }))
+            continue;
+        const terminal::ImagePlacement p{i[0].get<std::uint64_t>(),
+                                         n(1),
+                                         n(2),
+                                         n(3),
+                                         n(4),
+                                         n(5),
+                                         n(6),
+                                         n(7),
+                                         n(8),
+                                         n(9),
+                                         n(10),
+                                         n(11),
+                                         n(12),
+                                         n(13)};
+        if (p.rows > 0 && p.cols > 0 && p.width > 0 && p.height > 0 && p.src_x >= 0 && p.src_y >= 0 &&
+            p.src_width > 0 && p.src_height > 0)
+            s.images.push_back(p);
+    }
 }
 
 void decode_rows_into(const Json& rows, terminal::ScreenSnapshot& s) {

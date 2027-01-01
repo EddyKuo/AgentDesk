@@ -313,6 +313,7 @@ void draw_pane_body(App::State& s, const std::string& id, const ui::SessionView&
         "##body", body_size, ImGuiChildFlags_None,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
     vs.view.keymap = &s.keymap;
+    vs.view.images = s.terminal_images.get();
     vs.view.copy_on_select = s.settings.copy_on_select;
     vs.view.scroll_speed = s.settings.scroll_speed;
     vs.view.line_height = s.settings.line_height;

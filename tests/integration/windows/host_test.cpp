@@ -139,6 +139,10 @@ protected:
              {"name", "probe mouse"},
              {"executable", win::to_utf8(AGENTDESK_VT_PROBE)},
              {"args", {"mouse"}}},
+            {{"id", "image"},
+             {"name", "probe image"},
+             {"executable", win::to_utf8(AGENTDESK_VT_PROBE)},
+             {"args", {"image"}}},
             {{"id", "flood"},
              {"name", "probe flood"},
              {"executable", win::to_utf8(AGENTDESK_VT_PROBE)},
@@ -485,6 +489,9 @@ TEST(HostLaunch, TerminalsDoNotInheritTheLaunchersVariables) {
     EXPECT_NE(vars.find("AGENTDESK_SESSION_ID=" + made->result->value("session_id", "?")), std::string::npos);
     EXPECT_EQ(vars.find("of\\the\\launcher"), std::string::npos);
     EXPECT_NE(vars.find("USERPROFILE="), std::string::npos);
+    // Programs turn images on by this name (identity.hpp).
+    EXPECT_NE(vars.find("TERM_PROGRAM=ghostty"), std::string::npos) << vars;
+    EXPECT_NE(vars.find("COLORTERM=truecolor"), std::string::npos);
     host.client->call("host.shutdown", {{"stop_sessions", true}}, 5s);
     host.client->close();
     std::error_code ec;
@@ -493,6 +500,72 @@ TEST(HostLaunch, TerminalsDoNotInheritTheLaunchersVariables) {
         if (ec)
             std::this_thread::sleep_for(100ms);
     }
+}
+
+// Images through the real console: the program is answered, a window learns where they are and fetches
+// their data in parts.
+TEST_F(HostFixture, ImagesReachAWindow) {
+    const auto id = create("image", "pictures");
+    auto c = connect();
+    ASSERT_NE(c, nullptr);
+    ASSERT_TRUE(wait_until([&] { return read(id).find("IMAGE-REPLY:") != std::string::npos; }, 15s))
+        << read(id);
+    const std::string text = read(id);
+    const auto hex = [](std::string_view s) {
+        std::string out;
+        for (const char ch : s) {
+            char two[3];
+            std::snprintf(two, sizeof(two), "%02x", static_cast<unsigned>(static_cast<unsigned char>(ch)));
+            out += two;
+        }
+        return out;
+    };
+    std::string joined = text;  // the reply is longer than a row
+    std::erase_if(joined, [](char ch) { return ch == '\n' || ch == '\r'; });
+    const auto query = joined.find(hex("\x1b_Gi=31;OK\x1b\\"));
+    ASSERT_NE(query, std::string::npos) << text;
+    EXPECT_LT(query, joined.find(hex("\x1b[?"), query)) << "answered before DA1: " << text;
+    EXPECT_NE(joined.find(hex("\x1b_Gi=1;OK\x1b\\")), std::string::npos) << text;
+    EXPECT_NE(joined.find(hex("\x1b_Gi=2;OK\x1b\\")), std::string::npos) << text;
+
+    c->call("session.attach", {{"session", id}, {"want_control", true}}, 5s);
+    c->call("session.resize",
+            {{"session", id}, {"rows", 30}, {"cols", 100}, {"cell_width", 9}, {"cell_height", 19}}, 5s);
+    Json meta;
+    ASSERT_TRUE(wait_until(
+        [&] {
+            const auto r = c->call("screen.snapshot", {{"session", id}}, 5s);
+            meta = r && r->result ? *r->result : Json::object();
+            return meta.contains("images") && meta["images"].size() == 2 &&
+                   meta.value("cell", Json()) == Json({9, 19});
+        },
+        5s))
+        << meta.dump();
+    int parts = 0;
+    for (const auto& image : meta["images"]) {
+        EXPECT_EQ(image[3], 4) << image.dump();   // rows
+        EXPECT_EQ(image[4], 16) << image.dump();  // columns
+        std::size_t got = 0;
+        std::size_t size = 1;
+        while (got < size) {
+            const auto r =
+                c->call("session.image", {{"session", id}, {"image", image[0]}, {"offset", got}}, 5s);
+            ASSERT_TRUE(r && r->result) << (r ? r->error_message : "no answer");
+            ASSERT_FALSE(r->result->value("missing", false));
+            size = r->result->value("size", 0u);
+            const std::string data = r->result->value("data", "");
+            ASSERT_FALSE(data.empty());
+            got += data.size() / 4 * 3 - (data.ends_with("==") ? 2u : data.ends_with("=") ? 1u : 0u);
+            ++parts;
+        }
+        EXPECT_EQ(got, size);
+        EXPECT_TRUE(size == 160u * 80 * 3 || size == 640u * 320 * 3) << size;
+    }
+    EXPECT_GT(parts, 2);
+    const auto none = c->call("session.image", {{"session", id}, {"image", 1}}, 5s);
+    ASSERT_TRUE(none && none->result);
+    EXPECT_TRUE(none->result->value("missing", false));
+    c->call("session.stop", {{"session", id}, {"mode", "force"}}, 5s);
 }
 
 // UI-less operation (M1 exit criterion): read, write and stop without any attached UI.

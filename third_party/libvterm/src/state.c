@@ -1095,6 +1095,8 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
       for(int row = rect.start_row; row < rect.end_row; row++)
         set_lineinfo(state, row, FORCE, DWL_OFF, DHL_OFF);
       erase(state, rect, selective);
+      if(!selective && state->vt->agentdesk_clear)
+        (*state->vt->agentdesk_clear)(state->vt->agentdesk_clear_user);
       break;
 
     case 3:
@@ -2144,6 +2146,8 @@ void vterm_state_reset(VTermState *state, int hard)
 
     VTermRect rect = { 0, state->rows, 0, state->cols };
     erase(state, rect, 0);
+    if(state->vt->agentdesk_clear)
+      (*state->vt->agentdesk_clear)(state->vt->agentdesk_clear_user);
   }
 }
 

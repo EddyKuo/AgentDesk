@@ -1,4 +1,5 @@
 #include "vterm_internal.h"
+#include "vterm_agentdesk.h"
 
 // ### The following from http://www.cl.cam.ac.uk/~mgk25/ucs/wcwidth.c
 // With modifications:
@@ -192,6 +193,8 @@ static int mk_wcwidth(uint32_t ucs)
   if (bisearch(ucs, combining,
                sizeof(combining) / sizeof(struct interval) - 1))
     return 0;
+  if (vterm_agentdesk_mark_value(ucs) >= 0)
+    return 0;
 
   /* if we arrive here, ucs is not a combining or C0/C1 control character */
 
@@ -309,5 +312,6 @@ INTERNAL int vterm_unicode_width(uint32_t codepoint)
 
 INTERNAL int vterm_unicode_is_combining(uint32_t codepoint)
 {
-  return bisearch(codepoint, combining, sizeof(combining) / sizeof(struct interval) - 1);
+  return bisearch(codepoint, combining, sizeof(combining) / sizeof(struct interval) - 1) ||
+    vterm_agentdesk_mark_value(codepoint) >= 0;
 }

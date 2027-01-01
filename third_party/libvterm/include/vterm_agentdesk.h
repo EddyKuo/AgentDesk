@@ -13,6 +13,7 @@
 #define __VTERM_AGENTDESK_H__
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "vterm.h"
 
@@ -34,6 +35,16 @@ size_t vterm_agentdesk_save(VTerm *vt, char **out);
  * vterm_screen_reset. Returns 1, or 0 when the data is not a state of this format and size
  * (then `vt` must be discarded). No callbacks run. */
 int vterm_agentdesk_load(VTerm *vt, const char *data, size_t len);
+
+/* Called when the program clears the whole screen: ED 2 and RIS, after the cells were erased. What the
+ * engine draws over the cells (images) goes with them. */
+typedef void VTermAgentdeskClearCallback(void *user);
+void vterm_agentdesk_set_clear_callback(VTerm *vt, VTermAgentdeskClearCallback *func, void *user);
+
+/* The number an image placeholder's mark stands for (kitty graphics protocol: the row, column or
+ * high id byte of U+10EEEE's combining characters), or -1 for any other character. libvterm treats
+ * every one of them as combining; its own table (Unicode 5.0) lacks many. */
+int vterm_agentdesk_mark_value(uint32_t codepoint);
 
 #ifdef __cplusplus
 }

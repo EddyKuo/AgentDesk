@@ -16,6 +16,7 @@
 #include "agentdesk/ui/input_mapping.hpp"
 #include "agentdesk/ui/keymap.hpp"
 #include "agentdesk/ui/links.hpp"
+#include "agentdesk/ui/terminal_images.hpp"
 #include "agentdesk/ui/terminal_source.hpp"
 
 namespace agentdesk::ui {
@@ -81,6 +82,7 @@ public:
 
     TerminalTheme theme;
     const Keymap* keymap = nullptr;  // global chords are reported, terminal chords run here
+    TerminalImages* images = nullptr;  // shows the programs' images; none: their place stays empty
     bool copy_on_select = true;
     float scroll_speed = 1.0f;
     std::string parent_name;   // sub-agent: its parent's name ("Send back to ..." in the menu)
@@ -128,8 +130,15 @@ private:
                           CellPos mouse_cell);
     void paint_history_rows(ImDrawList* dl, const Frame& f, const terminal::ScreenSnapshot& snap,
                             const std::vector<HistoryLineText>& hist, std::string& scratch) const;
+    // The screen rows inside the clip rect, [first, last).
+    static std::pair<int, int> visible_screen_rows(const ImDrawList* dl, const Frame& f,
+                                                   const terminal::ScreenSnapshot& snap);
+    void paint_screen_backgrounds(ImDrawList* dl, const Frame& f, const terminal::ScreenSnapshot& snap) const;
     void paint_screen_rows(ImDrawList* dl, const Frame& f, const terminal::ScreenSnapshot& snap,
                            std::string& scratch) const;
+    // The images whose z is in [z_first, z_last].
+    void paint_images(ImDrawList* dl, const Frame& f, TerminalSource& source,
+                      const terminal::ScreenSnapshot& snap, int z_first, int z_last) const;
     void paint_matches(ImDrawList* dl, const Frame& f, int rows) const;
     void paint_selection(ImDrawList* dl, const Frame& f, const Lines& lines,
                          const terminal::ScreenSnapshot& snap) const;

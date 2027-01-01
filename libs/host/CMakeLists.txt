@@ -3,6 +3,7 @@ set(_host_sources
     src/states.cpp
     src/state_timeline.cpp
     src/session.cpp
+    src/image_file.cpp
     src/store.cpp
     src/program_resume.cpp
     src/resume_launch.cpp

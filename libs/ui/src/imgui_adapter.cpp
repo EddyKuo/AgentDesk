@@ -163,4 +163,15 @@ void unregister_texture(ImTextureData* tex) {
         ImGui::UnregisterUserTexture(tex);
 }
 
+bool retire_texture(ImTextureData* tex) {
+    if (tex->TexID == ImTextureID_Invalid) {  // destroyed, or never created
+        unregister_texture(tex);
+        return true;
+    }
+    tex->WantDestroyNextFrame = true;  // else ImGui takes "destroyed" for a lost device and creates it again
+    tex->UnusedFrames = 1;             // renderers wait for this
+    tex->SetStatus(ImTextureStatus_WantDestroy);
+    return false;
+}
+
 }  // namespace agentdesk::ui::adapter

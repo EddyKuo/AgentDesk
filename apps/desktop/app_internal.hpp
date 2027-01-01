@@ -1019,6 +1019,7 @@ struct App::State {
     bool defer_commands = false;
     std::vector<DeferredCommand> deferred_commands;
     ui::ImageCache program_images;  // the program icons (programs\icons), as textures
+    std::unique_ptr<ui::TerminalImages> terminal_images;  // what programs show in their terminals
     // The AgentDesk Mac layout (mac_layout.cpp): the open menu and where each menu opens, whether
     // the window fills the desktop, and each Dock tile's current magnification (by DockItem::key).
     struct MacState {

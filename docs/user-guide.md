@@ -168,6 +168,7 @@ macOS 用另一套以 Cmd 為主的按鍵，照 macOS 的習慣：
   3. 圖片（剪貼簿沒有文字，或文字只有一個連結或空白時）：存成 PNG 放在系統暫存資料夾的 `AgentDesk/pastes`，再貼上它的路徑。Claude Code 和 Codex 收到圖片路徑會當成附件。超過 7 天的圖片會在下次貼圖時刪除。
 
   Ctrl+V（macOS 是 ⌃V）只有在剪貼簿沒有可貼的內容時，才把按鍵交給程式。
+- 圖片：支援 kitty 圖片協定的程式可以直接在終端機裡顯示圖片，例如全螢幕模式的 Claude Code。圖片跟著文字捲動，關掉視窗再開也還在。更新 AgentDesk 之前就開著的終端機要重開一個，程式才會送圖。
 - 會讀滑鼠的程式（例如 vim、less、htop）：點擊、拖曳和滾輪直接交給程式；按住 Shift 可以照常選取文字。
 - 右鍵預設開選單。在右鍵選單選「把右鍵點擊傳給面板（Send right-clicks to pane）」後，這個面板的右鍵改交給程式；Shift＋右鍵一定開選單。
 - 全螢幕程式沒有開啟滑鼠功能時，滾輪會改送上下方向鍵。
@@ -565,7 +566,8 @@ Windows 是 `%LOCALAPPDATA%\AgentDesk`，macOS 是 `~/Library/Application Suppor
 - 只支援 Windows 11 x64 與 Apple Silicon 的 macOS 13 以上；Windows 10、Intel Mac 與 Linux 未支援。不支援多人協作；沒有手機 app。WSL 的支援範圍見上面「WSL」一節。
 - 重新開機、登出或 agent-host 異常結束後，原本的程式無法續接；面板裡的終端機會重新開啟，只有支援 OSC 7577 的程式會自己接回工作。Windows 上要有 PowerShell，而且 AgentDesk 不能以系統管理員身分執行；以 `.cmd` 啟動的程式接不回來。
 - 歷史捲動為純文字，最多 5000 行；每個工作的歷史上限 10,000 行或 16 MiB，超過時捨棄最舊的部分。
-- 字寬依 libvterm 0.3.3：東亞「模糊寬度」字元一律 1 欄；由零寬連接字組成的 emoji（例如家庭 emoji）不合併，會占多欄；emoji 以單色顯示；不支援 kitty keyboard protocol 與終端機圖片。
+- 字寬依 libvterm 0.3.3：東亞「模糊寬度」字元一律 1 欄；由零寬連接字組成的 emoji（例如家庭 emoji）不合併，會占多欄；emoji 以單色顯示；不支援 kitty keyboard protocol。
+- 終端機圖片不支援動畫與 Sixel。每個終端機最多保留 64 MiB 的圖片，超過時先丟最舊的。Windows 需要隨附 ConPTY；WSL 裡的程式要直接送圖片資料，用檔名指定的讀不到。
 - 狀態協定 OSC 7501 的「RIS 清除全部紀錄」規則尚未實作（libvterm 不通知 RIS）。
 - 沒有隨附 ConPTY 時，Windows 內建 ConPTY 會吞掉狀態查詢的回覆，Claude Code 因此不會回報狀態。
 - 已結束的工作超過 8 個時，較舊的只保留清單紀錄，最後畫面與歷史不再保留。

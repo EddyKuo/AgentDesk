@@ -9,6 +9,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <set>
 #include <tuple>
 
@@ -223,8 +224,13 @@ ImU32 times_alpha(ImU32 color, float alpha) {
            (static_cast<ImU32>(std::clamp(std::lround(a), 0L, 255L)) << IM_COL32_A_SHIFT);
 }
 
+// Screen pixels per ImGui unit: 2 on a Retina display.
+float screen_scale() {
+    return std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+}
+
 void draw_sprite(ImDrawList* dl, char32_t c, float x, float y, float w, float h, ImU32 fg) {
-    const float scale = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+    const float scale = screen_scale();
     const sprites::Shapes shapes = sprites::paint(c, x, y, w, h, scale);
     for (const sprites::Rect& r : shapes.rects)
         dl->AddRectFilled(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), times_alpha(fg, r.alpha), r.rounding);
@@ -434,15 +440,16 @@ void TerminalView::paint_history_rows(ImDrawList* dl, const Frame& f, const term
     }
 }
 
-// The screen rows inside the clip rect: background runs, then each cell's text, sprite and
-// underline at its own grid position.
-void TerminalView::paint_screen_rows(ImDrawList* dl, const Frame& f, const terminal::ScreenSnapshot& snap,
-                                     std::string& scratch) const {
-    const GlyphFont gf{f.font, f.font_size, f.baked};
-    const int first_row =
-        std::max(0, static_cast<int>((dl->GetClipRectMin().y - f.origin.y) / f.cell_h) - f.offset);
-    const int last_row = std::min(snap.rows - f.offset,
-                                  static_cast<int>((dl->GetClipRectMax().y - f.origin.y) / f.cell_h) + 1);
+std::pair<int, int> TerminalView::visible_screen_rows(const ImDrawList* dl, const Frame& f,
+                                                      const terminal::ScreenSnapshot& snap) {
+    return {std::max(0, static_cast<int>((dl->GetClipRectMin().y - f.origin.y) / f.cell_h) - f.offset),
+            std::min(snap.rows - f.offset,
+                     static_cast<int>((dl->GetClipRectMax().y - f.origin.y) / f.cell_h) + 1)};
+}
+
+void TerminalView::paint_screen_backgrounds(ImDrawList* dl, const Frame& f,
+                                            const terminal::ScreenSnapshot& snap) const {
+    const auto [first_row, last_row] = visible_screen_rows(dl, f, snap);
     for (int row = first_row; row < last_row; ++row) {
         const float y = f.y_at(row + f.offset);
         // Backgrounds as merged runs of equal colour. The right half of a wide character carries no
@@ -462,9 +469,19 @@ void TerminalView::paint_screen_rows(ImDrawList* dl, const Frame& f, const termi
                 dl->AddRectFilled(ImVec2(f.x_at(col), y), ImVec2(f.x_at(end), y + f.cell_h), bg);
             col = end;
         }
-        // Text: every cell at its own grid position (skill §6), so a glyph whose advance differs
-        // from the cell width (CJK, full-width punctuation, symbols) can never shift the rest.
-        col = 0;
+    }
+}
+
+// Each cell's text, sprite and underline.
+void TerminalView::paint_screen_rows(ImDrawList* dl, const Frame& f, const terminal::ScreenSnapshot& snap,
+                                     std::string& scratch) const {
+    const GlyphFont gf{f.font, f.font_size, f.baked};
+    const auto [first_row, last_row] = visible_screen_rows(dl, f, snap);
+    for (int row = first_row; row < last_row; ++row) {
+        const float y = f.y_at(row + f.offset);
+        // Every cell at its own grid position (skill §6), so a glyph whose advance differs from the
+        // cell width (CJK, full-width punctuation, symbols) can never shift the rest.
+        int col = 0;
         while (col < snap.cols) {
             const auto& cell = snap.at(row, col);
             const int span = std::max<int>(1, cell.width);
@@ -486,6 +503,45 @@ void TerminalView::paint_screen_rows(ImDrawList* dl, const Frame& f, const termi
     }
 }
 
+void TerminalView::paint_images(ImDrawList* dl, const Frame& f, TerminalSource& source,
+                                const terminal::ScreenSnapshot& snap, int z_first, int z_last) const {
+    if (images == nullptr || snap.cell_width <= 0 || snap.cell_height <= 0)
+        return;
+    // From the pixels the terminal counts in to this view's.
+    const float sx = f.cell_w / static_cast<float>(snap.cell_width);
+    const float sy = f.cell_h / static_cast<float>(snap.cell_height);
+    for (const terminal::ImagePlacement& p : snap.images) {
+        if (p.z < z_first || p.z > z_last)
+            continue;
+        int row = p.row + f.offset;
+        // In the history alone: beside its own lines, which were fetched a moment before or after this
+        // screen. (Line ids count up; only a terminal made taller leaves gaps.)
+        if (p.row + p.rows <= 0 && hist_ != nullptr && !hist_->empty())
+            row += static_cast<int>(static_cast<std::int64_t>(snap.newest_line_id - hist_->back().line_id));
+        const ImVec2 cells_min(f.x_at(p.col), f.y_at(row));
+        const ImVec2 cells_max(f.x_at(p.col + p.cols), f.y_at(row + p.rows));
+        const ImVec2 clip_min = dl->GetClipRectMin(), clip_max = dl->GetClipRectMax();
+        if (cells_max.x <= clip_min.x || cells_min.x >= clip_max.x || cells_max.y <= clip_min.y ||
+            cells_min.y >= clip_max.y)
+            continue;
+        const ImVec2 at(cells_min.x + static_cast<float>(p.x) * sx,
+                        cells_min.y + static_cast<float>(p.y) * sy);
+        const ImVec2 size(static_cast<float>(p.width) * sx, static_cast<float>(p.height) * sy);
+        const float scale = screen_scale() * std::max(size.x / static_cast<float>(p.src_width),
+                                                      size.y / static_cast<float>(p.src_height));
+        const auto picture = images->get(source, p.image, scale);
+        if (!picture.ok())
+            continue;
+        dl->PushClipRect(cells_min, cells_max, true);
+        dl->AddImage(
+            picture.tex, at, ImVec2(at.x + size.x, at.y + size.y),
+            ImVec2(static_cast<float>(p.src_x) / picture.width, static_cast<float>(p.src_y) / picture.height),
+            ImVec2(static_cast<float>(p.src_x + p.src_width) / picture.width,
+                   static_cast<float>(p.src_y + p.src_height) / picture.height));
+        dl->PopClipRect();
+    }
+}
+
 std::optional<Clock::time_point> TerminalView::next_deadline() const {
     if (pending_size_ && pending_size_ != requested_size_)
         return pending_since_ + kResizeDebounce;
@@ -502,7 +558,10 @@ void TerminalView::handle_resize(TerminalSource& source, GridSize wanted,
     if (controls && !controlled_size_)
         requested_size_.reset();
     controlled_size_ = controls;
-    const GridSize current{snap.rows, snap.cols};
+    // An agent-host that shows no images says nothing of its cells: nothing to put right there.
+    const bool says_cell = snap.cell_width > 0;
+    const GridSize current{snap.rows, snap.cols, says_cell ? snap.cell_width : wanted.cell_width,
+                           says_cell ? snap.cell_height : wanted.cell_height};
     if (wanted == current && (!requested_size_ || *requested_size_ == wanted)) {
         pending_size_.reset();
         return;
@@ -515,7 +574,7 @@ void TerminalView::handle_resize(TerminalSource& source, GridSize wanted,
     }
     if (now - pending_since_ >= kResizeDebounce && requested_size_ != wanted) {
         if (controls)
-            source.resize(wanted.rows, wanted.cols);
+            source.resize(wanted.rows, wanted.cols, wanted.cell_width, wanted.cell_height);
         requested_size_ = wanted;  // read-only: settled until control comes back (above)
     }
 }
@@ -1230,7 +1289,10 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     f.text_dy = std::floor((f.cell_h - std::round(ImGui::GetTextLineHeight())) * 0.5f);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    handle_resize(source, grid_for_area(avail.x, avail.y, f.cell_w, f.cell_h), snap);
+    GridSize wanted = grid_for_area(avail.x, avail.y, f.cell_w, f.cell_h);
+    wanted.cell_width = std::max(1, static_cast<int>(std::lround(f.cell_w * screen_scale())));
+    wanted.cell_height = std::max(1, static_cast<int>(std::lround(f.cell_h * screen_scale())));
+    handle_resize(source, wanted, snap);
 
     f.origin = ImGui::GetCursorScreenPos();
     f.area_max =
@@ -1318,10 +1380,17 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     dl->PushClipRect(f.origin, f.area_max, true);
     if (theme.fill_background)
         dl->AddRectFilled(f.origin, f.area_max, theme.default_bg);
+    // An image is above the text, or with a z below 0 under it, or far below 0 under the cells'
+    // backgrounds too (the protocol's rule).
+    constexpr int kLowest = std::numeric_limits<int>::min();
     std::string scratch;
+    paint_images(dl, f, source, snap, kLowest, kLowest / 2 - 1);
+    paint_screen_backgrounds(dl, f, snap);
+    paint_images(dl, f, source, snap, kLowest / 2, -1);
     if (hist)
         paint_history_rows(dl, f, snap, *hist, scratch);
     paint_screen_rows(dl, f, snap, scratch);
+    paint_images(dl, f, source, snap, 0, std::numeric_limits<int>::max());
     paint_matches(dl, f, snap.rows);
     paint_selection(dl, f, lines, snap);
     if (show_link)

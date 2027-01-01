@@ -25,6 +25,7 @@ void RemoteScreen::apply_meta(const nlohmann::json& meta, terminal::ScreenSnapsh
     s.alt_screen = meta.value("alt_screen", false);
     s.mouse = static_cast<terminal::MouseMode>(std::clamp(meta.value("mouse", 0), 0, 3));
     s.title = meta.value("title", "");
+    protocol::decode_images_into(meta, s);
     if (const auto it = meta.find("cursor"); it != meta.end()) {
         s.cursor.row = it->value("row", 0);
         s.cursor.col = it->value("col", 0);

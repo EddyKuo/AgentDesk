@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.12｜日期：2026-12-31｜產品版本 0.5.0｜需求契約：`contracts/approved/PRD.md` 5.4.0
+版本 v3.13｜日期：2026-12-31｜產品版本 0.6.0｜需求契約：`contracts/approved/PRD.md` 5.5.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.13 | 2026-12-31 | 終端機顯示圖片（7.29、ADR-53）：支援 kitty 圖片協定，圖片資料留在 agent-host，視窗用新的 `session.image` 分段取（4.3）。終端機改以 `TERM_PROGRAM=ghostty` 自稱，程式才會送圖（3.6）。縮小終端機時，超出畫面的捲動區會取消，之前 agent-host 會崩潰（3.3） |
 | 3.12 | 2026-12-31 | 提醒可以改走作業系統的通知（7.5、ADR-52）。設定、What's new、意見回饋與歡迎頁改成可以拖著走的視窗，不再擋住後面的終端機；設定頁重畫成卡片（7.8、7.15）。安裝的版本預設從 GitHub release 更新（5.1、ADR-51）。面板裡的終端機在 agent-host 或電腦重新啟動後會回來：回到原資料夾開新 shell，用 OSC 7577 回報過命令的程式會重新啟動（7.12、ADR-49，取代 ADR-07）；一個資料資料夾只有一個 host 能這樣做（1.3 的 `host.lock`）。新增 Sheet 版面並改為預設（7.2、7.3、7.25、7.28、ADR-50）：目前的分頁和它的面板是同一片圓角表面，全螢幕程式的底色延伸到面板邊緣、標題列與分頁。原本用舊預設版面的人第一次啟動時換到 Sheet；有自己的 `workspace.json` 或用其他版面的人不受影響 |
 | 3.11 | 2026-12-31 | 依 herdr 的更新再補六項：agent-host 從登入環境啟動，不沿用啟動者的環境變數（3.1、ADR-48）；新終端機一開始就是面板的實際大小（4.3、7.4）；更新方式可選自動、只通知、關閉，`AGENTDESK_NO_UPDATE` 可整個關掉（5.1）；分頁列放不下時顯示兩側各隱藏幾個（7.3）；還沒有根紀錄時，等待回答的子紀錄代表整個終端機（3.5）；版面的 `veil` 與 `focus_lone`、唯讀面板的斜線（7.2、7.3）。`ui.json` 有欄位型別不對時，`telemetry` 與 `updates` 仍照檔案的值（7.8） |
 | 3.10 | 2026-12-31 | 修正打一個字就自己送出 Enter（7.9「按鍵重複」）：Windows 上只有系統送來的重複按鍵才算重複。依 herdr 的更新補上：程式查詢 win32-input-mode 時回報開關狀態（7.9）、Shift＋點擊延伸選取（7.9）、picker 的多詞搜尋與名稱（7.6）、`agent.select:<n>`（7.6）、剩一個面板時解除放大（7.4）。host 的快照等游標回來再發布，最多 100 ms（3.3） |
@@ -109,7 +110,7 @@ flowchart TD
 | `apps/host` | agent-host 入口：Windows `main_win.cpp`、macOS `main_posix.cpp` |
 | `apps/cli` | agentctl：共用的指令在 `main.cpp`，入口與系統相關部分在 `cli_win.cpp`、`cli_posix.cpp` |
 | `libs/platform` | 平台層。`include/agentdesk/platform/` 是兩個平台共用的介面（`pty.hpp`、`process.hpp`、`ipc_transport.hpp`、`system.hpp`、`dynamic_library.hpp`、`text.hpp`）；`windows/`、`posix/` 各是一份實作，CMake 只建其中一份，目標名稱都是 `agentdesk::platform` |
-| `libs/terminal` | VtEngine、OSC 7501 解析與紀錄（`program_status`）、OSC 7 路徑轉換（`cwd_uri`） |
+| `libs/terminal` | VtEngine、OSC 7501 解析與紀錄（`program_status`）、OSC 7 路徑轉換（`cwd_uri`）、終端機圖片（`kitty_graphics`） |
 | `libs/protocol` | 分幀、訊息封包、錯誤碼、畫面編碼 |
 | `libs/ipc` | 本機通道的伺服器與 client、啟動或連上 host、ssh 轉接。走平台層的位元組串流，兩個平台同一份程式 |
 | `libs/host` | Session、SessionManager、狀態、持久化（store）、git 工具、交接（`handover.cpp`）。系統相關在 `host_os.hpp`（`host_os_win.cpp`、`host_os_posix.cpp`）與 `handover_os.hpp`（`handover_win.cpp`、`handover_posix.cpp`） |
@@ -126,9 +127,9 @@ flowchart TD
 |---|---|---|
 | Dear ImGui | 1.93.0 docking（vcpkg，features `wchar32`、`freetype`；Windows 另有 `win32-binding`、`dx11-binding`） | 介面。macOS backend 收錄於 `third_party/imgui_osx` 並加上組字文字的回呼 |
 | FreeType | vcpkg（經 imgui[freetype]） | 繪字；macOS 另用它找出字型集合（.ttc）裡的字面編號 |
-| libvterm | 0.3.3，原始碼收錄於 `third_party/libvterm` | VT 解析；加了 `agentdesk_handover.c` 讀寫完整狀態 |
+| libvterm | 0.3.3，原始碼收錄於 `third_party/libvterm` | VT 解析；加了 `agentdesk_handover.c` 讀寫完整狀態、`agentdesk_images.c` 給終端機圖片用 |
 | nlohmann/json | 3.12.0（vcpkg） | 協定與設定檔 |
-| lunasvg、plutovg | 3.5.0、1.3.3（vcpkg） | 程式圖示 SVG 點陣化 |
+| lunasvg、plutovg | 3.5.0、1.3.3（vcpkg） | 程式圖示 SVG 點陣化；plutovg 也解碼終端機圖片的 PNG |
 | GoogleTest | 1.18.0（vcpkg） | 測試，不出貨 |
 | 隨附 ConPTY | Microsoft.Windows.Console.ConPTY 1.24.260710001（`fetch_conpty` 下載並驗 SHA-256） | Windows 的 pty（ADR-08） |
 | 字型 | Geist、JetBrains Mono（OFL）、Symbols Nerd Font（MIT） | 介面、終端機、圖示 |
@@ -242,7 +243,7 @@ ctest 的 `PlatformBoundaries`（`cmake/CheckPlatformBoundaries.cmake`）檢查�
 
 - **背壓**：佇列裡的輸出超過 8 MiB 時 reader 暫停讀取，子程序的寫入隨之阻塞，不丟任何位元組；次數記在 `backpressure_waits`。關閉前先解除背壓，否則 join reader 會死結。
 - **歷史**：每個 session 10,000 行、16 MiB，先達到者截斷最舊的資料；`history.read` 一次最多 200 行，回報第一個還在的 line id。OSC 字串上限 64 KiB。
-- **libvterm 的處理**：UTF-8 序列被切在兩次讀取之間時，VtEngine 暫存尾端不完整的序列（只延後、不丟），程式結束時 flush。預設色的格子 RGB 一律存成 0，這樣比較快照或經協定傳送時，兩個預設色的格子才會相等。模糊寬度字元一律 1 欄、ZWJ emoji 不合併；libvterm 不通知 RIS，OSC 7501「RIS 清除全部紀錄」沒有實作。
+- **libvterm 的處理**：UTF-8 序列被切在兩次讀取之間時，VtEngine 暫存尾端不完整的序列（只延後、不丟），程式結束時 flush。預設色的格子 RGB 一律存成 0，這樣比較快照或經協定傳送時，兩個預設色的格子才會相等。終端機縮到比捲動區（DECSTBM）上緣還矮時取消捲動區，左右邊界也一樣：上游只收斂下緣，之後換行會寫到緩衝區外，讓 host 崩潰。模糊寬度字元一律 1 欄、ZWJ emoji 不合併；libvterm 不通知 RIS，OSC 7501「RIS 清除全部紀錄」沒有實作。
 - **前景程式與資料夾**：`session.list` 的 `program`、`program_argv`、`live_cwd` 來自平台層（Windows：Job 裡最新最深的子程序與 PEB；macOS：`tcgetpgrp` 加 `libproc`）。shell 送來的 OSC 7 優先於程序的工作目錄；OSC 7 的主機名稱必須是這台電腦才採用。
 - **已結束的 session**：只有最新 8 個保留完整的 Session 物件（畫面與歷史），更舊的只留紀錄。
 - **環境變數**：每個 session 都有 `AGENTDESK_SESSION_ID`、`AGENTDESK_CTL`（agentctl 的完整路徑）、`AGENTDESK_PIPE`（host 端點）；其餘來自 host 的環境，也就是登入環境（3.1）。另有 `OSC7577_TOKEN`：這個終端機專用的亂數（128 位元，32 個十六進位字元），程式用它證明恢復命令是自己送的（7.12）。不能恢復時（例如 host 以提升的權限執行）不設，也會移除從外層繼承來的值。
@@ -301,7 +302,9 @@ host 啟動 shell 時加上鉤子，讓 shell 在每次顯示提示時送出 OSC
 | zsh（macOS） | `ZDOTDIR` 指到 runtime 資料夾裡 AgentDesk 寫的 `.zshenv`：還原使用者的 `ZDOTDIR`、載入使用者的 `.zshenv`，互動 shell 加一個 precmd 鉤子送 OSC 133 A 與 OSC 7；使用者其他的設定檔照常載入 |
 | bash（macOS） | `PROMPT_COMMAND` 送 OSC 133 A 與 OSC 7；使用者的設定檔若自己設定 `PROMPT_COMMAND` 會取代它 |
 
-macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`、`TERM_PROGRAM=AgentDesk`、登入 shell 的 `PATH`（從 Finder 啟動的程式 PATH 很短，找不到使用者裝的 `claude`、`node`、`git`），以及繼承的 `LANG` 不是 UTF-8 時的 `LANG=en_US.UTF-8`。
+每個終端機都有 `TERM=xterm-256color`、`COLORTERM=truecolor`、`TERM_PROGRAM=ghostty`、`TERM_PROGRAM_VERSION`（`identity.hpp`，和 XTVERSION 的回答一致），兩個平台相同；WSL 經 `WSLENV` 傳入後三個。程式靠這個名稱判斷能不能顯示圖片（7.29、ADR-53）。
+
+macOS 上每個 shell 另外取得登入 shell 的 `PATH`（從 Finder 啟動的程式 PATH 很短，找不到使用者裝的 `claude`、`node`、`git`），以及繼承的 `LANG` 不是 UTF-8 時的 `LANG=en_US.UTF-8`。
 
 ### 3.7 子 Agent 的任務與回報
 
@@ -339,7 +342,8 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 | `session.attach` | `session`、`want_control`、`take_control` | 描述加 `is_controller`、`snapshot_id`、`snapshot_meta`；之後送分段的 `screen.snapshot` 事件 |
 | `session.detach` | `session` | 取消訂閱，釋放控制權，不停止程序 |
 | `session.input` | `session`、`kind`：`text`（`text`、`mods`）、`key`（enter、tab、backspace、escape、方向鍵、insert、delete、home、end、pageup、pagedown、f1～f12，加 `mods`）、`paste`（拒絕 NUL 與超過 1 MiB）、`raw`（`bytes`）、`mouse`（press／release／move、按鈕 0～5、row、col、mods） | 有控制者時只接受控制者；沒有控制者時任何 client 都可輸入（`agentctl send` 依賴這條） |
-| `session.resize` | `session`、`rows`、`cols` | 只有控制者可以 |
+| `session.resize` | `session`、`rows`、`cols`、`cell_width`、`cell_height`（選填，一格的像素） | 只有控制者可以。格子像素用來回答程式的尺寸查詢與換算圖片占幾格；沒給就沿用原本的，一開始是 10 × 20 |
+| `session.image` | `session`、`image`（meta 的圖片 key）、`offset`（預設 0） | `{format, width, height, size, data}`：`format` 是 rgb、rgba 或 png，`data` 是從 offset 起最多 128 KiB 的 base64；圖片已經不在時回 `{missing:true}`（7.29） |
 | `session.stop` | `session`、`mode`：interrupt（預設）或 force | 3.4 |
 | `session.wait` | `session`、`until`、`timeout_ms` | `{reached, process_state, agent_state, agent_message}`（3.7） |
 | `session.label` | `session`、`labels{k:v}` | 值為空字串時刪除；鍵最多 64 bytes 可列印字元 |
@@ -373,7 +377,7 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 | `session.state` | `session_id`、`process_state`、`exit_code`、`agent_state`、`agent_source`、`agent_kind`、`agent_message`、`last_agent_state`、`still_running_after_interrupt`、`remaining_processes`。一定送達，不會被丟 |
 | `ui.state` | `rev`、`doc`、`from` |
 
-- meta：`generation`、`seq`、`rows`、`cols`、`cursor{row,col,visible}`、`alt_screen`、`mouse`、`title`。
+- meta：`generation`、`seq`、`rows`、`cols`、`cursor{row,col,visible}`、`alt_screen`、`mouse`、`title`。有圖片時另有 `cell`（host 目前用的格子像素 `[寬, 高]`）、`newest_line`（歷史最新一行的 id）與 `images`（每個放置 14 個整數：key、位置、占幾格、在格子裡的偏移、取原圖的哪一塊、畫多大、z）。圖片資料不在這裡。
 - 列：`{row, cells, wrap?, links?}`；格子 `[text, width, fg, bg, attrs]`，fg 或 bg 是 16 個 ANSI 色之一時多帶 `fg_ansi`、`bg_ansi`（0～15），UI 用主題的色表畫。顏色是 0xRRGGBB，`-1` 是主題預設色。`links` 是 OSC 8 超連結 `[起欄, 迄欄, uri]`。
 
 ### 4.6 attach、訂閱與控制權
@@ -394,6 +398,7 @@ macOS 上每個 shell 另外取得 `TERM=xterm-256color`、`COLORTERM=truecolor`
 | 遠端的 fs／git 呼叫 | 60 秒（`git worktree` 600 秒） |
 | 每個 client 的送出佇列 | 4 MiB 之後拒收可丟棄的訊息（快照、增量）並設 `needs_snapshot`；16 MiB 之後斷開這個 client |
 | I/O 緩衝 | 64 KiB |
+| 終端機圖片 | 一張 32 MiB、10,000 × 10,000 像素、共 4,000 萬像素；一個終端機合計 64 MiB，超過時先丟最舊的。每個畫面最多 1,024 張與 1,024 個放置，送給視窗的是離畫面底部最近的 256 個 |
 | 交接期間 | 只服務 hello、profile.list、session.list、session.get、history.read、ui.state.get、fs.list、fs.read；其他回 `OVERLOADED`（可重試，「agent-host is updating」） |
 | OSC 7577 序列 | 8192 bytes（含開頭與結尾），超過的整筆忽略；命令最多 64 個參數；時間戳只接受前後 60 秒 |
 | 每個終端機記住的程式 | 256 個；往上找到根程序最多 128 層 |
@@ -1147,12 +1152,37 @@ herdr-app 在 0.1.19 換掉預設版面（`docs/research/herdr-updates-2026-12.m
 
 **半透明視窗**（7.27）：Sheet 自己畫版面底色（`draw_sheet_backgrounds`），每塊底色先扣掉上面的區域再塗，所以仍然只有一層。圓角維持方角，和 herdr 相同。
 
+### 7.29 終端機圖片（ADR-53）
+
+程式可以用 kitty 圖片協定（APC `ESC _ G … ESC \`）在終端機裡顯示圖片。Claude Code 在 kitty 與 Ghostty 的全螢幕模式會用它顯示讀到或產生的圖片。
+
+| 部分 | 做法 |
+|---|---|
+| 解析 | `libs/terminal/src/kitty_graphics.cpp`，由 VtEngine 在 session 的 actor 執行緒裡依序執行。圖片指令和文字的先後不變：先畫的字、游標移動與捲動都算完才執行 |
+| 支援 | 傳送（`a=t`、`a=T`）、放置（`a=p`）、查詢（`a=q`）、刪除（`a=d`）；RGB、RGBA、PNG，可用 zlib 壓縮；分段傳送；資料直接送或給檔名（`t=d`、`t=f`、`t=t`）；裁切、格內偏移、指定欄列、z 順序、`C=1` 不移動游標；佔位字元（U+10EEEE）。PNG 只讀標頭取尺寸，不在 host 解碼 |
+| 不支援 | 動畫、相對放置（`P=`）、共享記憶體（`t=s`）、佔位字元用底線色指定的放置編號（libvterm 不存底線色） |
+| 位置 | 直接放置的圖片記住所在的行，跟著捲進歷史，那一行被丟掉時圖片一起丟。佔位字元存在格子裡，由程式自己重畫，快照中換成空白，選取與搜尋讀不到它們。清除整個畫面、重設終端機、離開 alternate screen 時，該畫面的圖片一起清除 |
+| 送到視窗 | 快照只帶位置（4.5）。視窗第一次要畫某張圖時才用 `session.image` 分段取資料，遠端機器也走同一條路 |
+| 繪製 | `libs/ui/src/terminal_images.cpp` 在背景執行緒解碼，依實際畫的大小整數倍縮小後做成貼圖；放大到需要更多像素時重新取一次，換好之前先畫舊的。10 秒沒畫到就釋放。取不到時 2 秒後再試。z 低於 −1,073,741,824 畫在文字底色下，負值畫在底色與文字之間，0 以上畫在文字上 |
+| 尺寸 | 視窗把一格的實際像素隨 `session.resize` 告訴 host，程式以 `CSI 14 t`、`16 t`、`18 t` 查得到；macOS 另設 pty 的像素尺寸 |
+| 交接 | 圖片、放置與傳到一半的資料跟著引擎狀態交給新 host（引擎狀態格式 2，仍讀得懂格式 1）。0.5.0 以前的 host 讀不懂格式 2，換回舊版會依 5.2 的失敗流程留在原 host |
+
+**讀檔的限制**：只有 `t=f`、`t=t` 會讓 host 讀檔，路徑由程式給，所以只收這台電腦上的一般檔案。Windows 只收 `X:\…`，不收 `\\伺服器\分享`（會把登入資訊送給對方指定的伺服器）與裝置名稱；macOS 只收絕對路徑，連結解開後在 `/dev/` 底下的不收。`t=t` 讀完會刪檔，只限暫存資料夾裡、路徑含 `tty-graphics-protocol` 的檔案。檔案內容只拿來顯示，不會回傳給程式。
+
+**已知限制**：
+
+- Windows 內建的 ConPTY 會丟掉圖片指令；隨附的會原樣傳過來。
+- 命令列程式直接貼圖而沒有加 `C=1` 時，ConPTY 不知道游標被圖片往下移，之後以絕對位置輸出的文字可能蓋到圖片。全螢幕程式與佔位字元不受影響。
+- WSL 裡的程式用檔名送圖時，路徑是 Linux 的，host 讀不到；直接送資料則可以。
+- 已經開著的終端機沿用啟動時的環境變數，要開新的終端機，裡面的程式才會送圖。
+
 ## 8. 安全與隱私
 
 | 項目 | 設計 |
 |---|---|
 | 本機通道 | 只允許目前使用者（4.8）。這是同一使用者的控制通道，不是對抗同帳號惡意程式的隔離邊界 |
 | 程式輸出 | 不能觸發命令（唯一會記下命令的 OSC 7577 要有這個終端機的 token，見下）、不能寫剪貼簿（不支援 OSC 52）；未知的控制序列受長度上限約束並忽略；OSC 7501 的 msg 與 title 含控制字元時整筆丟棄，顯示前中和 bidi 與不可見字元 |
+| 圖片 | 只影響畫面。大小、像素數與總量有上限（4.7）；PNG 與像素資料在 agent-ui 的背景執行緒解碼，尺寸和標頭不符就不畫。host 只讀本機的一般檔案，不碰網路路徑與裝置（7.29） |
 | 連結 | 使用者按住修飾鍵點擊才開啟；只開白名單內的 scheme 與存在的檔案；程式與指令檔只標出不執行（7.9） |
 | 啟動程式 | executable 與參數分開保存與傳遞，不經 shell；Windows 使用經測試的 argv quoting，拒絕直接啟動 `.cmd`、`.bat`；mod 的 exec 也不經 shell |
 | 恢復命令（OSC 7577） | 只收用這個終端機的 token 驗證過、由它自己的程式送出的命令；token 不出現在畫面、log、`agentctl` 輸出與協定訊息，也不寫進檔案。記下來的命令只寫在 `resume/`；程式接回來執行之後，它的參數和其他執行中的程式一樣看得到（`program_argv`）。host 有提升的權限時整個功能關閉。同帳號的惡意程式不在防護範圍（4.8）：它讀得到其他程式的環境變數 |
@@ -1174,7 +1204,8 @@ herdr-app 在 0.1.19 換掉預設版面（`docs/research/herdr-updates-2026-12.m
 | 前景程式與資料夾 | Job 成員＋PEB | `tcgetpgrp`＋`libproc` |
 | 終端機回來（7.12） | 要有 PowerShell 才能重新啟動程式；`GetSystemMetrics(SM_SHUTTINGDOWN)` 判斷關機 | 登入 shell 的 zsh、bash、fish、sh 都可以，其他 shell 由 `/bin/sh` 代為啟動；聽 loginwindow 的通知，並看結束程式的訊號 |
 | 停止 | `TerminateJobObject` | 對根程序群組與終端機的所有程序送訊號 |
-| 提示鉤子 | PowerShell、Command Prompt、WSL | zsh、bash；另補 `TERM`、`LANG`、登入 shell 的 `PATH` |
+| 提示鉤子 | PowerShell、Command Prompt、WSL | zsh、bash；另補 `LANG`、登入 shell 的 `PATH` |
+| 終端機圖片（7.29） | 要用隨附 ConPTY；檔名只收 `X:\…` | pty 直接通過，並設像素尺寸；檔名只收絕對路徑 |
 | shell 偵測 | PowerShell 7、Windows PowerShell、Command Prompt、WSL 發行版 | 登入 shell 與 `/etc/shells` 裡常用的 shell |
 | 本機通道 | Named Pipe（DACL、拒絕遠端） | Unix socket（0700／0600、`getpeereid`） |
 | 單一實例 | named mutex | `flock` |
@@ -1232,6 +1263,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | QA-20 | US-03 | 從終端機啟動 UI 後關閉該終端機，host 與工作仍在；Windows 上 breakaway 被拒時有提示 |
 | QA-21 | US-04 | 合成程式送 `OSC 7501 ; ?` 再送 `CSI c`，7501 的回覆在 DA1 之前；實際 Claude Code 能回報 working、blocked、done |
 | QA-22 | US-04 | 程序結束後 working／blocked 被清除，done／error 保留；OSC 133 A 後全部清除；超過上限或 msg 含控制字元的回報整筆丟棄 |
+| QA-23 | FR-63 | 合成程式經真的 pty 送圖片查詢、直接放置與佔位字元：查詢在 DA1 之前回 OK，視窗取得兩張圖的完整資料並畫在正確的格子；捲動、縮小視窗、換 host 後位置不變 |
 
 ### 10.3 交付證據
 
@@ -1293,6 +1325,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-50 | Sheet 版面，並改為預設（2026-12-31） | 使用者要求補齊 herdr 這一輪更新的功能，新預設版面是其中一項。**做法**：新增內建版面 `sheet`，和 `workspace` 並存；`workspace` 不改，想留在舊畫面的人可以切回去。**升級**：herdr 直接換掉 `main`，使用者改過的檔案另存成 `main-edited`，畫面仍是新的 `main`。AgentDesk 的版面有名字，所以改成換使用者顯示的版面；有自己 `workspace.json` 的人留在原地，這比 herdr 保守，因為換走等於丟掉他們正在用的畫面。**和 herdr 的差異**：(1) 沒有做「版面檔宣告 `options`、由設定頁產生選項」的通用機制，四個選項寫在程式裡，和 Terminals 的選項相同；目前沒有第三方版面需要它。(2) 用詞是「子 Agent」，herdr 叫 helpers。(3) Sheet 沒有狀態列，AgentDesk 原本放在狀態列的 host 斷線與 host 會隨終端機結束的提示，移到側欄底部的機器選單。(4) 保留 AgentDesk 自己的 Details 欄。(5) 色塊選單按 Esc 直接關掉整個選單，herdr 先收起色塊。(6) 視窗關閉鈕的 hover 用主題的關閉色。(7) 閒置群組以外的群組收合只記在這次執行，不寫入設定。(8) 沒做 herd 探索、釘選與發布佇列、機器登入碼的複製鈕，AgentDesk 沒有對應的功能。(9) 按鍵：沒有 `layout:sheet` 區段時沿用 `layout:workspace`。**代價**：分頁列與側欄各有兩份畫法，共用選單、拖曳與排序的程式；改這些行為時兩個版面都要看 |
 | ADR-51 | 安裝的版本預設從 GitHub release 更新（2026-12-31） | 使用者問能不能用 GitHub 的 release 更新。更新流程原本就完整，只是沒有預設伺服器（ADR-18），一般使用者等於收不到新版。改成預設讀最新 release 附的 `latest.json`，由 `release.yml` 產生。取代 ADR-18 裡「更新沒有預設伺服器」的部分，使用統計仍然沒有。考慮過：(1) 用 GitHub Pages 放 `app/latest.json`，不必改程式，但多一個要維護的地方，也可能和 release 對不上；(2) 呼叫 GitHub 的 releases API，匿名呼叫有次數限制，回傳的也不是我們的格式。代價：安裝的版本會定時連 GitHub；0.4.2 以前的版本沒有這個網址，要手動換一次；沒有簽章，信任建立在 GitHub 帳號與 https 上 |
 | ADR-52 | 系統通知是選項，不是預設（2026-12-31） | herdr 加了作業系統通知，使用者要求跟進。預設維持視窗角落，因為系統通知在 Windows 要寫登錄檔、在 macOS 要權限。和 herdr 的差異：Windows 上不把識別套用到整個程式，只交給通知使用，避免視窗和釘選在工作列的圖示分開；登錄檔到真的要用時才寫 |
+| ADR-53 | 用 kitty 圖片協定顯示圖片，終端機自稱 ghostty（2026-12-31） | 使用者在 herdr 裡看得到 Claude Code 顯示的圖片，在 AgentDesk 看不到。Claude Code 依終端機的名稱決定送不送圖，只認 kitty、Ghostty 這類已知的終端機；herdr 的引擎就是 Ghostty，環境變數也這樣設。AgentDesk 做到同一套協定後用同一個名稱，否則程式不會送。代價是程式可能以為 Ghostty 的其他功能也有：kitty 鍵盤協定用查詢判斷，AgentDesk 不回答，程式會退回一般按鍵（在隨附 ConPTY 下實測，查詢沒有回覆，按鍵照舊）。考慮過：(1) Sixel，Claude Code 不用，而且沒有透明度；(2) iTerm2 的圖片指令，沒有佔位字元，全螢幕程式捲動時難以處理；(3) 換成 libghostty，要 Zig（ADR-11 不允許）。圖片資料留在 host、視窗要畫才取，快照不會因為圖片變大。協定的行為參考 Ghostty 與 kitty 的文件，程式是自己寫的 |
 
 ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提到的「設計文件 2.4」等章節編號是 v2.21 的，對照舊版 `docs/archive/AgentDesk_Design_v2.21.md`。
 
@@ -1327,6 +1360,7 @@ ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提�
 | Windows、macOS | 系統通知（7.5）：點通知回到視窗與那個 Agent、勿擾模式、macOS 的權限詢問 |
 | Windows、macOS | 從 GitHub release 更新（5.1）：要等第一個附有 `latest.json` 的 release 發布後才能實測 |
 | Windows | 真的重開機與登出：開 AgentDesk 後面板裡的終端機回到原資料夾；支援 OSC 7577 的程式接回原工作 |
+| Windows、macOS | 終端機圖片（7.29）：實際的 Claude Code 在全螢幕模式讀圖、產生圖片時有沒有顯示；目前只用合成程式驗證過。macOS 還沒有建置與看過畫面 |
 | macOS | 7.12「帶回來」的全部行為（目前只做過語法檢查，沒有在 Mac 上建置）；重開機時 loginwindow 通知的先後 |
 
 ### 12.3 待決事項
@@ -1352,6 +1386,7 @@ OQ-01～OQ-10 已決定：OQ-01 名稱 AgentDesk、OQ-08 MIT License（ADR-10）
 | OSC 7501 的 RIS 規則 | libvterm 不通知 RIS，沒有實作 |
 | 版面引擎未用的欄位 | 7.2 最後一點 |
 | 變窄時不重排 | 終端機變窄時，畫面上已有的長行會被截斷，拉寬後不會回來；程式之後重畫的內容不受影響。libvterm 的 `vterm_screen_enable_reflow` 沒有開，要先評估對歷史、選取與換版接手的影響 |
+| 終端機圖片 | 不支援動畫、相對放置、共享記憶體；其他限制見 7.29 |
 | 螢幕閱讀器 | 沒有支援 |
 | 程式恢復的支援範圍 | herdr 的文件只舉 pi 為例；Claude Code 與 Codex 有沒有送 OSC 7577 沒有查證。不送的程式結束後留下新 shell |
 | macOS 半透明視窗 | 7.27 只做了 Windows；macOS 可用 `NSVisualEffectView` 加上透明的 Metal layer，設定列目前不出現 |

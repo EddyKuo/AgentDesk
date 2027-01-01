@@ -246,6 +246,10 @@ struct VTerm
 
   VTermState *state;
   VTermScreen *screen;
+
+  /* AgentDesk addition: see vterm_agentdesk.h */
+  void (*agentdesk_clear)(void *user);
+  void  *agentdesk_clear_user;
 };
 
 struct VTermEncoding {

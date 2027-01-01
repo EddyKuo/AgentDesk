@@ -7,6 +7,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -259,7 +260,11 @@ protected:
         const Json profiles = Json::array({{{"id", "counter"},
                                             {"name", "probe counter"},
                                             {"executable", win::to_utf8(AGENTDESK_VT_PROBE)},
-                                            {"args", {"counter"}}}});
+                                            {"args", {"counter"}}},
+                                           {{"id", "image"},
+                                            {"name", "probe image"},
+                                            {"executable", win::to_utf8(AGENTDESK_VT_PROBE)},
+                                            {"args", {"image"}}}});
         std::ofstream(data_dir_ / L"profiles.json") << Json{{"schema_version", 1}, {"profiles", profiles}}.dump(2);
         ::SetEnvironmentVariableW(L"AGENTDESK_DATA_DIR", data_dir_.c_str());
         std::wstring cmd = win::build_command_line(AGENTDESK_HOST_EXE, {L"--pipe", pipe_});
@@ -439,6 +444,77 @@ TEST_F(HostUpdate, TerminalsKeepRunningThroughAnUpdate) {
 
 // A new host that cannot take over (here: not agent-host at all) leaves everything with the old
 // one, running as before.
+// Images go to the new host with their terminal: where they are and what they show, as a window's own
+// client sees them.
+TEST_F(HostUpdate, ImagesStayThroughAnUpdate) {
+    auto c = connect();
+    ASSERT_TRUE(c);
+    const std::string id = call(*c, "session.create",
+                                {{"profile_id", "image"},
+                                 {"cwd", win::to_utf8(std::filesystem::temp_directory_path().native())},
+                                 {"rows", 24},
+                                 {"cols", 100}})
+                               .value("session_id", "");
+    ASSERT_FALSE(id.empty());
+    ui::HostClientOptions o;
+    o.host_exe = AGENTDESK_HOST_EXE;
+    o.pipe_name = agentdesk::platform::to_utf8(pipe_);
+    ui::HostClient ui_client(o);
+    std::shared_ptr<ui::RemoteSession> view;
+    const auto images = [&] {
+        view.reset();
+        for (const auto& s : ui_client.sessions())
+            if (s->id() == id)
+                view = s;
+        const auto snap = view ? view->snapshot() : nullptr;
+        return snap ? snap->images : std::vector<agentdesk::terminal::ImagePlacement>{};
+    };
+    ASSERT_TRUE(wait_until([&] { return images().size() == 2; }, 15s));
+    const auto fetch = [&](std::uint64_t key) {
+        auto got =
+            std::make_shared<std::promise<std::shared_ptr<const agentdesk::terminal::TerminalImage>>>();
+        auto answer = got->get_future();
+        view->request_image(key, [got](auto image) { got->set_value(std::move(image)); });
+        return answer.wait_for(10s) == std::future_status::ready ? answer.get() : nullptr;
+    };
+    const auto before = images();
+    std::vector<std::string> data;
+    for (const auto& p : before) {
+        const auto image = fetch(p.image);
+        ASSERT_TRUE(image);
+        EXPECT_EQ(image->data.size(), static_cast<std::size_t>(image->width) * image->height * 3);
+        data.push_back(image->data);
+    }
+
+    const std::string first = call(*c, "hello", {{"version", 1}}).value("host_instance_id", "");
+    const Json updated = call(*c, "host.update", {{"exe", win::to_utf8(AGENTDESK_HOST_EXE)}}, 60s);
+    ASSERT_FALSE(updated.contains("error")) << updated.dump();
+    EXPECT_EQ(::WaitForSingleObject(first_host_.get(), 15000), WAIT_OBJECT_0);
+    std::unique_ptr<ipc::PipeClient> c2;
+    ASSERT_TRUE(wait_until([&] { return (c2 = connect(1s)) != nullptr; }, 15s));
+    EXPECT_NE(call(*c2, "hello", {{"version", 1}}).value("host_instance_id", ""), first);
+    // Something new on the screen, so that what the window shows is the new host's.
+    ASSERT_FALSE(
+        call(*c2, "session.input", {{"session", id}, {"kind", "text"}, {"text", "z"}}).contains("error"));
+    ASSERT_FALSE(
+        call(*c2, "session.input", {{"session", id}, {"kind", "key"}, {"key", "enter"}}).contains("error"));
+    ASSERT_TRUE(wait_until(
+        [&] {
+            const auto now = images();
+            const auto snap = view ? view->snapshot() : nullptr;
+            bool answered = false;
+            for (int r = 0; snap && r < snap->rows; ++r)
+                answered = answered || snap->row_text(r).rfind("PROBE-ECHO:7a", 0) == 0;
+            return answered && now == before;
+        },
+        15s));
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        const auto image = fetch(before[i].image);
+        ASSERT_TRUE(image) << i;
+        EXPECT_TRUE(image->data == data[i]) << i;
+    }
+}
+
 TEST_F(HostUpdate, FailedTakeoverKeepsEverything) {
     auto c = connect();
     ASSERT_TRUE(c);

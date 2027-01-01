@@ -70,5 +70,8 @@ void disable_nav_windowing();
 // them after a lost device.
 void register_texture(ImTextureData* tex);
 void unregister_texture(ImTextureData* tex);
+// Has the renderer let go of a registered texture that nothing draws any more. Call it once a frame until
+// it returns true: `tex` is then unregistered, and only then may be deleted.
+bool retire_texture(ImTextureData* tex);
 
 }  // namespace agentdesk::ui::adapter

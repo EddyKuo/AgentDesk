@@ -68,7 +68,7 @@ public:
 
     [[nodiscard]] std::shared_ptr<const terminal::ScreenSnapshot> snapshot() const override;
     void send(host::InputEvent input) override;
-    void resize(int rows, int cols) override;
+    void resize(int rows, int cols, int cell_width, int cell_height) override;
     [[nodiscard]] bool controls_size() const override;
     [[nodiscard]] bool can_input() const override;
     void request_history(std::size_t lines) override;
@@ -76,12 +76,16 @@ public:
     [[nodiscard]] std::string cwd() const override;
 
     [[nodiscard]] SessionView view() const;
-    [[nodiscard]] const std::string& id() const noexcept { return id_; }
+    [[nodiscard]] const std::string& id() const noexcept override { return id_; }
+    void request_image(std::uint64_t key,
+                       std::function<void(std::shared_ptr<const terminal::TerminalImage>)> done) override;
     void take_control();
     void stop(bool force);
 
 private:
     friend class HostClient;
+    struct ImageFetch;
+    void fetch_image_part(std::shared_ptr<ImageFetch> fetch);
     HostClient& owner_;
     std::string id_;
     mutable std::mutex mutex_;

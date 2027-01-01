@@ -3,6 +3,7 @@
 #include "agentdesk/host/session_manager.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cwctype>
 #include <fstream>
 #include <iterator>
@@ -14,6 +15,8 @@
 #include "agentdesk/ipc/host_launcher.hpp"
 #include "agentdesk/platform/system.hpp"
 #include "agentdesk/platform/text.hpp"
+#include "agentdesk/terminal/base64.hpp"
+#include "agentdesk/terminal/identity.hpp"
 #include "host_os.hpp"
 
 namespace agentdesk::host {
@@ -259,7 +262,7 @@ std::string line_text(const terminal::HistoryLine& line) {
     for (const auto& cell : line.cells) {
         if (cell.width == 0)
             continue;
-        if (cell.chars[0] == 0) {
+        if (cell.chars[0] == 0 || cell.chars[0] == terminal::kImagePlaceholder) {
             text.push_back(' ');
             continue;
         }
@@ -454,9 +457,9 @@ Response SessionManager::dispatch(const ipc::ConnectionPtr& conn, const Request&
     // An update is moving every session to a new host (design doc 7.4 OQ-09): nothing may change
     // under it. Reads still answer; the client retries the rest against the new host.
     if (updating_ || handed_over_) {
-        static const std::set<std::string> kReadOnly = {"hello",       "profile.list", "session.list",
-                                                        "session.get", "history.read", "ui.state.get",
-                                                        "fs.list",     "fs.read",      "session.timeline"};
+        static const std::set<std::string> kReadOnly = {
+            "hello",        "profile.list", "session.list", "session.get",      "history.read",
+            "ui.state.get", "fs.list",      "fs.read",      "session.timeline", "session.image"};
         if (!kReadOnly.contains(m))
             return protocol::fail(req.id, ErrorCode::kOverloaded, "agent-host is updating", true);
     }
@@ -486,6 +489,8 @@ Response SessionManager::dispatch(const ipc::ConnectionPtr& conn, const Request&
         return do_snapshot(conn, req);
     if (m == "history.read")
         return do_history(req);
+    if (m == "session.image")
+        return do_image(req);
     if (m == "state.report")
         return do_state_report(req);
     if (m == "host.shutdown")
@@ -994,6 +999,11 @@ SessionConfig SessionManager::session_config(const Profile& profile, const std::
     sc.spec.size = {static_cast<std::uint16_t>(cols), static_cast<std::uint16_t>(rows)};
     sc.engine.cols = cols;
     sc.engine.rows = rows;
+    // What the terminal can do, for programs that ask the environment (identity.hpp).
+    sc.spec.env_overrides["TERM"] = "xterm-256color";
+    sc.spec.env_overrides["COLORTERM"] = "truecolor";
+    sc.spec.env_overrides["TERM_PROGRAM"] = terminal::kProgramName;
+    sc.spec.env_overrides["TERM_PROGRAM_VERSION"] = terminal::kProgramVersion;
     sc.spec.env_overrides["AGENTDESK_SESSION_ID"] = session_id;
     sc.spec.env_overrides["AGENTDESK_CTL"] = platform::to_utf8(config_.ctl_path.native());
     sc.spec.env_overrides["AGENTDESK_PIPE"] = config_.pipe_name;
@@ -1350,7 +1360,8 @@ Response SessionManager::do_resize(const ipc::ConnectionPtr& conn, const Request
     if (m->controller && *m->controller != conn->id()) {
         return protocol::fail(req.id, ErrorCode::kNotController, "only the controller sets the size");
     }
-    m->session->resize(req.params.value("rows", 40), req.params.value("cols", 120));
+    m->session->resize(req.params.value("rows", 40), req.params.value("cols", 120),
+                       req.params.value("cell_width", 0), req.params.value("cell_height", 0));
     return protocol::ok(req.id, {{"accepted", true}});
 }
 
@@ -1431,6 +1442,37 @@ Response SessionManager::do_history(const Request& req) {
     return protocol::ok(req.id, {{"lines", out},
                                  {"first_available_line_id", info.first_history_line_id},
                                  {"truncated", info.history_truncated}});
+}
+
+// An image on the screen or in its history, by the key its placement names, in parts: a whole one can
+// be larger than a frame, and the window's typing goes between them.
+Response SessionManager::do_image(const Request& req) {
+    std::optional<Response> err;
+    const auto m = resolve(req, err);
+    if (!m)
+        return *err;
+    std::shared_ptr<Session> session;  // kept alive for this request (prune_exited)
+    {
+        std::lock_guard lock(mutex_);
+        session = m->session;
+    }
+    if (!session)
+        return no_session(req, *m);
+    // Blocking call into the actor: must not hold mutex_ (see header).
+    const auto image = session->image(req.params.value("image", static_cast<std::uint64_t>(0)));
+    if (!image)
+        return protocol::ok(req.id, {{"missing", true}});
+    constexpr std::size_t kPart = 128u * 1024u;
+    const auto offset = req.params.value("offset", static_cast<std::uint64_t>(0));
+    if (offset > image->data.size())
+        return bad(req, "offset past the end of the image");
+    const auto part = std::string_view(image->data).substr(static_cast<std::size_t>(offset), kPart);
+    static constexpr std::array<const char*, 3> kFormats = {"rgb", "rgba", "png"};
+    return protocol::ok(req.id, {{"format", kFormats[static_cast<std::size_t>(image->format)]},
+                                 {"width", image->width},
+                                 {"height", image->height},
+                                 {"size", image->data.size()},
+                                 {"data", terminal::base64_encode(part)}});
 }
 
 Response SessionManager::do_state_report(const Request& req) {

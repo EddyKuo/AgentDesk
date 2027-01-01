@@ -213,6 +213,7 @@ void show_first_dialogs(App::State& s) {
 App::App(AppConfig config, std::unique_ptr<ui::HostClient> host) : s_(std::make_unique<State>()) {
     g_program_images = &s_->program_images;
     s_->config = std::move(config);
+    s_->terminal_images = std::make_unique<ui::TerminalImages>(s_->config.wake);
     s_->host = std::move(host);
     system_notices::start(s_->config.wake);
     s_->settings = load_settings();

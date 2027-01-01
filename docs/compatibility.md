@@ -2,7 +2,23 @@
 
 依設計文件 10.3：每次 release 記錄環境、Agent CLI 版本與測試結果。不以 shell 通過取代 Agent 驗收。沒有實測的項目寫「未實測」，不沿用前一版的結果。
 
-## 0.5.0（2026-12-31）
+## 0.6.0（2027-01-01）
+
+GitHub Release `v0.6.0`，由 `.github/workflows/release.yml` 建置、測試、打包。和 0.5.0 相比，終端機可以顯示圖片（kitty 圖片協定），並改以 `TERM_PROGRAM=ghostty` 自稱。依賴與隨附 ConPTY 的版本不變；plutovg 原本就隨 lunasvg 使用，現在也用來解碼圖片。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| 平台 | 同 0.5.0 | 同 0.5.0 |
+| 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
+| 依賴 | 同 0.5.0 | 同 0.5.0 |
+| 自動測試 | 本機 Debug 與 Release 全部通過：單元 589 項、Windows 整合 127 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
+| 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
+| 從舊版升級 | 0.5.0 換到 0.6.0 實測：執行中的程式 PID 沒變、計數沒有中斷 | 未實測 |
+| 終端機圖片 | 用合成程式經隨附 ConPTY 實測，也截圖看過；換 host 後圖片還在。升級前就開著的終端機沿用舊的環境變數，要開新的才會有圖 | 未實測 |
+| 從 GitHub 更新 | 未實測 | 未實測 |
+| Claude Code、Codex CLI | 未實測（包括 Claude Code 會不會在 AgentDesk 顯示圖片） | 未實測 |
+
+## 0.5.0（2027-01-01）
 
 GitHub Release `v0.5.0`，由 `.github/workflows/release.yml` 建置、測試、打包，第一個附 `latest.json` 的版本：從這一版起，安裝版會自己從 GitHub 更新。0.4.1 與 0.4.2 只在本機打包，沒有發布。和 0.4.0 相比，主要新增 AgentDesk Sheet 版面（預設）、重新啟動後帶回終端機、可移動的設定視窗、系統通知。依賴與隨附 ConPTY 的版本不變。
 
@@ -11,8 +27,8 @@ GitHub Release `v0.5.0`，由 `.github/workflows/release.yml` 建置、測試、
 | 平台 | Windows x64（GitHub Actions `windows-2025` runner；本機 Windows 11 build 10.0.26300） | Apple Silicon，最低 macOS 13；GitHub Actions `macos-15` runner |
 | 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
 | 依賴 | 同 0.4.0 | 同 0.4.0 |
-| 自動測試 | 本機 Debug 與 Release 全部通過：單元 543 項、Windows 整合 125 項、`I18nKeys`、`PlatformBoundaries`；ctest 670／670（`main` 的 CI，e8a8d85，Debug 與 Release；之後加入的捲動區修正與它的測試由 release workflow 驗證） | ctest 586／586（同上） |
-| 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
+| 自動測試 | 本機 Debug 與 Release 全部通過：單元 543 項、Windows 整合 125 項、`I18nKeys`、`PlatformBoundaries`；ctest 671／671（f8ac08a，`main` 的 CI 跑 Debug 與 Release，release workflow 跑 Release） | ctest 587／587（同上） |
+| 打包檢查 | `smoke_zip` 通過，包括從 GitHub 下載的那份 | 只檢查 zip 產生；未跑 smoke test |
 | 從舊版升級 | 0.4.2 換到 0.5.0 實測：三個執行中的程式沒有中斷，舊預設版面換成 Sheet（status 2026-12-31）。0.4.0 換到 0.5.0 也實測過：只開新視窗不會換 host，執行 `agentctl update --exe <0.5.0 的 agent-host.exe>` 之後 host 變成 0.5.0，兩個終端機的 PID 沒變 | 未實測 |
 | 重新啟動後帶回終端機 | 強制結束 host 後實測；真的重開機未實測 | 未實測 |
 | 系統通知 | 送出已實測；點擊通知、系統關閉通知時的行為未實測 | 未實測 |

@@ -1,6 +1,6 @@
 ---
 contract_type: PRD
-version: 5.4.0
+version: 5.5.0
 status: approved
 author_agent: PM
 sprint: 11
@@ -10,12 +10,15 @@ skills_used:
   - shared/domain-coding-agents@1.0.0
 upstream_deps:
   - raw_requirement@2026-11-16
-  - docs/design/AgentDesk_Design.md@3.12
+  - docs/design/AgentDesk_Design.md@3.13
   - sprint/current/status.md@2026-12-31
 downstream_consumers:
   - RD
   - QA
 change_summary: |
+  5.5.0（Minor）：使用者 2026-12-31 要求終端機能顯示圖片（Claude Code 讀到或產生的圖片）。新增 FR-63（2.4），
+  設計見設計文件 7.29、ADR-53，本契約改鎖定設計文件 v3.13。既有需求不變。下游 RD、QA 需確認 FR-63。
+  上一版保存在 `contracts/deprecated/PRD_v5.4.0.md`。
   5.4.0（Minor）：預設版面換成 AgentDesk Sheet（使用者 2026-12-31 要求做完的四項之一，ADR-50）。新增 FR-62；
   FR-27 的內建版面改為十個；FR-29 的元件清單註明適用的版面。設計文件仍是 v3.12。上一版保存在 `contracts/deprecated/PRD_v5.3.0.md`。
   5.3.0（Minor）：使用者 2026-12-31 要求把 herdr 剩下的四項更新全部做完，並改從 GitHub release 更新。
@@ -49,7 +52,7 @@ change_summary: |
 
 # Product Requirements Document：AgentDesk
 
-> 本契約鎖定設計文件 **v3.7**（`docs/design/AgentDesk_Design.md`），對應產品版本 0.2.0。設計文件之後的變更若影響第 2～5 節，必須依憲法 6.3 將本契約升版，下游才能採用。各需求對應的設計文件章節見第 8 節。
+> 本契約鎖定設計文件 **v3.13**（`docs/design/AgentDesk_Design.md`），對應產品版本 0.6.0。設計文件之後的變更若影響第 2～5 節，必須依憲法 6.3 將本契約升版，下游才能採用。各需求對應的設計文件章節見第 8 節。
 
 ## 1. 產品概述
 
@@ -281,6 +284,19 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 - Given `option_as_alt` 設為 `left`，When 使用者按左 Option＋B，Then 送出 ESC b；按右 Option＋B 時照鍵盤配置輸入字元。
 
 **驗證**：`Keymap.*`（含 `KeymapMac.*`）；macOS 實機驗收（待做，見設計文件 12.2）。
+
+#### FR-63 終端機顯示圖片
+**優先級**：P2
+**描述**：終端機支援 kitty 圖片協定，程式送出的圖片畫在它指定的格子裡，跟著文字捲動。終端機以 Ghostty 的名稱自稱，Claude Code 這類程式才會送圖。兩個平台與遠端機器相同；Windows 需要隨附 ConPTY。不支援動畫。
+**驗收**：
+- Given 程式查詢終端機能不能顯示圖片，When 查詢送達，Then 在 DA1 的回覆之前回答可以。
+- Given 程式在游標處貼了一張圖，When 輸出繼續捲動，Then 圖片跟著它的行移動，捲回歷史時還看得到。
+- Given 全螢幕程式用佔位字元畫圖，When 它重畫或移動畫面，Then 圖片出現在那些格子裡，選取與複製不會帶出佔位字元。
+- Given 視窗關閉後重開，或 agent-host 換成新版，When 畫面回來，Then 圖片還在原位。
+- Given 程式要求顯示 `\\伺服器\分享` 上的檔案或裝置，When host 處理，Then 不讀取，回報錯誤。
+- Given 圖片總量超過上限，When 新圖片送達，Then 先丟最舊的，終端機照常使用。
+
+**驗證**：`TerminalImage.*`、`TerminalImages*`、`ImageFile*`、`RemoteScreen.ImagesArriveWithSnapshotsAndDeltas`、`HostFixture.ImagesReachAWindow`、`HostUpdate.ImagesStayThroughAnUpdate`。
 
 ### 2.5 專案工具
 
@@ -763,7 +779,7 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 
 ## 8. 需求追溯
 
-| 需求 | 設計文件 v3.7 章節 |
+| 需求 | 設計文件 v3.13 章節 |
 |---|---|
 | US-01、US-02、US-05 | 3.3 session、3.4 停止、4 協定 |
 | US-03 | 3.1 生命週期、4.6 attach、7.12 重新連線 |
@@ -782,4 +798,5 @@ AgentDesk 是原生的 AI Agent 工作台：在可分割的終端機面板裡跑
 | FR-60 | 7.26 介面語言 |
 | FR-61 | 7.8 設定、7.15 對話框與其他畫面 |
 | FR-62 | 7.2 版面引擎、7.28 Sheet 版面 |
+| FR-63 | 7.29 終端機圖片、4.3 `session.image` |
 | FR-39 | 2.3 平台分離、9 平台差異 |

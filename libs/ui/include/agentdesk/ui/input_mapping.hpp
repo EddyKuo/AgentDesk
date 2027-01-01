@@ -43,6 +43,8 @@ std::u32string printable_from_queue(const ImWchar* chars, int count);
 struct GridSize {
     int rows = 1;
     int cols = 2;
+    int cell_width = 0;  // screen pixels; grid_for_area leaves them 0
+    int cell_height = 0;
     friend bool operator==(const GridSize&, const GridSize&) = default;
 };
 

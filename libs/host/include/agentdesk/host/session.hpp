@@ -87,7 +87,9 @@ public:
     Session& operator=(Session&&) = delete;
 
     void send(InputEvent input);
-    void resize(int rows, int cols);
+    // `cell_width` and `cell_height`: a cell's pixels in the window that shows the terminal, 0 when it
+    // does not say.
+    void resize(int rows, int cols, int cell_width = 0, int cell_height = 0);
     void interrupt();   // Ctrl+C, then grace period
     void force_stop();  // ends the process tree (explicit user action only)
     // Structured status from an adapter (agentctl report-state). Stale seq values are ignored.
@@ -106,6 +108,8 @@ public:
     [[nodiscard]] std::vector<terminal::HistoryLine> history(std::uint64_t from, std::size_t max_lines) const;
     // The newest `max_lines` history lines (oldest first).
     [[nodiscard]] std::vector<terminal::HistoryLine> history_tail(std::size_t max_lines) const;
+    // The image a snapshot's placement names; null once the terminal has let go of it.
+    [[nodiscard]] std::shared_ptr<const terminal::TerminalImage> image(std::uint64_t key) const;
 
     // The state history since `since_ms` (StateTimeline::since), for session.timeline.
     struct Timeline {
@@ -153,6 +157,8 @@ private:
     struct ResizeCmd {
         int rows;
         int cols;
+        int cell_width;
+        int cell_height;
     };
     struct InterruptCmd {};
     struct ReportCmd {
@@ -168,6 +174,10 @@ private:
         std::shared_ptr<std::promise<std::vector<terminal::HistoryLine>>> result;
         bool tail = false;
     };
+    struct ImageCmd {
+        std::uint64_t key;
+        std::shared_ptr<std::promise<std::shared_ptr<const terminal::TerminalImage>>> result;
+    };
     struct FreezeCmd {
         std::chrono::steady_clock::time_point deadline;
         std::shared_ptr<std::promise<std::string>> result;  // state, or empty with error set
@@ -177,7 +187,7 @@ private:
         std::shared_ptr<std::promise<void>> done;  // set once the actor handled it (resume())
     };
     using Command = std::variant<OutputChunk, InputEvent, ResizeCmd, InterruptCmd, ReportCmd, HistoryCmd,
-                                 FreezeCmd, UnfreezeCmd>;
+                                 ImageCmd, FreezeCmd, UnfreezeCmd>;
 
     explicit Session(SessionConfig config, SessionListener listener);
     // The engine's callbacks and the reader's sink, both bound to *this.
@@ -197,6 +207,7 @@ private:
     void handle(InterruptCmd& c);
     void handle(ReportCmd& c);
     void handle(HistoryCmd& c);
+    void handle(ImageCmd& c);
     void handle(FreezeCmd& c);
     void handle(UnfreezeCmd& c);
     [[nodiscard]] std::string save_session_state() const;  // actor thread
