@@ -2,6 +2,22 @@
 
 依設計文件 10.3：每次 release 記錄環境、Agent CLI 版本與測試結果。不以 shell 通過取代 Agent 驗收。沒有實測的項目寫「未實測」，不沿用前一版的結果。
 
+## 0.6.1（2027-01-01）
+
+GitHub Release `v0.6.1`，由 `.github/workflows/release.yml` 建置、測試、打包。只修正 0.6.0 的視窗一直重畫、吃 CPU 的問題（設計文件 ADR-54），沒有新功能。依賴與隨附 ConPTY 的版本不變。
+
+| 項目 | Windows | macOS |
+|---|---|---|
+| 平台 | 同 0.5.0 | 同 0.5.0 |
+| 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
+| 依賴 | 同 0.5.0 | 同 0.5.0 |
+| 自動測試 | 本機 Debug 與 Release 全部通過：單元 599 項、Windows 整合 127 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
+| 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
+| CPU 用量（一個核心為 100%） | 隔離的視窗並排量，0.6.0 → 0.6.1：Agent 工作中 67% → 4.9%，持續輸出 66.5% → 8.0%，最小化 41% → 0.2% | 未實測；原本的主迴圈沒有這個問題 |
+| 從舊版升級 | 未實測；agent-host 沒有改動，只換視窗也可以 | 未實測 |
+| 從 GitHub 更新 | 未實測 | 未實測 |
+| Claude Code、Codex CLI | 未實測 | 未實測 |
+
 ## 0.6.0（2027-01-01）
 
 GitHub Release `v0.6.0`，由 `.github/workflows/release.yml` 建置、測試、打包。和 0.5.0 相比，終端機可以顯示圖片（kitty 圖片協定），並改以 `TERM_PROGRAM=ghostty` 自稱。依賴與隨附 ConPTY 的版本不變；plutovg 原本就隨 lunasvg 使用，現在也用來解碼圖片。
@@ -11,12 +27,14 @@ GitHub Release `v0.6.0`，由 `.github/workflows/release.yml` 建置、測試、
 | 平台 | 同 0.5.0 | 同 0.5.0 |
 | 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
 | 依賴 | 同 0.5.0 | 同 0.5.0 |
-| 自動測試 | 本機 Debug 與 Release 全部通過：單元 589 項、Windows 整合 127 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
-| 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
-| 從舊版升級 | 0.5.0 換到 0.6.0 實測：執行中的程式 PID 沒變、計數沒有中斷 | 未實測 |
+| 自動測試 | 718／718（CI 的 Debug 與 Release 各一次，release workflow 再跑一次） | 632／632（同左） |
+| 打包檢查 | 從 GitHub 下載的 zip：sha256 與 `latest.json` 一致，`smoke_zip` 通過 | sha256 與 `latest.json` 一致；未跑 smoke test |
+| 從舊版升級 | 0.5.0 與 0.4.0 換到 0.6.0 實測：執行中的程式 PID 沒變、計數沒有中斷 | 未實測 |
 | 終端機圖片 | 用合成程式經隨附 ConPTY 實測，也截圖看過；換 host 後圖片還在。升級前就開著的終端機沿用舊的環境變數，要開新的才會有圖 | 未實測 |
 | 從 GitHub 更新 | 未實測 | 未實測 |
 | Claude Code、Codex CLI | 未實測（包括 Claude Code 會不會在 AgentDesk 顯示圖片） | 未實測 |
+
+已知問題：Windows 的視窗會一直重畫，用掉大約半個到大半個 CPU 核心，最小化時也一樣。從第一版就有，發布後才找到原因，0.6.1 已修正（設計文件 ADR-54）。
 
 ## 0.5.0（2027-01-01）
 

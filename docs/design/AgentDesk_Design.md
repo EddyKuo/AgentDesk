@@ -1,6 +1,6 @@
 # AgentDesk 詳細設計文件
 
-版本 v3.13｜日期：2026-12-31｜產品版本 0.6.0｜需求契約：`contracts/approved/PRD.md` 5.5.0
+版本 v3.14｜日期：2027-01-01｜產品版本 0.6.1｜需求契約：`contracts/approved/PRD.md` 5.5.0
 技術基線：C++20、Dear ImGui（FreeType 繪字）、libvterm 0.3.3。Windows 11 x64：Win32、DirectX 11、隨附 ConPTY。macOS 13 以上（Apple Silicon）：AppKit、Metal、POSIX pty
 
 > 這份文件依 0.2.0 的程式重寫，描述系統「現在怎麼運作」。需求與驗收在 PRD；這裡寫設計、資料格式、數字與理由。程式與文件不一致時，先查程式，再修文件或列進 12.4。
@@ -11,6 +11,7 @@
 
 | 版本 | 日期 | 變更 |
 |---|---|---|
+| 3.14 | 2027-01-01 | 修正視窗一直以螢幕的更新率重畫、吃掉大半個 CPU 核心（7.1「重繪」、ADR-54）。兩個平台的主迴圈共用同一套幀數規則；會動的東西要自己要求下一幀；最小化時不畫；程式圖示的檔案位置最多每 2 秒查一次。需求不變，PRD 維持 5.5.0 |
 | 3.13 | 2026-12-31 | 終端機顯示圖片（7.29、ADR-53）：支援 kitty 圖片協定，圖片資料留在 agent-host，視窗用新的 `session.image` 分段取（4.3）。終端機改以 `TERM_PROGRAM=ghostty` 自稱，程式才會送圖（3.6）。縮小終端機時，超出畫面的捲動區會取消，之前 agent-host 會崩潰（3.3） |
 | 3.12 | 2026-12-31 | 提醒可以改走作業系統的通知（7.5、ADR-52）。設定、What's new、意見回饋與歡迎頁改成可以拖著走的視窗，不再擋住後面的終端機；設定頁重畫成卡片（7.8、7.15）。安裝的版本預設從 GitHub release 更新（5.1、ADR-51）。面板裡的終端機在 agent-host 或電腦重新啟動後會回來：回到原資料夾開新 shell，用 OSC 7577 回報過命令的程式會重新啟動（7.12、ADR-49，取代 ADR-07）；一個資料資料夾只有一個 host 能這樣做（1.3 的 `host.lock`）。新增 Sheet 版面並改為預設（7.2、7.3、7.25、7.28、ADR-50）：目前的分頁和它的面板是同一片圓角表面，全螢幕程式的底色延伸到面板邊緣、標題列與分頁。原本用舊預設版面的人第一次啟動時換到 Sheet；有自己的 `workspace.json` 或用其他版面的人不受影響 |
 | 3.11 | 2026-12-31 | 依 herdr 的更新再補六項：agent-host 從登入環境啟動，不沿用啟動者的環境變數（3.1、ADR-48）；新終端機一開始就是面板的實際大小（4.3、7.4）；更新方式可選自動、只通知、關閉，`AGENTDESK_NO_UPDATE` 可整個關掉（5.1）；分頁列放不下時顯示兩側各隱藏幾個（7.3）；還沒有根紀錄時，等待回答的子紀錄代表整個終端機（3.5）；版面的 `veil` 與 `focus_lone`、唯讀面板的斜線（7.2、7.3）。`ui.json` 有欄位型別不對時，`telemetry` 與 `updates` 仍照檔案的值（7.8） |
@@ -523,7 +524,18 @@ sequenceDiagram
 | 快捷鍵攔截 | Ctrl+Esc、Ctrl+Shift+Esc 有綁定時以低階鍵盤 hook 攔下 | Cmd 只用於 AgentDesk 的命令 |
 | 崩潰紀錄 | `ui-crash.txt`（例外與堆疊） | `ui-crash.txt`：致命訊號時只用 async-signal-safe 的呼叫寫入訊號與堆疊 |
 
-- **重繪**：事件驅動，有輸入、畫面更新、動畫或計時器時才畫下一幀。
+- **重繪**（ADR-54）：事件驅動，有輸入、畫面更新、動畫或計時器時才畫下一幀，其餘時間睡覺。規則在 `ui::FramePacer`（`libs/ui` 的 `frame_pacer`），兩個平台的主迴圈共用：
+
+  | 起因 | 畫幾幀 |
+  |---|---|
+  | 視窗訊息（輸入、改變大小） | 3 幀 |
+  | 其他執行緒有新資料（輸出、查詢結果） | 立刻 1 幀，30 ms 後再 1 幀讓版面定下來；連續有資料時每次只有 1 幀 |
+  | 計時器到期 | 1 幀；下一幀在 100 ms 內就不補，否則同上補 1 幀 |
+  | 看不見（Windows：最小化或在別的虛擬桌面；macOS：視窗被完全遮住） | 0 幀。提醒、音效與存檔照常執行 |
+
+  欠著的幀還沒畫完時等待時間是 0，這時的「逾時」不算計時器到期，否則每一幀都會再欠一幀，永遠停不下來。
+- **會動的東西自己要求下一幀**：呼叫 `tok::keep_animating(ms)`；轉圈一律用 `tok::turning()` 取角度，約每秒 30 幀。沒有要求的動畫會停住，要等下一次輸入才動。ImGui 自己的動畫（文字游標閃爍、對話框背景變暗）由 `adapter::next_change_ms()` 回報。背景執行緒（GitCache、Files／Changes）讀完後要喚醒視窗，否則結果最多晚 1 秒才出現。
+- **效能檢查**：`agent-ui --report` 的 `frames` 是啟動以來畫的幀數；`screenshot_ui` 的 `state-busy` 是一直改寫狀態列的假 Agent。
 - **視窗位置**（ADR-23）：`window.json` 以邏輯像素記住螢幕、位置、大小與是否最大化；螢幕不在或位置不在任何螢幕上時，以上次的大小置中於滑鼠所在的螢幕。沒有紀錄時是 1280×820 邏輯像素乘上 zoom，限制在可用範圍的 50%～90%。自動化執行（`--exit-after-ms`）固定 1400×900，不讀寫 `window.json`。
 - **縮放**：`zoom` 0.5～3，以 0.1 為一級。第一次啟動：Windows 取系統的文字大小（100%～225%）並在主螢幕寬度 ≥ 2400 邏輯像素時再乘 1.15；macOS 只看寬度。
 - **自動化參數**：`--pipe NAME`、`--start "<profile>"`、`--exit-after-ms N`、`--report file.json`；macOS 另有 `--screenshot <png>`。
@@ -970,7 +982,7 @@ Stage 的構想是 `docs/design/ideas.md` 第二輪的 C2，實作與差異在 `
 | 陰影 | `elevation(surface, 1)`：卡片、通知、選單；`elevation(surface, 2)`：對話框。深色主題另有頂邊高光；Windows 高對比時不畫陰影與高光 |
 | 動畫 | 120 ms（hover、小的顏色變化）、180 ms（淡入淡出、滑入、狀態點換色）、260 ms（較大的面板），滑入距離 8 px，三次曲線 `ease_out`／`ease_in_out` |
 
-- **減少動畫**：`tok::reduce_motion()` 在 Windows「動畫效果」關掉時為 true（最多每 2 秒讀一次 `SPI_GETCLIENTAREAANIMATION`），`tok::fade`、`appear`、`cross_fade` 這時直接跳到結果。第一次呼叫直接給目前的值，所以一開畫面不會全部在動。動畫進行中才呼叫 `tok::keep_animating()`，主迴圈的 `next_wakeup_ms()` 在動畫期間每 16 ms 醒一次，結束就回到原本的節奏。
+- **減少動畫**：`tok::reduce_motion()` 在 Windows「動畫效果」關掉時為 true（最多每 2 秒讀一次 `SPI_GETCLIENTAREAANIMATION`），`tok::fade`、`appear`、`cross_fade` 這時直接跳到結果。第一次呼叫直接給目前的值，所以一開畫面不會全部在動。動畫進行中才呼叫 `tok::keep_animating()`，主迴圈的 `next_wakeup_ms()` 在動畫期間每 16 ms 醒一次（轉圈是 25 ms），結束就回到原本的節奏（7.1「重繪」）。
 - **陰影**：`tok::card()` 一次畫陰影、底色、1 px 邊框與高光；`tok::window_shadow()` 給已經有底色的 ImGui 視窗。最上層的 modal 對話框由 `frame.cpp` 透過 `ui::adapter::topmost_modal()` 統一加 level 2 陰影。陰影是多圈半透明線條模擬的，淺色主題在 modal 的暗化底下幾乎看不到，這是刻意的低調。
 - **空白狀態**：`StateCard::art`（`kTerminal`、`kChanges`、`kSearch`、`kAgents`、`kAllDone`、`kFiles`）在標題上方畫 64 px 的小插圖；`draw_empty_state()` 是插圖、一句話與一個可選的按鈕；窄的側邊面板用 48 px 插圖加一行字（`panel_empty()`）；放不下直式排法的地方用單行版 `draw_empty_row()`（Stage 的底片條）。插圖是 AgentDesk 自己畫的簡單圖形，顏色取自色票。
 - **美化範圍**：通知（圓角 10、level 1 陰影、左側 3 px 狀態色條、從右側滑入 16 px 並淡入）、所有 modal 與右鍵選單的陰影、Mac 下拉選單淡入、側欄／命令面板／Changes／Review 的選取列改用 `tok::selected`、狀態標記換色時淡入、沒有分頁與 Files／Changes／Review／Focus／Timeline 的空白狀態。設定對話框、提示卡、Classic、Focus 底列、Mac 的選單列與 Dock、分頁列的版面沒有改。
@@ -1024,10 +1036,10 @@ Stage 的構想是 `docs/design/ideas.md` 第二輪的 C2，實作與差異在 `
 - **小動物**：同一種身體造型，差異由 session id 的 FNV-1a 雜湊決定（同一個 id 永遠長一樣）：顏色是所在 space 的頭像色稍作調整，耳朵四選一、尾巴三選一，身體寬度與動作相位也不同。
 - **姿勢只看結構化狀態**（ADR-09）：Working 沿虛線小路小跳步；Blocked 面向你揮手、頭上一個 `needs_you` 色的「!」；Done 在看到它變成 Done 的 1.8 秒內開心彈跳並冒出閃光，之後坐下（剛打開 Garden 時已經是 Done 的直接坐著）；Idle 睡覺、飄著「z z」；Unknown 半透明安靜坐著。換姿勢時用 420 ms 的 ease-in-out 逐項內插。
 - **實用的部分**：每隻下方有名字與 space；滑鼠停留浮出卡片（程式、space、狀態與持續多久、最後一則訊息，用 `ui::mission::clean_message` 清理）；點一下回到原本的版面並聚焦那個 Agent，跳一則通知說明怎麼回來（沒有面板的子 Agent 改開 peek，花園留著）；右鍵有 Open、Peek、Rename、Close pane。Agent 依建立時間排成交錯的幾列（不依急迫程度，以免狀態一變整群換位置），欄數 1～6，20 隻也放得下；子 Agent 以小一號的身形站在父 Agent 旁，超過兩隻顯示「+n」。沒有 Agent 時草地中間立一塊木牌與「Start a program…」按鈕；agent-host 沒在跑時用共用的狀態卡。
-- **效能**：視窗在前景、有東西在動時約每秒 30 格；只有睡覺的 Agent 時每秒 10 格；視窗不在前景時每秒 4 格，動作時鐘放慢成 0.4 倍；全部靜止時不要求畫格。`tok::reduce_motion()` 時完全靜止，每個姿勢畫成定格。Garden 顯示時不因為有 Working 的 Agent 而每 50 ms 喚醒（`garden_wakeup_ms()`）。熱路徑不配置記憶體：名單、名字、位置每 200 ms 或場地大小改變時才重建。
+- **效能**：視窗在前景、有東西在動時約每秒 30 格；只有睡覺的 Agent 時每秒 10 格；視窗不在前景時每秒 4 格，動作時鐘放慢成 0.4 倍；全部靜止時不要求畫格。`tok::reduce_motion()` 時完全靜止，每個姿勢畫成定格。Garden 不畫轉圈，只依自己的節奏喚醒（`garden_wakeup_ms()`）。熱路徑不配置記憶體：名單、名字、位置每 200 ms 或場地大小改變時才重建。
 - 命令：`garden.toggle`（命令面板的「Garden: your agents as little creatures」）、`garden.open:<id>`。沒有預設按鍵，想要的話在 keys.json 綁 `garden.toggle`；`ui.json` 沒有新鍵。
 
-**限制**：主迴圈每次醒來畫兩格（既有行為），Garden 把時間對齊到時間格讓兩格相同，但 GPU 仍畫兩次；關閉動畫、高對比、125%／150% 縮放沒有截圖。
+**限制**：關閉動畫、高對比、125%／150% 縮放沒有截圖。
 
 ### 7.25 內建版面與 style 對照表（v2.27 的 2.4）
 
@@ -1326,6 +1338,7 @@ macOS（0.2.0，Debug）：240 個測試通過。Windows 的最近一次完整�
 | ADR-51 | 安裝的版本預設從 GitHub release 更新（2026-12-31） | 使用者問能不能用 GitHub 的 release 更新。更新流程原本就完整，只是沒有預設伺服器（ADR-18），一般使用者等於收不到新版。改成預設讀最新 release 附的 `latest.json`，由 `release.yml` 產生。取代 ADR-18 裡「更新沒有預設伺服器」的部分，使用統計仍然沒有。考慮過：(1) 用 GitHub Pages 放 `app/latest.json`，不必改程式，但多一個要維護的地方，也可能和 release 對不上；(2) 呼叫 GitHub 的 releases API，匿名呼叫有次數限制，回傳的也不是我們的格式。代價：安裝的版本會定時連 GitHub；0.4.2 以前的版本沒有這個網址，要手動換一次；沒有簽章，信任建立在 GitHub 帳號與 https 上 |
 | ADR-52 | 系統通知是選項，不是預設（2026-12-31） | herdr 加了作業系統通知，使用者要求跟進。預設維持視窗角落，因為系統通知在 Windows 要寫登錄檔、在 macOS 要權限。和 herdr 的差異：Windows 上不把識別套用到整個程式，只交給通知使用，避免視窗和釘選在工作列的圖示分開；登錄檔到真的要用時才寫 |
 | ADR-53 | 用 kitty 圖片協定顯示圖片，終端機自稱 ghostty（2026-12-31） | 使用者在 herdr 裡看得到 Claude Code 顯示的圖片，在 AgentDesk 看不到。Claude Code 依終端機的名稱決定送不送圖，只認 kitty、Ghostty 這類已知的終端機；herdr 的引擎就是 Ghostty，環境變數也這樣設。AgentDesk 做到同一套協定後用同一個名稱，否則程式不會送。代價是程式可能以為 Ghostty 的其他功能也有：kitty 鍵盤協定用查詢判斷，AgentDesk 不回答，程式會退回一般按鍵（在隨附 ConPTY 下實測，查詢沒有回覆，按鍵照舊）。考慮過：(1) Sixel，Claude Code 不用，而且沒有透明度；(2) iTerm2 的圖片指令，沒有佔位字元，全螢幕程式捲動時難以處理；(3) 換成 libghostty，要 Zig（ADR-11 不允許）。圖片資料留在 host、視窗要畫才取，快照不會因為圖片變大。協定的行為參考 Ghostty 與 kitty 的文件，程式是自己寫的 |
+| ADR-54 | 幀數規則獨立成一個類別，動畫自己要求下一幀（2027-01-01） | 使用者回報視窗吃 CPU：0.4.0 的視窗執行 7 天，平均用掉 81% 的一個核心。原因是 Windows 主迴圈從第一版介面（2026-11-17）就有的錯：有幀要畫時等待 0 ms，必定逾時，逾時又把要畫的幀數補回 2，所以一直以螢幕的更新率（120 Hz）重畫。每一幀又為每個程式圖示建立資料資料夾並查一次檔案，取樣時佔主執行緒約三分之一的時間。macOS 的迴圈沒有這個錯。決定：(1) 規則抽成不讀時鐘、不畫圖的 `FramePacer`，兩個平台共用並寫單元測試。(2) 原本「有 Agent 在 Working 就每 50 ms 喚醒」改成畫出轉圈的地方自己要求，沒畫轉圈就不喚醒。(3) 轉圈約每秒 30 幀：以前跟著螢幕更新率，看起來更順，但為了一個 14 px 的圖示重畫整個視窗不划算。(4) 輸出造成的重畫不另外設上限，保持打字的回應速度，最高仍是螢幕更新率。(5) 沒畫到的終端機不再回報期限：切走分頁時還沒送出的尺寸會留下過去的期限，讓視窗停不下來 |
 
 ADR-14、ADR-24 已被取代（見表內說明），保留供查閱。表中提到的「設計文件 2.4」等章節編號是 v2.21 的，對照舊版 `docs/archive/AgentDesk_Design_v2.21.md`。
 
