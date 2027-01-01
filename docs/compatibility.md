@@ -11,11 +11,11 @@ GitHub Release `v0.6.2`，由 `.github/workflows/release.yml` 建置、測試、
 | 平台 | 同 0.5.0 | 同 0.5.0 |
 | 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
 | 依賴 | 同 0.5.0 | 同 0.5.0 |
-| 自動測試 | 本機 Debug 與 Release 全部通過：單元 597 項、Windows 整合 129 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
-| 打包檢查 | 未實測 | 未實測 |
+| 自動測試 | 728／728（CI 的 Debug 與 Release 各一次，release workflow 再跑一次） | 640／640（同左） |
+| 打包檢查 | 從 GitHub 下載的 zip：sha256 與 `latest.json` 一致，`smoke_zip` 通過 | sha256 與 `latest.json` 一致；未跑 smoke test |
 | 畫面 | 35 個場景和重構前的建置比對，只差時鐘、動畫這類本來就會變的部分 | 未實測 |
-| 從舊版升級 | 未實測 | 未實測 |
-| 從 GitHub 更新 | 未實測 | 未實測 |
+| 從舊版升級 | 0.6.1 換到 0.6.2 實測：執行中的程式 PID 沒變、計數沒有中斷；換的時候開著的 0.6.1 視窗會自己接回新的 agent-host | 未實測 |
+| 從 GitHub 更新 | 第一次實測（隔離的 0.6.1 複本，預設的自動更新）：啟動後 13 秒下載並驗證完，關閉視窗時換成 0.6.2，下次啟動時 agent-host 也換過去，執行中的程式沒有中斷。沒有按「Restart」測過。換完後 `.old` 資料夾還留著一部分 | 未實測 |
 | Claude Code、Codex CLI | 未實測 | 未實測 |
 
 ## 0.6.1（2027-01-01）
