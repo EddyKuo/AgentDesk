@@ -286,3 +286,60 @@ TEST_F(TerminalViewKeys, HeldModifiersSurviveOtherKeyPresses) {
     EXPECT_TRUE(ImGui::GetIO().KeyShift);
     EXPECT_EQ(sent(), "X");
 }
+
+// Waiting to send a new size sets a deadline. Left behind by another tab, it would stay in the past
+// and keep the window drawing for good.
+TEST_F(TerminalViewDrag, OnlyADrawnTerminalHasADeadline) {
+    frame();  // the window is larger than the 4 x 20 screen: its size is waiting to be sent
+    EXPECT_TRUE(view_.next_deadline().has_value());
+    ImGui::NewFrame();
+    ImGui::Render();
+    EXPECT_FALSE(view_.next_deadline().has_value());
+    frame();
+    EXPECT_TRUE(view_.next_deadline().has_value());
+}
+
+// What Dear ImGui animates by itself has to ask for its frames too.
+TEST_F(TerminalViewDrag, ATextCursorBlinksAndADialogFadesWithoutInput) {
+    constexpr long long kNothing = 100000;
+    EXPECT_GT(ui::adapter::next_change_ms(), kNothing);
+    char text[16] = "";
+    auto with_box = [&](bool focus) {
+        ImGui::NewFrame();
+        ImGui::Begin("box");
+        if (focus)
+            ImGui::SetKeyboardFocusHere();
+        ImGui::InputText("##text", text, sizeof text);
+        ImGui::End();
+        ImGui::Render();
+    };
+    for (int i = 0; i < 4; ++i)
+        with_box(i == 0);
+    long long longest = 0;
+    for (int i = 0; i < 200; ++i) {  // more than two blinks
+        const long long ms = ui::adapter::next_change_ms();
+        EXPECT_GT(ms, 0);
+        longest = std::max(longest, ms);
+        with_box(false);
+    }
+    EXPECT_LE(longest, 1150);  // right after a key the cursor stays 0.3 s longer
+    frame();                   // the box is gone
+    EXPECT_GT(ui::adapter::next_change_ms(), kNothing);
+
+    auto with_dialog = [&] {
+        ImGui::NewFrame();
+        if (!ImGui::IsPopupOpen("dialog"))
+            ImGui::OpenPopup("dialog");
+        if (ImGui::BeginPopupModal("dialog")) {
+            ImGui::TextUnformatted("?");
+            ImGui::EndPopup();
+        }
+        ImGui::Render();
+    };
+    for (int i = 0; i < 4; ++i)
+        with_dialog();
+    EXPECT_LE(ui::adapter::next_change_ms(), 20);  // its backdrop is still darkening
+    for (int i = 0; i < 60; ++i)
+        with_dialog();
+    EXPECT_GT(ui::adapter::next_change_ms(), kNothing);
+}

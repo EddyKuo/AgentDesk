@@ -34,6 +34,10 @@ void note_key_down(ImGuiKey key, bool repeat);
 // ImGui spreads a burst of input over several frames; true while some of it waits for the next one.
 bool input_pending();
 
+// Milliseconds until Dear ImGui has something new to show by itself: the next step while a dialog's
+// backdrop fades, or the next blink of a text box's cursor. Very large when there is nothing.
+long long next_change_ms();
+
 // True when the key was pressed this frame and is owned by the active grid item. Repeats: the
 // system's once the shell reports them (note_key_down), ImGui's otherwise (macOS).
 bool key_pressed_owned(ImGuiKey key, const char* str_id);

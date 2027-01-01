@@ -62,7 +62,8 @@ public:
     // Returns true when the view is focused (owns the keyboard) this frame.
     bool draw(const char* str_id, TerminalSource& source, const FontSet& fonts, bool request_focus);
 
-    // Earliest time a redraw is needed without new input (pending debounced resize).
+    // Earliest time a redraw is needed without new input (pending debounced resize). None for a view
+    // the last frame did not draw: what it waits for cannot happen until it is drawn again.
     [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> next_deadline() const;
     [[nodiscard]] bool has_selection() const { return sel_a_.has_value() && sel_b_.has_value(); }
     // Files dropped on this terminal: their paths are typed in, quoted, as a paste on the next
@@ -177,6 +178,7 @@ private:
                            int mouse_line, int mouse_col);
     static bool find_text_link(const Lines& lines, int first, int last, int mouse_line, int mouse_col,
                                const std::string& cwd, HoverLink& h);
+    int drawn_in_ = -1;  // the last frame that drew it
     std::optional<GridSize> pending_size_;
     std::chrono::steady_clock::time_point pending_since_{};
     std::optional<GridSize> requested_size_;

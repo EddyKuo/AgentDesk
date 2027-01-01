@@ -32,6 +32,7 @@
 #include "agentdesk/ipc/host_launcher.hpp"
 #include "agentdesk/ipc/pipe.hpp"
 #include "agentdesk/platform/win/error.hpp"
+#include "agentdesk/ui/frame_pacer.hpp"
 #include "agentdesk/ui/host_client.hpp"
 #include "agentdesk/ui/imgui_adapter.hpp"
 #include "agentdesk/ui/telemetry.hpp"
@@ -274,6 +275,14 @@ void release_swap_chain() {
     g_gfx.target = nullptr;
     g_gfx.dcomp = nullptr;
     g_gfx.swap = nullptr;
+}
+
+// Nobody can see the window: minimized, or on another virtual desktop.
+bool out_of_sight(HWND hwnd) {
+    if (::IsIconic(hwnd) != FALSE)
+        return true;
+    DWORD cloaked = 0;
+    return SUCCEEDED(::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked != 0;
 }
 
 // The system's blur behind the window (the acrylic accent, as herdr's GPUI shell sets it for a
@@ -694,7 +703,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const auto launched = Clock::now();
     bool running = true;
     bool exit_now = false;
-    int frames_to_draw = 3;
+    ui::FramePacer pacer;
     auto last_tick = Clock::time_point{};
     // One frame at the window's current size. A lost device whose re-creation fails ends the
     // loop (running = false).
@@ -772,23 +781,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (exit_now || app.exit_requested())
             break;
 
+        // Minimized, or on another virtual desktop: a composition swap chain does not report it as
+        // occluded and would go on drawing for nobody.
+        const bool away = !automated && out_of_sight(hwnd);
+        if (away)
+            pacer.hidden();
         // Event-driven: sleep until input, an IPC wake-up or the app's next deadline.
-        DWORD timeout =
-            frames_to_draw > 0 ? 0 : static_cast<DWORD>(std::clamp<long long>(app.next_wakeup_ms(), 0, 1000));
-        if (g_gfx.occluded)  // nothing is drawn: the non-drawing work needs no tighter cadence
+        auto timeout =
+            static_cast<DWORD>(std::min<long long>(pacer.wait_ms(away ? 250 : app.next_wakeup_ms()), 1000));
+        if (g_gfx.occluded || away)  // nothing is drawn: the non-drawing work needs no tighter cadence
             timeout = std::max<DWORD>(timeout, 100);
         if (dev.exit_after_ms > 0)
             timeout = std::min<DWORD>(timeout, 100);
         const DWORD r = ::MsgWaitForMultipleObjectsEx(1, &g_wake, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (r == WAIT_OBJECT_0 || r == WAIT_TIMEOUT)
-            frames_to_draw = std::max(frames_to_draw, 2);
+        if (r == WAIT_OBJECT_0)
+            pacer.woken();
+        else if (r == WAIT_TIMEOUT)
+            pacer.timed_out();
         MSG msg;
         while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             ::TranslateMessage(&msg);
             ::DispatchMessageW(&msg);
             if (msg.message == WM_QUIT)
                 running = false;
-            frames_to_draw = 3;
+            pacer.input();
         }
         if (!running)
             break;
@@ -796,24 +812,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         // wake, drawn or not: minimized or locked is exactly when an alert matters. Occluded,
         // a burst of IPC wake-ups runs it at most every 100 ms.
         if (const auto now = Clock::now();
-            !g_gfx.occluded || now - last_tick >= std::chrono::milliseconds(100)) {
+            !(g_gfx.occluded || away) || now - last_tick >= std::chrono::milliseconds(100)) {
             last_tick = now;
             app.tick();
         }
-        if (frames_to_draw <= 0)
+        if (!pacer.due() || (!automated && out_of_sight(hwnd)))
             continue;
 
         if (g_gfx.occluded && g_gfx.swap->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED) {
-            frames_to_draw = 0;
+            pacer.hidden();
             continue;
         }
         g_gfx.occluded = false;
         draw_frame();
         if (!running)
             break;
-        --frames_to_draw;
-        if (frames_to_draw == 0 && ui::adapter::input_pending())
-            frames_to_draw = 1;  // a burst of keys: the rest must not wait for the next event
+        pacer.drew(ui::adapter::input_pending());  // a burst of keys: the rest must not wait
     }
     g_draw_now = nullptr;
     if (!automated)

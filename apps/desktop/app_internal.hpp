@@ -328,7 +328,7 @@ extern std::filesystem::file_time_type g_programs_mtime;
 std::string load_programs();
 ui::Program program_of(const ui::SessionView& v);
 ui::Program program_of_profile(const std::string& executable, const std::string& id);
-std::filesystem::path program_icon_file(const ui::Program& p);
+const std::filesystem::path& program_icon_file(const ui::Program& p);
 ImU32 hex_color(const std::string& hex, ImU32 fallback);
 extern ui::ImageCache* g_program_images;
 void program_icon(ImDrawList* dl, const ui::Program& p, ImVec2 min, float size, ImU32 color);
@@ -514,6 +514,8 @@ public:
 
     // Another machine's folders: git through its agent-host (git.run), set by the app.
     RemoteCall remote;
+    // Called on the worker thread when a folder's facts came in: the window draws them (set by the app).
+    std::function<void()> wake;
 
     // Cached facts for `dir` on `machine` ("" = here; empty until the first answer); schedules a
     // refresh when stale.
@@ -601,6 +603,9 @@ public:
 
     // Folders on another machine go through its agent-host (fs.list, fs.read, git.run).
     RemoteCall remote;
+    // Called on the worker thread when a read finished or a watched folder changed: the window draws
+    // it, or asks for it (set by the app).
+    std::function<void()> wake;
 
     std::mutex mutex;  // guards everything below
     // Files

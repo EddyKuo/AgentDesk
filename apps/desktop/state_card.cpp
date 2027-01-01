@@ -101,8 +101,7 @@ void draw_state_card(App::State& s, ImVec2 pos, ImVec2 size, const StateCard& ca
         y += art_h;
     }
     if (card.kind == CardKind::kLoading) {
-        const float t = static_cast<float>(ImGui::GetTime());
-        const float a0 = t * (2.0f * 3.14159265f / 0.9f);
+        const float a0 = tok::turning();
         dl->PathArcTo(ImVec2(cx, y + px(7)), px(7), a0, a0 + 4.4f, 20);
         dl->PathStroke(g_pal->dim, 0, px(1.8f));
         y += spinner_h;
@@ -216,6 +215,7 @@ void draw_skeleton_rows(ImDrawList* dl, ImVec2 pos, float w, std::initializer_li
                         float bar_h) {
     // Breathes once every 1.2 s between two strengths of the faint colour.
     const float t = static_cast<float>(std::fmod(ImGui::GetTime(), 1.2) / 1.2);
+    tok::keep_animating(50);
     const float k = 0.5f - 0.5f * std::cos(t * 2.0f * 3.14159265f);
     const int a = 0x22 + static_cast<int>(k * 0x1C);
     float y = pos.y;

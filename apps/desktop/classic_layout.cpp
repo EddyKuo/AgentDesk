@@ -162,8 +162,11 @@ long long now_ms_steady() {
 // A state mark with the working spinner after it: "[~]|".
 std::string mark_text(Attention a) {
     std::string m = cl::status_glyph(a);
-    if (a == Attention::kWorking)
-        m += cl::spinner_frame(now_ms_steady());
+    if (a == Attention::kWorking) {
+        const long long now = now_ms_steady();
+        m += cl::spinner_frame(now);
+        tok::keep_animating(static_cast<double>(cl::kSpinnerStepMs - now % cl::kSpinnerStepMs));
+    }
     return m;
 }
 
@@ -623,8 +626,7 @@ void draw_classic_status(App::State& s, ImVec2 pos, float w, float h) {
                                                 "\xE2\xA0\xA6", "\xE2\xA0\xA7"};
         left.push_back(
             {std::string(tr("common.connecting")) + " " + kDots[(now_ms_steady() / 100) % 8], g_pal->dim});
-        if (s.config.wake)
-            s.config.wake();
+        tok::keep_animating(100);
     } else if (!connected) {
         left.push_back({tr("classic.disconnected"), g_pal->needs_you, true});
     } else if (t.agents == 0) {

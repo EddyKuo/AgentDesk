@@ -119,7 +119,7 @@ const char* status_glyph(Attention a) {
 
 char spinner_frame(long long ms) {
     static constexpr char kFrames[4] = {'|', '/', '-', '\\'};
-    return kFrames[static_cast<std::size_t>((std::max(0LL, ms) / 125) % 4)];
+    return kFrames[static_cast<std::size_t>((std::max(0LL, ms) / kSpinnerStepMs) % 4)];
 }
 
 std::vector<std::string> fit_tabs(const std::vector<std::string>& labels, int active, int cols, int sep) {

@@ -543,6 +543,8 @@ void TerminalView::paint_images(ImDrawList* dl, const Frame& f, TerminalSource& 
 }
 
 std::optional<Clock::time_point> TerminalView::next_deadline() const {
+    if (drawn_in_ != ImGui::GetFrameCount())
+        return std::nullopt;
     if (pending_size_ && pending_size_ != requested_size_)
         return pending_since_ + kResizeDebounce;
     if (selecting_)
@@ -1276,6 +1278,7 @@ bool TerminalView::draw(const char* str_id, TerminalSource& source, const FontSe
     if (!snap_ptr)
         return false;
     const terminal::ScreenSnapshot& snap = *snap_ptr;
+    drawn_in_ = ImGui::GetFrameCount();
 
     ImGui::PushFont(fonts.mono, fonts.mono_size);
     Frame f;

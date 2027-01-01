@@ -61,15 +61,28 @@ ui::Program program_of_profile(const std::string& executable, const std::string&
     return programs().of({}, {executable.empty() ? id : executable});
 }
 
-// The person's icon (same relative path in the data folder) before the shipped one.
-std::filesystem::path program_icon_file(const ui::Program& p) {
+// The person's icon (same relative path in the data folder) before the shipped one. Icons are drawn
+// many times a frame, so the disk is asked at most every 2 s for each: looking every time took most
+// of the window's processor time while an agent worked.
+const std::filesystem::path& program_icon_file(const ui::Program& p) {
+    struct Found {
+        std::filesystem::path file;
+        Clock::time_point checked;
+    };
+    static std::map<std::string, Found, std::less<>> found;
+    static const std::filesystem::path none;
     if (p.icon.empty())
-        return {};
-    const auto rel = platform::to_wide(p.icon);
-    std::error_code ec;
-    if (const auto mine = data_dir() / rel; std::filesystem::is_regular_file(mine, ec))
-        return mine;
-    return programs_dir() / rel;
+        return none;
+    const auto now = Clock::now();
+    auto [it, fresh] = found.try_emplace(p.icon);
+    if (fresh || now - it->second.checked >= std::chrono::seconds(2)) {
+        const auto rel = platform::to_wide(p.icon);
+        std::error_code ec;
+        auto mine = data_dir() / rel;
+        it->second = {std::filesystem::is_regular_file(mine, ec) ? std::move(mine) : programs_dir() / rel,
+                      now};
+    }
+    return it->second.file;
 }
 
 ImU32 hex_color(const std::string& hex, ImU32 fallback) {
@@ -92,7 +105,7 @@ ui::ImageCache& program_images() {
 // A program's icon, `size` px square with its top left at `min`: a tinted entry is a one-colour
 // SVG drawn in `color`, else the picture itself.
 void program_icon(ImDrawList* dl, const ui::Program& p, ImVec2 min, float size, ImU32 color) {
-    const auto file = program_icon_file(p);
+    const auto& file = program_icon_file(p);
     if (file.empty())
         return;
     const int side = std::max(1, static_cast<int>(size + 0.5f));

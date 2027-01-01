@@ -335,8 +335,7 @@ float status_mark(App::State& s, ImDrawList* dl, float x, float cy, Attention a,
         case Attention::kWorking: {
             const float r = px(5);
             if (!measure) {
-                const float t = static_cast<float>(ImGui::GetTime());
-                const float a0 = t * (2.0f * 3.14159265f / 0.9f);  // one turn per 900 ms
+                const float a0 = tok::turning();  // one turn per 900 ms
                 dl->PathArcTo(ImVec2(x + px(1) + r + px(1), cy), r, a0, a0 + 4.4f, 18);
                 dl->PathStroke(g_pal->working, 0, px(1.6f));
             }

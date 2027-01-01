@@ -180,8 +180,7 @@ void icon_ring(App::State& s, ImDrawList* dl, const ui::SessionView& v, Attentio
     const ImU32 col = tok::cross_fade(fade_id, state_color(a));
     dl->AddCircleFilled(c, r, alpha(col, a == Attention::kNone ? 0 : 0x1C), 24);
     if (a == Attention::kWorking) {
-        const float t = static_cast<float>(ImGui::GetTime());
-        const float a0 = t * (2.0f * 3.14159265f / 1.4f);
+        const float a0 = tok::turning(1.4);
         dl->PathArcTo(c, r, a0, a0 + 4.7f, 24);
         dl->PathStroke(col, 0, px(1.5f));
     } else if (a != Attention::kNone) {

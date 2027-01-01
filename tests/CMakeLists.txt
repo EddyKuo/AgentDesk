@@ -57,6 +57,7 @@ set(_unit_sources
     unit/layout_tips_test.cpp
     unit/i18n_test.cpp
     unit/design_tokens_test.cpp
+    unit/frame_pacer_test.cpp
     unit/path_text_test.cpp
     unit/terminal_view_test.cpp
     unit/font_metrics_test.cpp

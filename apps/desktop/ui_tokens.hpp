@@ -84,10 +84,15 @@ float appear(ImGuiID id, double duration_ms = t::kNormalMs, double forget_ms = 2
 void forget(ImGuiID id);
 // `target` reached by easing from the colour shown for `id` before (state dots, badges).
 ImU32 cross_fade(ImGuiID id, ImU32 target, double duration_ms = t::kNormalMs);
-// A transition drew a frame that is not its last: the frame loop wakes again soon.
-void keep_animating();
-// Milliseconds until the next frame a transition needs (a large number when none).
+// Something drawn this frame has to be drawn again in `in_ms` (a transition under way by default).
+// Nothing else makes the window draw: what moves without asking stands still until the next input.
+void keep_animating(double in_ms = 16.0);
+// Milliseconds until the next frame something drawn in the last one asked for (a large number when
+// nothing did).
 long long wakeup_ms();
+// Where a mark that turns once every `turn_s` seconds stands now, in radians; asks for its next
+// frame. Every spinner takes its angle from here.
+float turning(double turn_s = 0.9);
 // Called once per frame: drops transitions that were not asked for in a while.
 void end_frame();
 

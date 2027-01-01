@@ -181,7 +181,11 @@ struct ColorFade {
 std::unordered_map<ImGuiID, Fade> g_fades;
 std::unordered_map<ImGuiID, Fade> g_appears;
 std::unordered_map<ImGuiID, ColorFade> g_colors;
-double g_animate_until = 0;
+int g_asked_in = -1;   // the frame that last asked for another
+double g_next_at = 0;  // when that one is due (ms)
+// Spinners: smooth enough for a small mark, at a fraction of the display's rate. Windows waits in
+// steps of about 16 ms, so this comes to about 30 frames a second there.
+constexpr double kTurnEveryMs = 25.0;
 
 int frame_no() {
     return ImGui::GetFrameCount();
@@ -200,13 +204,22 @@ double now_ms() {
     return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
 }
 
-void keep_animating() {
-    g_animate_until = std::max(g_animate_until, now_ms() + 20.0);
+void keep_animating(double in_ms) {
+    const double at = now_ms() + in_ms;
+    g_next_at = g_asked_in == frame_no() ? std::min(g_next_at, at) : at;
+    g_asked_in = frame_no();
 }
 
 long long wakeup_ms() {
-    const double left = g_animate_until - now_ms();
-    return left > 0 ? 16 : 1000000;
+    if (g_asked_in != frame_no())
+        return 1000000;
+    return static_cast<long long>(std::ceil(std::max(0.0, g_next_at - now_ms())));
+}
+
+float turning(double turn_s) {
+    keep_animating(kTurnEveryMs);
+    // Reduced before it becomes a float: after days of running, seconds are too coarse in one.
+    return static_cast<float>(std::fmod(ImGui::GetTime(), turn_s) / turn_s * 2.0 * 3.14159265358979);
 }
 
 float fade(ImGuiID id, bool on, double duration_ms) {
