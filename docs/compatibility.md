@@ -11,10 +11,10 @@ GitHub Release `v0.6.1`，由 `.github/workflows/release.yml` 建置、測試、
 | 平台 | 同 0.5.0 | 同 0.5.0 |
 | 建置 | `msvc-x64-release` preset | `clang-macos-arm64-release` preset |
 | 依賴 | 同 0.5.0 | 同 0.5.0 |
-| 自動測試 | 本機 Debug 與 Release 全部通過：單元 600 項、Windows 整合 128 項、`I18nKeys`、`PlatformBoundaries` | 由 CI 驗證，本機沒有 Mac |
-| 打包檢查 | `smoke_zip` 通過（本機） | 只檢查 zip 產生；未跑 smoke test |
+| 自動測試 | 730／730（CI 的 Debug 與 Release 各一次，release workflow 再跑一次） | 643／643（同左） |
+| 打包檢查 | 從 GitHub 下載的 zip：sha256 與 `latest.json` 一致，`smoke_zip` 通過 | sha256 與 `latest.json` 一致；未跑 smoke test |
 | CPU 用量（一個核心為 100%，以 CPU 週期計算） | 隔離的視窗，0.6.0 → 0.6.1。視窗：兩個 Agent 都在輸出 79% → 4.9%，閒置 55% → 0.5%，最小化 49% → 1.4%。agent-host：有輸出 5% → 1.1%，閒置 2% → 0.1%。量測方法見 `docs/research/cpu-review-2027-01.md` | 未實測；主迴圈原本沒有 Windows 的問題，其餘修正兩個平台都有 |
-| 從舊版升級 | 0.6.1 的視窗接 0.6.0 的 agent-host 可以用；agent-host 也要換成 0.6.1，它的用量才會下降 | 未實測 |
+| 從舊版升級 | 0.6.0 換到 0.6.1 實測：執行中的程式 PID 沒變、計數沒有中斷。只換視窗、agent-host 留在 0.6.0 也可以用，但 agent-host 的用量要換過才會下降 | 未實測 |
 | 從 GitHub 更新 | 未實測 | 未實測 |
 | Claude Code、Codex CLI | 未實測 | 未實測 |
 
