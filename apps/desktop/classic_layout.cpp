@@ -605,10 +605,10 @@ int draw_tab_line(App::State& s, const BarRow& row, const ui::Space& sp, int col
     const std::vector<TabText> texts = tab_texts(s, sp, cols - col - 4);
     for (int i = 0; i < static_cast<int>(texts.size()); ++i) {
         const TabText& text = texts[static_cast<std::size_t>(i)];
+        if (col + (i > 0 ? 3 : 0) + cl::text_cols(text.fitted) > cols - 4)
+            break;
         if (i > 0)
             col = put(dl, c, pos.x, y, col, " | ", g_pal->border);
-        if (col + cl::text_cols(text.fitted) > cols - 4)
-            break;
         col = draw_tab_cells(s, row, sp, i, text, col, close_tab);
     }
     return put(dl, c, pos.x, y, col, " | ", g_pal->border);
