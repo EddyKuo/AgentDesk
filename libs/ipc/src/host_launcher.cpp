@@ -17,12 +17,19 @@ protocol::Json hello_params() {
     return {{"version", protocol::kProtocolVersion}, {"client", "agentdesk"}};
 }
 
+// The answer may come from another computer, and nothing above this catches what a wrong type would throw:
+// a field that is not what it should be counts as missing.
 void take_hello(HostConnection& out, const protocol::Json& result) {
-    out.host_instance_id = result.value("host_instance_id", "");
-    out.host_version = result.value("host_version", "");
-    for (const auto& s : result.value("succeeds", protocol::Json::array()))
-        if (s.is_string())
-            out.host_succeeds.push_back(s.get<std::string>());
+    const auto text = [&](const char* key) {
+        const auto it = result.find(key);  // end() also when `result` is not an object
+        return it != result.end() && it->is_string() ? it->get<std::string>() : std::string();
+    };
+    out.host_instance_id = text("host_instance_id");
+    out.host_version = text("host_version");
+    if (const auto ids = result.find("succeeds"); ids != result.end() && ids->is_array())
+        for (const auto& s : *ids)
+            if (s.is_string())
+                out.host_succeeds.push_back(s.get<std::string>());
 }
 
 // Settings of ours a host started from here must share: where its data is, where updates come from,
