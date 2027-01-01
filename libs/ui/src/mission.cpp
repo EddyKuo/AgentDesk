@@ -9,32 +9,6 @@
 
 namespace agentdesk::ui::mission {
 
-GridShape wall_grid(int count, float w, float h, float gap, float min_w, float min_h, int max_cols) {
-    GridShape g;
-    if (count <= 0 || w <= 0 || h <= 0)
-        return g;
-    int cols = count == 1 ? 1 : count <= 4 ? 2 : count <= 9 ? 3 : 4;
-    cols = std::clamp(std::min(cols, count), 1, std::max(1, max_cols));
-    auto width_of = [&](int c) { return (w - gap * static_cast<float>(c - 1)) / static_cast<float>(c); };
-    while (cols > 1 && width_of(cols) < min_w)
-        --cols;
-    g.cols = cols;
-    g.rows = (count + cols - 1) / cols;
-    g.tile_w = std::max(1.0f, width_of(cols));
-    const float fit_h = (h - gap * static_cast<float>(g.rows - 1)) / static_cast<float>(g.rows);
-    if (fit_h >= min_h) {
-        g.tile_h = fit_h;
-    } else {
-        // As many rows as fit at the minimum height share the visible height; the rest scroll.
-        const int shown = std::max(1, static_cast<int>(std::floor((h + gap) / (min_h + gap))));
-        g.tile_h = std::max(min_h, (h - gap * static_cast<float>(shown - 1)) / static_cast<float>(shown));
-        g.scroll = true;
-    }
-    g.content_h = g.tile_h * static_cast<float>(g.rows) + gap * static_cast<float>(g.rows - 1);
-    g.scroll = g.content_h > h + 0.5f;
-    return g;
-}
-
 std::vector<std::string> wall_order(const std::vector<WallAgent>& agents, bool sub_agents) {
     std::set<std::string> present;
     for (const auto& a : agents)

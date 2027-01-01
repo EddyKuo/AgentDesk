@@ -194,7 +194,7 @@ void add_preset_palette(const std::string& id, const std::string& label, const u
 
 // A theme file; nullopt (skipped, not listed) when it does not have the theme file's shape.
 std::optional<ui::theme::ThemeFile> read_theme_file(const std::filesystem::path& f) {
-    return ui::theme::parse(read_text_file(f));
+    return ui::theme::parse(read_file(f));
 }
 
 // The file's optional "name", else its file name with spaces ("atom-one-dark" -> "atom one dark").
@@ -258,7 +258,7 @@ std::string reload_theme(const std::string& name) {
         load_theme_files();
     const auto file = data_dir() / L"themes" / platform::to_wide(name + ".json");
     std::string why;
-    const auto t = ui::theme::parse(read_text_file(file), &why);
+    const auto t = ui::theme::parse(read_file(file), &why);
     if (!t)
         return trf("theme.file_unreadable", {data_file_text("themes", name + ".json"), why});
     // A deleted entry of that name is taken back (its address may still be in a setting).
@@ -358,6 +358,11 @@ ImVec4 v4(ImU32 c) {
 
 ImU32 alpha(ImU32 c, int a) {
     return (c & 0x00FFFFFF) | (static_cast<ImU32>(a) << 24);
+}
+
+bool palette_exists(const std::string& id) {
+    const auto all = all_palettes();
+    return std::any_of(all.begin(), all.end(), [&](const Palette* p) { return id == p->id; });
 }
 
 const Palette* palette_by_id(const std::string& id) {

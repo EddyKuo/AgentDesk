@@ -350,10 +350,10 @@ bool font_picker(App::State& /*s*/, const char* id, std::string& family, const c
             family.clear();
             changed = true;
         }
-        const std::string query = ascii_lower(filter);
+        const std::string query = platform::ascii_lower(filter);
         int shown = 0;
         for (const auto& f : font_families()) {
-            if (!query.empty() && ascii_lower(f.name).find(query) == std::string::npos)
+            if (!query.empty() && platform::ascii_lower(f.name).find(query) == std::string::npos)
                 continue;
             if (++shown > 200) {
                 ImGui::TextDisabled("%s", tr("settings.font.showing_max"));
@@ -375,6 +375,210 @@ constexpr float kChoiceH = 24, kChoicePadX = 10, kChoiceGap = 2;
 float choice_width(App::State& s, const char* label) {
     return std::ceil(s.fonts.ui_medium->CalcTextSizeA(fpx(12.5f), FLT_MAX, 0, label).x) + px(kChoicePadX) * 2;
 }
+// ---------------------------------------------------------------- the layout cards' pictures
+// A line of text, `w` design px wide.
+void preview_line(ImDrawList* d, float x, float y, float w, ImU32 c) {
+    d->AddRectFilled(ImVec2(x, y), ImVec2(x + px(w), y + px(3)), c, px(2));
+}
+
+void preview_lines(ImDrawList* d, float x, float y, int n, ImU32 c) {
+    for (int i = 0; i < n; ++i)
+        preview_line(d, x + px(5), y + px(5) + static_cast<float>(i) * px(7), i % 2 ? 22.0f : 32.0f, c);
+}
+
+// An empty terminal.
+void preview_pane(ImDrawList* d, ImVec2 p, ImVec2 q) {
+    d->AddRectFilled(p, q, g_pal->bg, px(2));
+    d->AddRect(p, q, g_pal->border, px(2));
+}
+
+void preview_terminals(ImDrawList* d, ImVec2 a, ImVec2 b) {
+    const ImVec2 size(b.x - a.x, b.y - a.y);
+    const ImU32 bg = IM_COL32(0x13, 0x16, 0x19, 255);
+    d->AddRectFilled(a, b, bg, px(6));
+    d->AddRect(a, b, g_pal->border, px(6));
+    const ImVec2 in(a.x + px(4), a.y + px(4));
+    const float iw = size.x - px(8);
+    d->AddRectFilled(in, ImVec2(in.x + iw, in.y + px(10)), IM_COL32(0x1d, 0x1f, 0x22, 255), px(4));
+    d->AddRectFilled(ImVec2(in.x + px(1), in.y + px(1)), ImVec2(in.x + px(31), in.y + px(9)),
+                     IM_COL32(0x34, 0x37, 0x3c, 255), px(3));
+    d->AddRect(ImVec2(in.x + px(1), in.y + px(1)), ImVec2(in.x + px(31), in.y + px(9)),
+               IM_COL32(0x4a, 0x4d, 0x53, 255), px(3));
+    const float top = in.y + px(14);
+    const float cw = (iw - px(4)) * 0.5f;
+    for (int i = 0; i < 2; ++i) {
+        const ImVec2 p(in.x + static_cast<float>(i) * (cw + px(4)), top);
+        const ImVec2 q(p.x + cw, b.y - px(4));
+        d->AddRectFilled(p, q, IM_COL32(0x17, 0x19, 0x1c, 255), px(4));
+        d->AddRect(p, q, IM_COL32(0x2c, 0x2f, 0x34, 255), px(4));
+        d->AddLine(ImVec2(p.x, p.y + px(7)), ImVec2(q.x, p.y + px(7)), IM_COL32(0x25, 0x28, 0x2c, 255));
+        preview_line(d, p.x + px(3), p.y + px(2), 14, IM_COL32(0x5d, 0x61, 0x68, 255));
+    }
+}
+
+// The wallpaper, a menu bar strip, a window card with two panes and the Dock pill.
+void preview_mac(ImDrawList* d, ImVec2 a, ImVec2 b) {
+    const ImVec2 size(b.x - a.x, b.y - a.y);
+    const ImU32 c0 = mix(g_pal->bg, g_pal->focus, g_pal->light ? 0.22f : 0.30f);
+    const ImU32 c1 = mix(g_pal->bg, g_pal->info, g_pal->light ? 0.12f : 0.16f);
+    const ImU32 mid = mix(c0, c1, 0.5f);
+    d->AddRectFilled(a, b, c0, px(6));
+    d->AddRectFilledMultiColor(ImVec2(a.x, a.y + px(7)), ImVec2(b.x, b.y - px(6)), c0, mid, c1, mid);
+    d->AddRectFilled(ImVec2(a.x, b.y - px(6)), b, c1, px(6), ImDrawFlags_RoundCornersBottom);
+    d->AddRectFilled(a, ImVec2(b.x, a.y + px(7)), mix(g_pal->sidebar, g_pal->bg, 0.3f), px(6),
+                     ImDrawFlags_RoundCornersTop);
+    d->AddLine(ImVec2(a.x, a.y + px(7)), ImVec2(b.x, a.y + px(7)), g_pal->border);
+    draw_brand_mark(d, ImVec2(a.x + px(4), a.y + px(1.5f)), px(4));
+    for (int i = 0; i < 4; ++i)
+        preview_line(d, a.x + px(10) + static_cast<float>(i) * px(10), a.y + px(2), 7, g_pal->dim);
+    const ImVec2 wa(a.x + px(10), a.y + px(11));
+    const ImVec2 wb(b.x - px(10), b.y - px(15));
+    d->AddRectFilled(ImVec2(wa.x + px(1), wa.y + px(2)), ImVec2(wb.x + px(1), wb.y + px(2)),
+                     IM_COL32(0, 0, 0, 40), px(4));
+    d->AddRectFilled(wa, wb, g_pal->card, px(4));
+    d->AddRect(wa, wb, g_pal->border, px(4));
+    for (int i = 0; i < 3; ++i)
+        d->AddCircleFilled(ImVec2(wa.x + px(4) + static_cast<float>(i) * px(4), wa.y + px(3.5f)), px(1.3f),
+                           window_button_color(i, g_pal->card));
+    const float pw = (wb.x - wa.x - px(9)) * 0.5f;
+    preview_pane(d, ImVec2(wa.x + px(3), wa.y + px(7)), ImVec2(wa.x + px(3) + pw, wb.y - px(3)));
+    preview_pane(d, ImVec2(wb.x - px(3) - pw, wa.y + px(7)), ImVec2(wb.x - px(3), wb.y - px(3)));
+    const float dw = size.x * 0.46f;
+    const ImVec2 da(a.x + (size.x - dw) * 0.5f, b.y - px(12));
+    d->AddRectFilled(da, ImVec2(da.x + dw, b.y - px(3)), alpha(g_pal->sidebar, 230), px(3));
+    d->AddRect(da, ImVec2(da.x + dw, b.y - px(3)), g_pal->border, px(3));
+    static constexpr const char* kTiles[] = {"ansi4", "ansi3", "", "", ""};
+    for (int i = 0; i < 5; ++i) {
+        const ImVec2 t(da.x + px(2.5f) + static_cast<float>(i) * (dw - px(5)) / 5.0f, da.y + px(2));
+        const ImU32 fill = *kTiles[i] != 0 ? avatar_color(kTiles[i]) : raised_color();
+        d->AddRectFilled(t, ImVec2(t.x + px(5), t.y + px(5)), fill, px(1.5f));
+    }
+    d->AddRect(a, b, g_pal->border, px(6));
+}
+
+// A bar; a column of cards (the first needs you: a red stripe and two answer chips) beside
+// the opened agent's terminal.
+void preview_inbox(ImDrawList* d, ImVec2 a, ImVec2 b) {
+    const ImVec2 size(b.x - a.x, b.y - a.y);
+    d->AddRectFilled(a, b, g_pal->bg, px(6));
+    d->AddRectFilled(a, ImVec2(b.x, a.y + px(8)), g_pal->sidebar, px(6), ImDrawFlags_RoundCornersTop);
+    d->AddLine(ImVec2(a.x, a.y + px(8)), ImVec2(b.x, a.y + px(8)), g_pal->border);
+    preview_line(d, a.x + px(4), a.y + px(2.5f), 12, g_pal->text);
+    d->AddRectFilled(ImVec2(a.x + px(19), a.y + px(2)), ImVec2(a.x + px(29), a.y + px(6)),
+                     alpha(g_pal->needs_you, 0x50), px(2));
+    const float qx = a.x + size.x * 0.44f;
+    d->AddRectFilled(ImVec2(a.x, a.y + px(8)), ImVec2(qx, b.y), g_pal->sidebar, px(6),
+                     ImDrawFlags_RoundCornersBottomLeft);
+    d->AddLine(ImVec2(qx, a.y + px(8)), ImVec2(qx, b.y), g_pal->border);
+    float y = a.y + px(12);
+    for (int i = 0; i < 3; ++i) {
+        const float h = i == 0 ? px(20) : px(11);
+        const ImVec2 p(a.x + px(4), y);
+        const ImVec2 q(qx - px(4), y + h);
+        d->AddRectFilled(p, q, g_pal->card, px(2));
+        d->AddRect(p, q, i == 0 ? alpha(g_pal->needs_you, 0xA0) : g_pal->border, px(2));
+        if (i < 2)
+            d->AddRectFilled(p, ImVec2(p.x + px(1.5f), q.y), i == 0 ? g_pal->needs_you : g_pal->done, px(1));
+        preview_line(d, p.x + px(4), p.y + px(2.5f), i == 0 ? 16.0f : 12.0f, g_pal->dim);
+        if (i == 0) {
+            preview_line(d, p.x + px(4), p.y + px(8), 24, g_pal->faint);
+            for (int k = 0; k < 2; ++k)
+                d->AddRectFilled(ImVec2(p.x + px(4) + static_cast<float>(k) * px(9), q.y - px(6)),
+                                 ImVec2(p.x + px(11) + static_cast<float>(k) * px(9), q.y - px(2.5f)),
+                                 k == 0 ? alpha(g_pal->focus, 0xC0) : raised_color(), px(1));
+        }
+        y += h + px(3);
+    }
+    preview_pane(d, ImVec2(qx + px(4), a.y + px(12)), ImVec2(b.x - px(4), b.y - px(4)));
+    d->AddRect(a, b, g_pal->border, px(6));
+}
+
+// A bar, one big pane on the stage and a filmstrip of four thumbnails below; the first
+// glows in the needs-you colour.
+void preview_stage(ImDrawList* d, ImVec2 a, ImVec2 b) {
+    const ImVec2 size(b.x - a.x, b.y - a.y);
+    d->AddRectFilled(a, b, g_pal->bg, px(6));
+    d->AddRectFilled(a, ImVec2(b.x, a.y + px(8)), g_pal->sidebar, px(6), ImDrawFlags_RoundCornersTop);
+    d->AddLine(ImVec2(a.x, a.y + px(8)), ImVec2(b.x, a.y + px(8)), g_pal->border);
+    preview_line(d, a.x + px(4), a.y + px(2.5f), 12, g_pal->text);
+    preview_line(d, a.x + px(18), a.y + px(2.5f), 18, g_pal->dim);
+    const float strip_h = std::round(size.y * 0.3f);
+    preview_pane(d, ImVec2(a.x + px(5), a.y + px(11)), ImVec2(b.x - px(5), b.y - strip_h - px(2)));
+    for (int i = 0; i < 3; ++i)
+        preview_line(d, a.x + px(4), a.y + px(13) + static_cast<float>(i) * px(5), i == 1 ? 34.0f : 24.0f,
+                     g_pal->faint);
+    const ImVec2 sa(a.x, b.y - strip_h);
+    d->AddRectFilled(sa, b, g_pal->sidebar, px(6), ImDrawFlags_RoundCornersBottom);
+    d->AddLine(sa, ImVec2(b.x, sa.y), g_pal->border);
+    const float gap = px(3);
+    const float tw = (size.x - px(8) - gap * 3) / 4.0f;
+    for (int i = 0; i < 4; ++i) {
+        const ImVec2 p(a.x + px(4) + static_cast<float>(i) * (tw + gap), sa.y + px(4));
+        const ImVec2 q(p.x + tw, b.y - px(4));
+        if (i == 0)
+            d->AddRect(ImVec2(p.x - px(1.5f), p.y - px(1.5f)), ImVec2(q.x + px(1.5f), q.y + px(1.5f)),
+                       alpha(g_pal->needs_you, 0x50), px(3), 0, px(1.5f));
+        d->AddRectFilled(p, q, g_pal->card, px(2));
+        d->AddRect(p, q, i == 0 ? g_pal->needs_you : g_pal->border, px(2));
+        d->AddRectFilled(ImVec2(p.x + px(2), p.y + px(5)), ImVec2(q.x - px(2), q.y - px(2)), g_pal->term_bg,
+                         px(1));
+        d->AddCircleFilled(ImVec2(p.x + px(3), p.y + px(2.5f)), px(1.2f),
+                           i == 0   ? g_pal->needs_you
+                           : i == 1 ? g_pal->working
+                                    : g_pal->done);
+    }
+    d->AddRect(a, b, g_pal->border, px(6));
+}
+
+void preview_workspace(ImDrawList* d, ImVec2 a, ImVec2 b) {
+    const float sx = a.x + px(42);
+    d->AddLine(ImVec2(sx, a.y), ImVec2(sx, b.y), g_pal->border);
+    preview_lines(d, a.x, a.y, 4, g_pal->dim);
+    const float ty = a.y + px(11);
+    d->AddLine(ImVec2(sx, ty), ImVec2(b.x, ty), g_pal->border);
+    float x = sx + px(2);
+    d->AddRectFilled(ImVec2(x, a.y + px(2)), ImVec2(x + px(20), ty - px(2)), g_pal->focus, px(2));
+    x += px(22);
+    for (int i = 0; i < 2; ++i, x += px(18))
+        d->AddRectFilled(ImVec2(x, a.y + px(2)), ImVec2(x + px(16), ty - px(2)), raised_color(), px(2));
+    const float tw = (b.x - sx - px(8) - px(3)) * 0.5f;
+    preview_pane(d, ImVec2(sx + px(4), ty + px(4)), ImVec2(sx + px(4) + tw, b.y - px(4)));
+    preview_pane(d, ImVec2(sx + px(4) + tw + px(3), ty + px(4)), ImVec2(b.x - px(4), b.y - px(4)));
+}
+
+// Review: a terminal on the left; changed files, a diff (green and red rows) and the
+// commit box on the right.
+void preview_review(ImDrawList* d, ImVec2 a, ImVec2 b) {
+    const ImVec2 size(b.x - a.x, b.y - a.y);
+    const float mx = a.x + size.x * 0.5f;
+    const float ty = a.y + px(11);
+    d->AddLine(ImVec2(a.x, ty), ImVec2(mx, ty), g_pal->border);
+    d->AddLine(ImVec2(mx, a.y), ImVec2(mx, b.y), g_pal->border);
+    preview_pane(d, ImVec2(a.x + px(4), ty + px(4)), ImVec2(mx - px(4), b.y - px(4)));
+    preview_line(d, mx + px(4), a.y + px(4), 20, g_pal->dim);
+    for (int i = 0; i < 3; ++i)
+        preview_line(d, mx + px(4), ty + px(3) + static_cast<float>(i) * px(5), i == 1 ? 26.0f : 18.0f,
+                     i == 1 ? g_pal->text : g_pal->faint);
+    const float dy = ty + px(19);
+    d->AddLine(ImVec2(mx, dy - px(2)), ImVec2(b.x, dy - px(2)), g_pal->border);
+    for (int i = 0; i < 4; ++i) {
+        const ImU32 c = i == 1 ? alpha(g_pal->needs_you, 0x50) : i == 2 ? alpha(g_pal->done, 0x50) : 0;
+        const float y = dy + static_cast<float>(i) * px(5);
+        if (c != 0)
+            d->AddRectFilled(ImVec2(mx + px(1), y - px(1)), ImVec2(b.x - px(1), y + px(4)), c);
+        preview_line(d, mx + px(6), y, i % 2 ? 30.0f : 22.0f, g_pal->dim);
+    }
+    d->AddRectFilled(ImVec2(mx + px(4), b.y - px(9)), ImVec2(b.x - px(16), b.y - px(4)), g_pal->bg, px(2));
+    d->AddRectFilled(ImVec2(b.x - px(14), b.y - px(9)), ImVec2(b.x - px(4), b.y - px(4)), g_pal->text, px(2));
+}
+
+// Any other layout: a tab bar over one terminal.
+void preview_plain(ImDrawList* d, ImVec2 a, ImVec2 b) {
+    const float ty = a.y + px(11);
+    d->AddLine(ImVec2(a.x, ty), ImVec2(b.x, ty), g_pal->border);
+    preview_pane(d, ImVec2(a.x + px(4), ty + px(4)), ImVec2(b.x - px(4), b.y - px(4)));
+}
+
 }  // namespace
 
 ImVec2 segmented_size(App::State& s, Choices options) {
@@ -444,191 +648,22 @@ void layout_preview(ImDrawList* d, const std::string& name, ImVec2 a, ImVec2 siz
     if (style_layout_preview(d, name, a, size))  // Classic
         return;
     const ImVec2 b(a.x + size.x, a.y + size.y);
-    auto line = [&](float x, float y, float w, ImU32 c) {
-        d->AddRectFilled(ImVec2(x, y), ImVec2(x + px(w), y + px(3)), c, px(2));
-    };
-    auto lines = [&](float x, float y, int n, ImU32 c) {
-        for (int i = 0; i < n; ++i)
-            line(x + px(5), y + px(5) + static_cast<float>(i) * px(7), i % 2 ? 22.0f : 32.0f, c);
-    };
-    auto term = [&](ImVec2 p, ImVec2 q) {
-        d->AddRectFilled(p, q, g_pal->bg, px(2));
-        d->AddRect(p, q, g_pal->border, px(2));
-    };
-    if (name == "terminals") {
-        const ImU32 bg = IM_COL32(0x13, 0x16, 0x19, 255);
-        d->AddRectFilled(a, b, bg, px(6));
-        d->AddRect(a, b, g_pal->border, px(6));
-        const ImVec2 in(a.x + px(4), a.y + px(4));
-        const float iw = size.x - px(8);
-        d->AddRectFilled(in, ImVec2(in.x + iw, in.y + px(10)), IM_COL32(0x1d, 0x1f, 0x22, 255), px(4));
-        d->AddRectFilled(ImVec2(in.x + px(1), in.y + px(1)), ImVec2(in.x + px(31), in.y + px(9)),
-                         IM_COL32(0x34, 0x37, 0x3c, 255), px(3));
-        d->AddRect(ImVec2(in.x + px(1), in.y + px(1)), ImVec2(in.x + px(31), in.y + px(9)),
-                   IM_COL32(0x4a, 0x4d, 0x53, 255), px(3));
-        const float top = in.y + px(14);
-        const float cw = (iw - px(4)) * 0.5f;
-        for (int i = 0; i < 2; ++i) {
-            const ImVec2 p(in.x + static_cast<float>(i) * (cw + px(4)), top);
-            const ImVec2 q(p.x + cw, b.y - px(4));
-            d->AddRectFilled(p, q, IM_COL32(0x17, 0x19, 0x1c, 255), px(4));
-            d->AddRect(p, q, IM_COL32(0x2c, 0x2f, 0x34, 255), px(4));
-            d->AddLine(ImVec2(p.x, p.y + px(7)), ImVec2(q.x, p.y + px(7)), IM_COL32(0x25, 0x28, 0x2c, 255));
-            line(p.x + px(3), p.y + px(2), 14, IM_COL32(0x5d, 0x61, 0x68, 255));
-        }
-        return;
-    }
-    if (name == "mac") {
-        // The wallpaper, a menu bar strip, a window card with two panes and the Dock pill.
-        const ImU32 c0 = mix(g_pal->bg, g_pal->focus, g_pal->light ? 0.22f : 0.30f);
-        const ImU32 c1 = mix(g_pal->bg, g_pal->info, g_pal->light ? 0.12f : 0.16f);
-        const ImU32 mid = mix(c0, c1, 0.5f);
-        d->AddRectFilled(a, b, c0, px(6));
-        d->AddRectFilledMultiColor(ImVec2(a.x, a.y + px(7)), ImVec2(b.x, b.y - px(6)), c0, mid, c1, mid);
-        d->AddRectFilled(ImVec2(a.x, b.y - px(6)), b, c1, px(6), ImDrawFlags_RoundCornersBottom);
-        d->AddRectFilled(a, ImVec2(b.x, a.y + px(7)), mix(g_pal->sidebar, g_pal->bg, 0.3f), px(6),
-                         ImDrawFlags_RoundCornersTop);
-        d->AddLine(ImVec2(a.x, a.y + px(7)), ImVec2(b.x, a.y + px(7)), g_pal->border);
-        draw_brand_mark(d, ImVec2(a.x + px(4), a.y + px(1.5f)), px(4));
-        for (int i = 0; i < 4; ++i)
-            line(a.x + px(10) + static_cast<float>(i) * px(10), a.y + px(2), 7, g_pal->dim);
-        const ImVec2 wa(a.x + px(10), a.y + px(11));
-        const ImVec2 wb(b.x - px(10), b.y - px(15));
-        d->AddRectFilled(ImVec2(wa.x + px(1), wa.y + px(2)), ImVec2(wb.x + px(1), wb.y + px(2)),
-                         IM_COL32(0, 0, 0, 40), px(4));
-        d->AddRectFilled(wa, wb, g_pal->card, px(4));
-        d->AddRect(wa, wb, g_pal->border, px(4));
-        for (int i = 0; i < 3; ++i)
-            d->AddCircleFilled(ImVec2(wa.x + px(4) + static_cast<float>(i) * px(4), wa.y + px(3.5f)), px(1.3f),
-                               window_button_color(i, g_pal->card));
-        const float pw = (wb.x - wa.x - px(9)) * 0.5f;
-        term(ImVec2(wa.x + px(3), wa.y + px(7)), ImVec2(wa.x + px(3) + pw, wb.y - px(3)));
-        term(ImVec2(wb.x - px(3) - pw, wa.y + px(7)), ImVec2(wb.x - px(3), wb.y - px(3)));
-        const float dw = size.x * 0.46f;
-        const ImVec2 da(a.x + (size.x - dw) * 0.5f, b.y - px(12));
-        d->AddRectFilled(da, ImVec2(da.x + dw, b.y - px(3)), alpha(g_pal->sidebar, 230), px(3));
-        d->AddRect(da, ImVec2(da.x + dw, b.y - px(3)), g_pal->border, px(3));
-        static constexpr const char* kTiles[] = {"ansi4", "ansi3", "", "", ""};
-        for (int i = 0; i < 5; ++i) {
-            const ImVec2 t(da.x + px(2.5f) + static_cast<float>(i) * (dw - px(5)) / 5.0f, da.y + px(2));
-            const ImU32 fill = *kTiles[i] != 0 ? avatar_color(kTiles[i]) : raised_color();
-            d->AddRectFilled(t, ImVec2(t.x + px(5), t.y + px(5)), fill, px(1.5f));
-        }
-        d->AddRect(a, b, g_pal->border, px(6));
-        return;
-    }
-    if (name == "inbox") {
-        // A bar; a column of cards (the first needs you: a red stripe and two answer chips) beside
-        // the opened agent's terminal.
-        d->AddRectFilled(a, b, g_pal->bg, px(6));
-        d->AddRectFilled(a, ImVec2(b.x, a.y + px(8)), g_pal->sidebar, px(6), ImDrawFlags_RoundCornersTop);
-        d->AddLine(ImVec2(a.x, a.y + px(8)), ImVec2(b.x, a.y + px(8)), g_pal->border);
-        line(a.x + px(4), a.y + px(2.5f), 12, g_pal->text);
-        d->AddRectFilled(ImVec2(a.x + px(19), a.y + px(2)), ImVec2(a.x + px(29), a.y + px(6)),
-                         alpha(g_pal->needs_you, 0x50), px(2));
-        const float qx = a.x + size.x * 0.44f;
-        d->AddRectFilled(ImVec2(a.x, a.y + px(8)), ImVec2(qx, b.y), g_pal->sidebar, px(6),
-                         ImDrawFlags_RoundCornersBottomLeft);
-        d->AddLine(ImVec2(qx, a.y + px(8)), ImVec2(qx, b.y), g_pal->border);
-        float y = a.y + px(12);
-        for (int i = 0; i < 3; ++i) {
-            const float h = i == 0 ? px(20) : px(11);
-            const ImVec2 p(a.x + px(4), y);
-            const ImVec2 q(qx - px(4), y + h);
-            d->AddRectFilled(p, q, g_pal->card, px(2));
-            d->AddRect(p, q, i == 0 ? alpha(g_pal->needs_you, 0xA0) : g_pal->border, px(2));
-            if (i < 2)
-                d->AddRectFilled(p, ImVec2(p.x + px(1.5f), q.y), i == 0 ? g_pal->needs_you : g_pal->done, px(1));
-            line(p.x + px(4), p.y + px(2.5f), i == 0 ? 16.0f : 12.0f, g_pal->dim);
-            if (i == 0) {
-                line(p.x + px(4), p.y + px(8), 24, g_pal->faint);
-                for (int k = 0; k < 2; ++k)
-                    d->AddRectFilled(ImVec2(p.x + px(4) + static_cast<float>(k) * px(9), q.y - px(6)),
-                                     ImVec2(p.x + px(11) + static_cast<float>(k) * px(9), q.y - px(2.5f)),
-                                     k == 0 ? alpha(g_pal->focus, 0xC0) : raised_color(), px(1));
-            }
-            y += h + px(3);
-        }
-        term(ImVec2(qx + px(4), a.y + px(12)), ImVec2(b.x - px(4), b.y - px(4)));
-        d->AddRect(a, b, g_pal->border, px(6));
-        return;
-    }
-    if (name == "stage") {
-        // A bar, one big pane on the stage and a filmstrip of four thumbnails below; the first
-        // glows in the needs-you colour.
-        d->AddRectFilled(a, b, g_pal->bg, px(6));
-        d->AddRectFilled(a, ImVec2(b.x, a.y + px(8)), g_pal->sidebar, px(6), ImDrawFlags_RoundCornersTop);
-        d->AddLine(ImVec2(a.x, a.y + px(8)), ImVec2(b.x, a.y + px(8)), g_pal->border);
-        line(a.x + px(4), a.y + px(2.5f), 12, g_pal->text);
-        line(a.x + px(18), a.y + px(2.5f), 18, g_pal->dim);
-        const float strip_h = std::round(size.y * 0.3f);
-        term(ImVec2(a.x + px(5), a.y + px(11)), ImVec2(b.x - px(5), b.y - strip_h - px(2)));
-        for (int i = 0; i < 3; ++i)
-            line(a.x + px(4), a.y + px(13) + static_cast<float>(i) * px(5), i == 1 ? 34.0f : 24.0f, g_pal->faint);
-        const ImVec2 sa(a.x, b.y - strip_h);
-        d->AddRectFilled(sa, b, g_pal->sidebar, px(6), ImDrawFlags_RoundCornersBottom);
-        d->AddLine(sa, ImVec2(b.x, sa.y), g_pal->border);
-        const float gap = px(3);
-        const float tw = (size.x - px(8) - gap * 3) / 4.0f;
-        for (int i = 0; i < 4; ++i) {
-            const ImVec2 p(a.x + px(4) + static_cast<float>(i) * (tw + gap), sa.y + px(4));
-            const ImVec2 q(p.x + tw, b.y - px(4));
-            if (i == 0)
-                d->AddRect(ImVec2(p.x - px(1.5f), p.y - px(1.5f)), ImVec2(q.x + px(1.5f), q.y + px(1.5f)),
-                           alpha(g_pal->needs_you, 0x50), px(3), 0, px(1.5f));
-            d->AddRectFilled(p, q, g_pal->card, px(2));
-            d->AddRect(p, q, i == 0 ? g_pal->needs_you : g_pal->border, px(2));
-            d->AddRectFilled(ImVec2(p.x + px(2), p.y + px(5)), ImVec2(q.x - px(2), q.y - px(2)), g_pal->term_bg,
-                             px(1));
-            d->AddCircleFilled(ImVec2(p.x + px(3), p.y + px(2.5f)), px(1.2f),
-                               i == 0 ? g_pal->needs_you : i == 1 ? g_pal->working : g_pal->done);
-        }
-        d->AddRect(a, b, g_pal->border, px(6));
-        return;
-    }
+    // These draw their own ground and frame.
+    if (name == "terminals")
+        return preview_terminals(d, a, b);
+    if (name == "mac")
+        return preview_mac(d, a, b);
+    if (name == "inbox")
+        return preview_inbox(d, a, b);
+    if (name == "stage")
+        return preview_stage(d, a, b);
     d->AddRectFilled(a, b, g_pal->sidebar, px(6));
-    if (name == "workspace") {
-        const float sx = a.x + px(42);
-        d->AddLine(ImVec2(sx, a.y), ImVec2(sx, b.y), g_pal->border);
-        lines(a.x, a.y, 4, g_pal->dim);
-        const float ty = a.y + px(11);
-        d->AddLine(ImVec2(sx, ty), ImVec2(b.x, ty), g_pal->border);
-        float x = sx + px(2);
-        d->AddRectFilled(ImVec2(x, a.y + px(2)), ImVec2(x + px(20), ty - px(2)), g_pal->focus, px(2));
-        x += px(22);
-        for (int i = 0; i < 2; ++i, x += px(18))
-            d->AddRectFilled(ImVec2(x, a.y + px(2)), ImVec2(x + px(16), ty - px(2)), raised_color(), px(2));
-        const float tw = (b.x - sx - px(8) - px(3)) * 0.5f;
-        term(ImVec2(sx + px(4), ty + px(4)), ImVec2(sx + px(4) + tw, b.y - px(4)));
-        term(ImVec2(sx + px(4) + tw + px(3), ty + px(4)), ImVec2(b.x - px(4), b.y - px(4)));
-    } else if (name == "review") {
-        // Review: a terminal on the left; changed files, a diff (green and red rows) and the
-        // commit box on the right.
-        const float mx = a.x + size.x * 0.5f;
-        const float ty = a.y + px(11);
-        d->AddLine(ImVec2(a.x, ty), ImVec2(mx, ty), g_pal->border);
-        d->AddLine(ImVec2(mx, a.y), ImVec2(mx, b.y), g_pal->border);
-        term(ImVec2(a.x + px(4), ty + px(4)), ImVec2(mx - px(4), b.y - px(4)));
-        line(mx + px(4), a.y + px(4), 20, g_pal->dim);
-        for (int i = 0; i < 3; ++i)
-            line(mx + px(4), ty + px(3) + static_cast<float>(i) * px(5), i == 1 ? 26.0f : 18.0f,
-                 i == 1 ? g_pal->text : g_pal->faint);
-        const float dy = ty + px(19);
-        d->AddLine(ImVec2(mx, dy - px(2)), ImVec2(b.x, dy - px(2)), g_pal->border);
-        for (int i = 0; i < 4; ++i) {
-            const ImU32 c = i == 1 ? alpha(g_pal->needs_you, 0x50) : i == 2 ? alpha(g_pal->done, 0x50) : 0;
-            const float y = dy + static_cast<float>(i) * px(5);
-            if (c != 0)
-                d->AddRectFilled(ImVec2(mx + px(1), y - px(1)), ImVec2(b.x - px(1), y + px(4)), c);
-            line(mx + px(6), y, i % 2 ? 30.0f : 22.0f, g_pal->dim);
-        }
-        d->AddRectFilled(ImVec2(mx + px(4), b.y - px(9)), ImVec2(b.x - px(16), b.y - px(4)), g_pal->bg, px(2));
-        d->AddRectFilled(ImVec2(b.x - px(14), b.y - px(9)), ImVec2(b.x - px(4), b.y - px(4)), g_pal->text, px(2));
-    } else {
-        const float ty = a.y + px(11);
-        d->AddLine(ImVec2(a.x, ty), ImVec2(b.x, ty), g_pal->border);
-        term(ImVec2(a.x + px(4), ty + px(4)), ImVec2(b.x - px(4), b.y - px(4)));
-    }
+    if (name == "workspace")
+        preview_workspace(d, a, b);
+    else if (name == "review")
+        preview_review(d, a, b);
+    else
+        preview_plain(d, a, b);
     d->AddRect(a, b, g_pal->border, px(6));
 }
 

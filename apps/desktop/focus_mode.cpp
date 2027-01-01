@@ -29,14 +29,7 @@ void set_focus(App::State& s, bool on) {
 void with_alpha(ImDrawList* dl, float a, const std::function<void()>& fn) {
     const int from = dl->VtxBuffer.Size;
     fn();
-    if (a >= 1.0f)
-        return;
-    const float k = std::clamp(a, 0.0f, 1.0f);
-    for (int i = from; i < dl->VtxBuffer.Size; ++i) {
-        ImU32& c = dl->VtxBuffer[i].col;
-        const auto av = static_cast<float>((c >> IM_COL32_A_SHIFT) & 0xFFu);
-        c = (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(av * k + 0.5f) << IM_COL32_A_SHIFT);
-    }
+    tok::fade_since(dl, from, a);
 }
 
 void stripes(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec2 origin, float step, float width, ImU32 col) {

@@ -71,7 +71,7 @@ void edited() {
 std::optional<th::ThemeFile> file_of_palette(const Palette& p, std::string* error) {
     if (const auto f = theme_file_path(p.id); !f.empty()) {
         bool ok = false;
-        const std::string text = read_text_file(f, &ok);
+        const std::string text = read_file(f, &ok);
         if (!ok) {
             *error = tr("theme_editor.cannot_open");
             return std::nullopt;
@@ -744,7 +744,7 @@ void draw_confirm_bar(App::State& s) {
     if (bw_reload > 0) {
         ImGui::SetCursorScreenPos(ImVec2(x, a.y + px(6)));
         if (editor_button(s, trl("theme_editor.confirm.load_again"), false, true, bw_reload)) {
-            if (const auto f = th::parse(read_text_file(user_theme_file(g_ed.original)))) {
+            if (const auto f = th::parse(read_file(user_theme_file(g_ed.original)))) {
                 g_ed.file = *f;
                 g_ed.saved = *f;
                 g_ed.dirty = false;
@@ -810,6 +810,112 @@ void draw_read_error(App::State& s) {
     }
     if (editor_button(s, trl("common.close"), true) || ImGui::IsKeyPressed(ImGuiKey_Escape))
         close_editor(s);
+}
+
+// The name, what the theme started from and, when the name cannot be used, why.
+void draw_name_row(const std::string& problem) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(v4(g_pal->dim), "%s", tr("common.name"));
+    ImGui::SameLine(0, px(8));
+    if (!problem.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Border, v4(g_pal->needs_you));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    }
+    ImGui::SetNextItemWidth(px(240));
+    ImGui::InputText("##theme-name", g_ed.name, sizeof g_ed.name);
+    if (!problem.empty()) {
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
+    ImGui::SameLine(0, px(16));
+    ImGui::AlignTextToFramePadding();
+    const std::string based_on = g_ed.start_light ? trf("theme_editor.based_on_light", {g_ed.based_on})
+                                                  : trf("theme_editor.based_on_dark", {g_ed.based_on});
+    ImGui::TextColored(v4(g_pal->faint), "%s", based_on.c_str());
+    if (!problem.empty()) {
+        ImGui::SameLine(0, px(16));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(v4(g_pal->needs_you), "%s", problem.c_str());
+    }
+    ImGui::Dummy(ImVec2(0, px(4)));
+}
+
+// The colours on the left, the sample and the checks on the right.
+void draw_editor_body(App::State& s, ImVec2 at, float w, float h) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float left_w = std::round(w * 0.5f);
+    dl->AddLine(ImVec2(at.x, at.y - px(2)), ImVec2(at.x + w, at.y - px(2)), g_pal->border);
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginChild("##theme-rows", ImVec2(left_w, h), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    draw_rows(s);
+    ImGui::EndChild();
+    const float right_x = at.x + left_w + px(20);
+    const float right_w = w - left_w - px(20);
+    dl->AddLine(ImVec2(right_x - px(10), at.y), ImVec2(right_x - px(10), at.y + h), g_pal->border);
+    ImGui::SetCursorScreenPos(ImVec2(right_x, at.y + px(6)));
+    ImGui::BeginChild("##theme-side", ImVec2(right_w, h - px(6)), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoBackground);
+    {
+        const ImVec2 pa = ImGui::GetCursorScreenPos();
+        const float ph = std::clamp(h - px(150), px(150), px(236));  // leaves room for the checks
+        draw_preview(s, pa, ImVec2(right_w - px(4), ph));
+        ImGui::Dummy(ImVec2(right_w - px(4), ph + px(8)));
+        ImGui::TextColored(v4(g_pal->dim), "%s", tr("theme_editor.simulate"));
+        simulate_choice(s, right_w - px(8));
+        const ImVec2 cp = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddText(s.fonts.ui_bold, fpx(11.5f), cp, g_pal->faint,
+                                            tr("theme_editor.checks"));
+        ImGui::Dummy(ImVec2(0, line_h(11.5f) + px(4)));
+        draw_checks(s, right_w - px(8));
+    }
+    ImGui::EndChild();
+}
+
+// The question to answer before saving or closing, when there is one; then Revert, the outcome of the
+// last save, Close and Save. Their keys (Ctrl+S, Esc) are read here too.
+void draw_editor_footer(App::State& s, ImVec2 at, float w, bool can_save) {
+    ImGui::SetCursorScreenPos(at);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, ImGui::GetCursorScreenPos().y - px(4)),
+                                        ImVec2(at.x + w, ImGui::GetCursorScreenPos().y - px(4)),
+                                        g_pal->border);
+    ImGui::Dummy(ImVec2(0, px(4)));
+    draw_confirm_bar(s);
+    const float row_y = ImGui::GetCursorScreenPos().y;
+    if (editor_button(s, trl("theme_editor.revert"), false, g_ed.dirty)) {
+        g_ed.file = g_ed.saved;
+        g_ed.dirty = false;
+        rebuild();
+    }
+    if (!g_ed.save_error.empty() || !g_ed.note.empty()) {
+        ImGui::SameLine(0, px(12));
+        ImGui::AlignTextToFramePadding();
+        if (!g_ed.save_error.empty())
+            ImGui::TextColored(v4(g_pal->needs_you), "%s", g_ed.save_error.c_str());
+        else
+            ImGui::TextColored(v4(g_pal->dim), "%s", g_ed.note.c_str());
+    }
+    const float w_cancel = settings_button_size(s, tr("common.close")).x + px(8);
+    const float w_save = settings_button_size(s, tr("common.save")).x + px(24);
+    const float x = at.x + w - w_save - px(8) - w_cancel;
+    ImGui::SetCursorScreenPos(ImVec2(x, row_y));
+    bool cancel =
+        editor_button(s, g_ed.dirty ? trl("common.cancel") : trl("common.close"), false, true, w_cancel);
+    ImGui::SetCursorScreenPos(ImVec2(x + w_cancel + px(8), row_y));
+    bool save = editor_button(s, trl("common.save"), true, can_save, w_save);
+    if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false) && can_save)
+        save = true;
+    // Esc closes (asking first when there are changes), unless a colour picker or a field has it.
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive() &&
+        ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+        cancel = true;
+    if (save)
+        try_save(s);
+    if (cancel) {
+        if (g_ed.dirty)
+            g_ed.confirm = Confirm::kDiscard;
+        else
+            close_editor(s);
+    }
 }
 }  // namespace
 
@@ -908,110 +1014,16 @@ void draw_theme_editor(App::State& s) {
         ImGui::EndPopup();
         return;
     }
-    // Name, and what it started from.
+    // Asked once, before the field takes this frame's typing: the row and Save go by the same answer.
     const std::string problem = th::name_problem(g_ed.name, builtin_ids());
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(v4(g_pal->dim), "%s", tr("common.name"));
-    ImGui::SameLine(0, px(8));
-    if (!problem.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Border, v4(g_pal->needs_you));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-    }
-    ImGui::SetNextItemWidth(px(240));
-    ImGui::InputText("##theme-name", g_ed.name, sizeof g_ed.name);
-    if (!problem.empty()) {
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
-    }
-    ImGui::SameLine(0, px(16));
-    ImGui::AlignTextToFramePadding();
-    const std::string based_on = g_ed.start_light ? trf("theme_editor.based_on_light", {g_ed.based_on})
-                                                  : trf("theme_editor.based_on_dark", {g_ed.based_on});
-    ImGui::TextColored(v4(g_pal->faint), "%s", based_on.c_str());
-    if (!problem.empty()) {
-        ImGui::SameLine(0, px(16));
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(v4(g_pal->needs_you), "%s", problem.c_str());
-    }
-    ImGui::Dummy(ImVec2(0, px(4)));
-    // Body: the colours on the left, the sample and the checks on the right.
+    draw_name_row(problem);
     const float footer_h = settings_button_size(s, tr("common.save")).y + px(24) +
                            (g_ed.confirm != Confirm::kNone ? settings_button_size(s, "Ok").y + px(20) : 0.0f);
     const float body_top = ImGui::GetCursorScreenPos().y;
     const float body_h = wp.y + size.y - px(16) - footer_h - body_top;
-    const float left_w = std::round(inner_w * 0.5f);
-    const ImVec2 body_a(wp.x + px(20), body_top);
-    dl->AddLine(ImVec2(body_a.x, body_top - px(2)), ImVec2(body_a.x + inner_w, body_top - px(2)),
-                g_pal->border);
-    ImGui::SetCursorScreenPos(body_a);
-    ImGui::BeginChild("##theme-rows", ImVec2(left_w, body_h), ImGuiChildFlags_None,
-                      ImGuiWindowFlags_NoBackground);
-    draw_rows(s);
-    ImGui::EndChild();
-    const float right_x = body_a.x + left_w + px(20);
-    const float right_w = inner_w - left_w - px(20);
-    dl->AddLine(ImVec2(right_x - px(10), body_top), ImVec2(right_x - px(10), body_top + body_h),
-                g_pal->border);
-    ImGui::SetCursorScreenPos(ImVec2(right_x, body_top + px(6)));
-    ImGui::BeginChild("##theme-side", ImVec2(right_w, body_h - px(6)), ImGuiChildFlags_None,
-                      ImGuiWindowFlags_NoBackground);
-    {
-        const ImVec2 pa = ImGui::GetCursorScreenPos();
-        const float ph = std::clamp(body_h - px(150), px(150), px(236));  // leaves room for the checks
-        draw_preview(s, pa, ImVec2(right_w - px(4), ph));
-        ImGui::Dummy(ImVec2(right_w - px(4), ph + px(8)));
-        ImGui::TextColored(v4(g_pal->dim), "%s", tr("theme_editor.simulate"));
-        simulate_choice(s, right_w - px(8));
-        const ImVec2 cp = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddText(s.fonts.ui_bold, fpx(11.5f), cp, g_pal->faint,
-                                            tr("theme_editor.checks"));
-        ImGui::Dummy(ImVec2(0, line_h(11.5f) + px(4)));
-        draw_checks(s, right_w - px(8));
-    }
-    ImGui::EndChild();
-    // Footer.
-    ImGui::SetCursorScreenPos(ImVec2(wp.x + px(20), wp.y + size.y - px(16) - footer_h + px(10)));
-    dl->AddLine(ImVec2(wp.x + px(20), ImGui::GetCursorScreenPos().y - px(4)),
-                ImVec2(wp.x + px(20) + inner_w, ImGui::GetCursorScreenPos().y - px(4)), g_pal->border);
-    ImGui::Dummy(ImVec2(0, px(4)));
-    draw_confirm_bar(s);
-    const float row_y = ImGui::GetCursorScreenPos().y;
-    if (editor_button(s, trl("theme_editor.revert"), false, g_ed.dirty)) {
-        g_ed.file = g_ed.saved;
-        g_ed.dirty = false;
-        rebuild();
-    }
-    if (!g_ed.save_error.empty() || !g_ed.note.empty()) {
-        ImGui::SameLine(0, px(12));
-        ImGui::AlignTextToFramePadding();
-        if (!g_ed.save_error.empty())
-            ImGui::TextColored(v4(g_pal->needs_you), "%s", g_ed.save_error.c_str());
-        else
-            ImGui::TextColored(v4(g_pal->dim), "%s", g_ed.note.c_str());
-    }
-    const float w_cancel = settings_button_size(s, tr("common.close")).x + px(8);
-    const float w_save = settings_button_size(s, tr("common.save")).x + px(24);
-    float x = wp.x + px(20) + inner_w - w_save - px(8) - w_cancel;
-    ImGui::SetCursorScreenPos(ImVec2(x, row_y));
-    bool cancel =
-        editor_button(s, g_ed.dirty ? trl("common.cancel") : trl("common.close"), false, true, w_cancel);
-    ImGui::SetCursorScreenPos(ImVec2(x + w_cancel + px(8), row_y));
-    const bool can_save = problem.empty();
-    bool save = editor_button(s, trl("common.save"), true, can_save, w_save);
-    if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false) && can_save)
-        save = true;
-    // Esc closes (asking first when there are changes), unless a colour picker or a field has it.
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive() &&
-        ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
-        cancel = true;
-    if (save)
-        try_save(s);
-    if (cancel) {
-        if (g_ed.dirty)
-            g_ed.confirm = Confirm::kDiscard;
-        else
-            close_editor(s);
-    }
+    draw_editor_body(s, ImVec2(wp.x + px(20), body_top), inner_w, body_h);
+    draw_editor_footer(s, ImVec2(wp.x + px(20), wp.y + size.y - px(16) - footer_h + px(10)), inner_w,
+                       problem.empty());
     ImGui::EndPopup();
 }
 

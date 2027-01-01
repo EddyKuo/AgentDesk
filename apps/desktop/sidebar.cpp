@@ -1,6 +1,7 @@
 // The sidebar: brand row, spaces list, agents list and footer.
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "app_internal.hpp"
+#include "agentdesk/ui/utf8.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -139,10 +140,7 @@ std::vector<SpaceRow> space_rows(App::State& s) {
     for (std::size_t i = 0; i < n; ++i) {
         const auto& sp = s.ws.spaces[i];
         const GitInfo g = space_git(s, sp);
-        std::string key = g.common_top;
-        for (auto& c : key)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        info[i] = {g.repo, g.repo && g.worktree, sp.machine + "|" + key};
+        info[i] = {g.repo, g.repo && g.worktree, sp.machine + "|" + platform::ascii_lower(g.common_top)};
     }
     std::vector<bool> tree;
     std::vector<int> order = ui::nest_worktrees(info, &tree);
@@ -668,11 +666,10 @@ std::string agent_detail(App::State& s, const std::string& id, const ui::Session
         if (c == ' ') {
             ++i;
         } else if (c >= 0x80) {
-            const std::size_t len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
             // Keep letters of other scripts (CJK starts at U+2E80: 3-byte lead >= 0xE2 0xBA).
             if (c >= 0xE3)
                 break;
-            i += len;
+            i += ui::char_len(title[i]);
         } else {
             break;
         }

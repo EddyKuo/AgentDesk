@@ -39,6 +39,7 @@
 #include "agentdesk/ui/updates.hpp"
 #include "agentdesk/ui/window_place.hpp"
 #include "app.hpp"
+#include "dev_options.hpp"
 #include "window_ops.hpp"
 
 namespace agentdesk::desktop {
@@ -325,6 +326,63 @@ void note_normal_rect(HWND hwnd) {
         g_normal_rect = {r.left, r.top, r.right - r.left, r.bottom - r.top};
 }
 
+// WM_NCCALCSIZE: the whole window is client area. A maximized window extends past the screen by the frame's
+// thickness, so it is brought back inside the monitor.
+void client_is_whole_window(HWND hwnd, NCCALCSIZE_PARAMS& p) {
+    if (::IsZoomed(hwnd) == FALSE)
+        return;
+    const UINT dpi = ::GetDpiForWindow(hwnd);
+    const int f =
+        ::GetSystemMetricsForDpi(SM_CXFRAME, dpi) + ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    p.rgrc[0].left += f;
+    p.rgrc[0].top += f;
+    p.rgrc[0].right -= f;
+    p.rgrc[0].bottom -= f;
+}
+
+// WM_NCHITTEST at `pt` (screen). Resize edges stay native (snap, Aero shake); everything else is ours.
+LRESULT hit_test(HWND hwnd, POINT pt) {
+    if (::IsZoomed(hwnd))
+        return HTCLIENT;
+    RECT wr{};
+    ::GetWindowRect(hwnd, &wr);
+    const int e = ::MulDiv(6, static_cast<int>(::GetDpiForWindow(hwnd)), 96);
+    const bool l = pt.x < wr.left + e, r = pt.x >= wr.right - e;
+    const bool t = pt.y < wr.top + e, b = pt.y >= wr.bottom - e;
+    if (t && l)
+        return HTTOPLEFT;
+    if (t && r)
+        return HTTOPRIGHT;
+    if (b && l)
+        return HTBOTTOMLEFT;
+    if (b && r)
+        return HTBOTTOMRIGHT;
+    if (l)
+        return HTLEFT;
+    if (r)
+        return HTRIGHT;
+    if (t)
+        return HTTOP;
+    if (b)
+        return HTBOTTOM;
+    return HTCLIENT;
+}
+
+// Files dropped from Explorer: the terminal under the pointer types their paths in.
+void take_dropped(HDROP drop) {
+    const UINT n = ::DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+    for (UINT i = 0; i < n; ++i) {
+        std::wstring path(::DragQueryFileW(drop, i, nullptr, 0), L'\0');
+        ::DragQueryFileW(drop, i, path.data(), static_cast<UINT>(path.size() + 1));
+        try {
+            if (!path.empty())
+                g_dropped.push_back(agentdesk::platform::win::to_utf8(path));
+        } catch (const std::exception&) {
+        }
+    }
+    ::DragFinish(drop);
+}
+
 LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     // The window's first messages come before there is an ImGui context.
     if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && ImGui::GetCurrentContext() != nullptr)
@@ -335,50 +393,14 @@ LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     switch (msg) {
         case WM_NCCALCSIZE:
             // No system title bar: the layout draws its own (window buttons in the tab bar).
-            // The whole window is client area; when maximized, keep it inside the
-            // monitor (a maximized window extends past the screen by the frame thickness).
             if (wparam == TRUE) {
-                auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);  // Win32 contract
-                if (::IsZoomed(hwnd)) {
-                    const UINT dpi = ::GetDpiForWindow(hwnd);
-                    const int f = ::GetSystemMetricsForDpi(SM_CXFRAME, dpi) +
-                                  ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                    p->rgrc[0].left += f;
-                    p->rgrc[0].top += f;
-                    p->rgrc[0].right -= f;
-                    p->rgrc[0].bottom -= f;
-                }
+                client_is_whole_window(hwnd,
+                                       *reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam));  // Win32 contract
                 return 0;
             }
             break;
-        case WM_NCHITTEST: {
-            // Resize edges stay native (snap, Aero shake); everything else is ours.
-            if (::IsZoomed(hwnd))
-                return HTCLIENT;
-            POINT pt{static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam))};
-            RECT wr{};
-            ::GetWindowRect(hwnd, &wr);
-            const int e = ::MulDiv(6, static_cast<int>(::GetDpiForWindow(hwnd)), 96);
-            const bool l = pt.x < wr.left + e, r = pt.x >= wr.right - e;
-            const bool t = pt.y < wr.top + e, b = pt.y >= wr.bottom - e;
-            if (t && l)
-                return HTTOPLEFT;
-            if (t && r)
-                return HTTOPRIGHT;
-            if (b && l)
-                return HTBOTTOMLEFT;
-            if (b && r)
-                return HTBOTTOMRIGHT;
-            if (l)
-                return HTLEFT;
-            if (r)
-                return HTRIGHT;
-            if (t)
-                return HTTOP;
-            if (b)
-                return HTBOTTOM;
-            return HTCLIENT;
-        }
+        case WM_NCHITTEST:
+            return hit_test(hwnd, {static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam))});
         case WM_MOVE:
             note_normal_rect(hwnd);
             return 0;
@@ -411,22 +433,9 @@ LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             if ((wparam & 0xfff0) == SC_KEYMENU)
                 return 0;  // Alt must reach the terminal
             break;
-        case WM_DROPFILES: {
-            // Files dropped from Explorer: the terminal under the pointer types their paths in.
-            auto* drop = reinterpret_cast<HDROP>(wparam);  // Win32 contract for this message
-            const UINT n = ::DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-            for (UINT i = 0; i < n; ++i) {
-                std::wstring path(::DragQueryFileW(drop, i, nullptr, 0), L'\0');
-                ::DragQueryFileW(drop, i, path.data(), static_cast<UINT>(path.size() + 1));
-                try {
-                    if (!path.empty())
-                        g_dropped.push_back(agentdesk::platform::win::to_utf8(path));
-                } catch (const std::exception&) {
-                }
-            }
-            ::DragFinish(drop);
+        case WM_DROPFILES:
+            take_dropped(reinterpret_cast<HDROP>(wparam));  // Win32 contract for this message
             return 0;
-        }
         case WM_CLOSE:
             g_close_requested = true;  // window X = detach; the app decides (first-run notice)
             return 0;
@@ -490,61 +499,26 @@ LONG WINAPI write_crash_report(EXCEPTION_POINTERS* ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// Developer options (automated checks): --start <profile id> [--exit-after-ms N] [--report file]
-// [--pipe NAME]
-struct DevOptions {
-    std::string start_profile;
-    long long exit_after_ms = 0;
-    std::filesystem::path report;
-    std::string pipe;
-    std::vector<std::string> run;
-    std::string input;
-    std::string language;  // --lang <code>: this run's interface language
-};
-
-DevOptions parse_dev_options() {
-    DevOptions o;
+// The command line in UTF-8, without the program's own name. Text that is not valid comes out empty.
+std::vector<std::string> command_line() {
+    std::vector<std::string> out;
     int argc = 0;
     LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
     for (int i = 1; argv != nullptr && i < argc; ++i) {
-        const std::wstring a = argv[i];
-        if (a == L"--start" && i + 1 < argc)
-            o.start_profile = win::to_utf8(argv[++i]);
-        else if (a == L"--exit-after-ms" && i + 1 < argc)
-            o.exit_after_ms = std::stoll(argv[++i]);
-        else if (a == L"--report" && i + 1 < argc)
-            o.report = argv[++i];
-        else if (a == L"--pipe" && i + 1 < argc)
-            o.pipe = win::to_utf8(argv[++i]);
-        else if (a == L"--lang" && i + 1 < argc)
-            o.language = win::to_utf8(argv[++i]);
-        else if (a == L"--input" && i + 1 < argc)
-            o.input = win::to_utf8(argv[++i]);
-        else if (a == L"--run" && i + 1 < argc) {
-            std::string all = win::to_utf8(argv[++i]);
-            for (std::size_t p = 0; p <= all.size();) {
-                const auto q = all.find(';', p);
-                const std::string c = all.substr(p, q == std::string::npos ? std::string::npos : q - p);
-                if (!c.empty())
-                    o.run.push_back(c);
-                if (q == std::string::npos)
-                    break;
-                p = q + 1;
-            }
+        try {
+            out.push_back(win::to_utf8(argv[i]));
+        } catch (const std::exception&) {
+            out.emplace_back();
         }
     }
     ::LocalFree(argv);
-    return o;
+    return out;
 }
 
 // `agent-ui --version` prints "agent-ui <version>" on the stdout it was given, before any window:
 // the updater asks a downloaded copy this way. True when that was the request.
-bool answered_version() {
-    int argc = 0;
-    LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
-    const bool version = argv != nullptr && argc == 2 && std::wstring(argv[1]) == L"--version";
-    ::LocalFree(argv);
-    if (!version)
+bool answered_version(const std::vector<std::string>& args) {
+    if (args != std::vector<std::string>{"--version"})
         return false;
     const std::string line = std::string("agent-ui ") + AGENTDESK_VERSION_STRING + "\n";
     DWORD written = 0;
@@ -602,7 +576,7 @@ void save_place(HWND hwnd) {
                 place::capture(g_normal_rect, maximized, place::monitor_for(g_normal_rect, monitors)));
 }
 
-agentdesk::desktop::AppConfig app_config(const DevOptions& dev, HWND hwnd) {
+agentdesk::desktop::AppConfig app_config(const agentdesk::desktop::DevOptions& dev, HWND hwnd) {
     agentdesk::desktop::AppConfig cfg;
     cfg.window = hwnd;
     cfg.wake = [] { ::SetEvent(g_wake); };
@@ -631,24 +605,11 @@ void sync_reserved_hook(const agentdesk::desktop::App& app, HINSTANCE instance, 
     }
 }
 
-}  // namespace
+const wchar_t* const kWindowClass = L"AgentDeskUi";
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
-    if (answered_version())
-        return 0;
-    ::SetUnhandledExceptionFilter(write_crash_report);
-    configure_updates();
-    // Leave the install folder, put a waiting update in place (that starts the new copy and this
-    // one ends), then start the clock for telemetry.
-    ui::updates::leave_install_folder();
-    agentdesk::desktop::apply_saved_update_mode();
-    if (ui::updates::apply_on_startup())
-        return 0;
-    ui::telemetry::clock();
-    const DevOptions dev = parse_dev_options();
-    g_wake = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    WNDCLASSEXW wc{sizeof(wc), CS_CLASSDC, wnd_proc,       0,      0, instance, nullptr, nullptr,
-                   nullptr,    nullptr,    L"AgentDeskUi", nullptr};
+void register_window_class(HINSTANCE instance) {
+    WNDCLASSEXW wc{sizeof(wc), CS_CLASSDC, wnd_proc,     0,      0, instance, nullptr, nullptr,
+                   nullptr,    nullptr,    kWindowClass, nullptr};
     // The taskbar, Alt+Tab and title icon (agent-ui.rc), each drawn for the size it is shown in. Not
     // LR_SHARED: that returns the first one loaded, whatever its size. They live as long as the window.
     const auto icon = [instance](int cx, int cy) {
@@ -658,126 +619,125 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wc.hIcon = icon(SM_CXICON, SM_CYICON);
     wc.hIconSm = icon(SM_CXSMICON, SM_CYSMICON);
     ::RegisterClassExW(&wc);
-    const bool automated = dev.exit_after_ms > 0;
-    const ui::window_place::Place place = start_place(automated);
-    const auto& pr = place.rect;
-    // Translucency is set up with the window (see create_swap_chain). No redirection surface then:
-    // the composition swap chain is all the window shows, so a translucent frame lets the desktop
-    // through instead of black.
-    const bool glass = agentdesk::desktop::saved_translucent();
-    const DWORD ex_style = glass ? WS_EX_NOREDIRECTIONBITMAP : 0;
-    HWND hwnd = ::CreateWindowExW(ex_style, wc.lpszClassName, L"AgentDesk", WS_OVERLAPPEDWINDOW, pr.x, pr.y,
-                                  pr.w, pr.h, nullptr, nullptr, instance, nullptr);
-    g_normal_rect = pr;
-    g_main_hwnd = hwnd;
-    HHOOK reserved_hook = nullptr;  // see sync_reserved_hook
-    if (!create_device(hwnd, glass)) {
-        destroy_device();
-        ::UnregisterClassW(wc.lpszClassName, instance);
-        ::MessageBoxW(nullptr, L"Direct3D 11 is not available", L"AgentDesk", MB_ICONERROR);
-        return 1;
+}
+
+// What the window asked for since the last frame: translucency, a new size, a new DPI.
+void catch_up(HWND hwnd, agentdesk::desktop::App& app) {
+    if (const bool want = g_gfx.composition && agentdesk::desktop::window_translucent_wanted();
+        want != g_gfx.translucent) {
+        set_window_blur(hwnd, want);
+        g_gfx.translucent = want;
     }
-    use_custom_frame(hwnd);
-    ::DragAcceptFiles(hwnd, TRUE);
-    ::ShowWindow(hwnd, place.maximized ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT);
-    ::UpdateWindow(hwnd);
+    if (g_gfx.pending_w != 0 && g_gfx.pending_h != 0) {
+        release_rtv();
+        g_gfx.swap->ResizeBuffers(0, g_gfx.pending_w, g_gfx.pending_h, DXGI_FORMAT_UNKNOWN, 0);
+        g_gfx.pending_w = g_gfx.pending_h = 0;
+        create_rtv();
+    }
+    if (g_pending_dpi > 0.0f) {
+        app.apply_scale(g_pending_dpi);
+        g_pending_dpi = 0.0f;
+    }
+}
 
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr;  // layout lives in agent-host (ui.state), settings in ui.json
-    ui::adapter::disable_nav_windowing();
-    ImGui_ImplWin32_Init(hwnd);
-    bool dx11_backend = ImGui_ImplDX11_Init(g_gfx.device, g_gfx.context);
+// Clears the back buffer and draws ImGui's frame on it.
+void render() {
+    const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+    // Translucent: start from nothing, so what the app draws (with ImGui's blending, which
+    // leaves premultiplied colour over transparent black) is all that covers the blur.
+    const float clear[4] = {g_gfx.translucent ? 0.0f : bg.x, g_gfx.translucent ? 0.0f : bg.y,
+                            g_gfx.translucent ? 0.0f : bg.z, g_gfx.translucent ? 0.0f : 1.0f};
+    // The colour DWM fills the uncovered strip with while the window grows (DXGI_SCALING_NONE).
+    if (const DXGI_RGBA fill{bg.x, bg.y, bg.z, 1.0f};
+        !g_gfx.composition &&
+        (fill.r != g_gfx.fill.r || fill.g != g_gfx.fill.g || fill.b != g_gfx.fill.b || !g_gfx.fill_set)) {
+        g_gfx.swap->SetBackgroundColor(&fill);
+        g_gfx.fill = fill;
+        g_gfx.fill_set = true;
+    }
+    g_gfx.context->OMSetRenderTargets(1, &g_gfx.rtv, nullptr);
+    g_gfx.context->ClearRenderTargetView(g_gfx.rtv, clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+}
 
-    ui::HostClientOptions hopts;
-    hopts.host_exe = ipc::sibling_executable("agent-host");
-    hopts.pipe_name = dev.pipe.empty() ? ipc::default_pipe_name() : dev.pipe;
-    ui::updates::set_pipe(dev.pipe);  // agent-host's update goes to the host this window uses
-    hopts.wake = [] { ::SetEvent(g_wake); };
-    agentdesk::desktop::App app(app_config(dev, hwnd), std::make_unique<ui::HostClient>(hopts));
-    app.load_fonts();
-    app.apply_scale(ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd));
+// The graphics device is gone (driver update, GPU reset): makes another one. False when that failed.
+bool replace_device(HWND hwnd, bool glass) {
+    ImGui_ImplDX11_Shutdown();
+    destroy_device();
+    return create_device(hwnd, glass) && ImGui_ImplDX11_Init(g_gfx.device, g_gfx.context);
+}
 
-    const auto launched = Clock::now();
+// One frame at the window's current size. False when the device was lost and could not be made again: the
+// ImGui backend is shut down then.
+bool draw_frame(HWND hwnd, bool glass, agentdesk::desktop::App& app) {
+    g_drawing = true;
+    catch_up(hwnd, app);
+    ImGui_ImplDX11_NewFrame();
+    release_stuck_keys();
+    ImGui_ImplWin32_NewFrame();
+    app.before_new_frame();  // --input keeps its mouse position over the backend's
+    ImGui::NewFrame();
+    app.frame();
+    ImGui::Render();
+    render();
+    const HRESULT hr = g_gfx.swap->Present(1, 0);
+    g_gfx.occluded = hr == DXGI_STATUS_OCCLUDED;
+    const bool lost = hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET;
+    const bool ok = !lost || replace_device(hwnd, glass);
+    g_drawing = false;
+    return ok;
+}
+
+// What the window procedure and the keyboard hook left for the app since the last turn.
+void pass_on_events(agentdesk::desktop::App& app) {
+    if (g_close_requested.exchange(false))
+        app.on_close_requested();
+    if (const int f = g_focus_change.exchange(-1); f >= 0)
+        app.on_focus_changed(f == 1);
+    if (const int r = g_reserved_chord.exchange(0); r != 0)  // the bound command, as its window chord
+        app.run_chord(r == 2 ? (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Escape)
+                             : (ImGuiMod_Ctrl | ImGuiKey_Escape));
+    if (!g_dropped.empty())
+        app.on_files_dropped(std::exchange(g_dropped, {}));
+}
+
+// Sleeps until input, an IPC wake-up or `timeout`, then handles the window's messages. False on WM_QUIT.
+bool wait_for_events(ui::FramePacer& pacer, DWORD timeout) {
+    const DWORD r = ::MsgWaitForMultipleObjectsEx(1, &g_wake, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    if (r == WAIT_OBJECT_0)
+        pacer.woken();
+    else if (r == WAIT_TIMEOUT)
+        pacer.timed_out();
     bool running = true;
-    bool exit_now = false;
-    ui::FramePacer pacer;
+    MSG msg;
+    while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+        if (msg.message == WM_QUIT)
+            running = false;
+        pacer.input();
+    }
+    return running;
+}
+
+// The main loop, until the app or Windows ends it. `hook`: see sync_reserved_hook. Returns whether the ImGui
+// DX11 backend is still up (a lost device that could not be made again has shut it down).
+bool run_loop(HWND hwnd, HINSTANCE instance, bool glass, long long exit_after_ms,
+              agentdesk::desktop::App& app, HHOOK& hook) {
+    const bool automated = exit_after_ms > 0;
+    const auto launched = Clock::now();
     auto last_tick = Clock::time_point{};
-    // One frame at the window's current size. A lost device whose re-creation fails ends the
-    // loop (running = false).
-    auto draw_frame = [&] {
-        g_drawing = true;
-        if (const bool want = g_gfx.composition && agentdesk::desktop::window_translucent_wanted();
-            want != g_gfx.translucent) {
-            set_window_blur(hwnd, want);
-            g_gfx.translucent = want;
-        }
-        if (g_gfx.pending_w != 0 && g_gfx.pending_h != 0) {
-            release_rtv();
-            g_gfx.swap->ResizeBuffers(0, g_gfx.pending_w, g_gfx.pending_h, DXGI_FORMAT_UNKNOWN, 0);
-            g_gfx.pending_w = g_gfx.pending_h = 0;
-            create_rtv();
-        }
-        if (g_pending_dpi > 0.0f) {
-            app.apply_scale(g_pending_dpi);
-            g_pending_dpi = 0.0f;
-        }
-
-        ImGui_ImplDX11_NewFrame();
-        release_stuck_keys();
-        ImGui_ImplWin32_NewFrame();
-        app.before_new_frame();  // --input keeps its mouse position over the backend's
-        ImGui::NewFrame();
-        app.frame();
-        ImGui::Render();
-        const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
-        // Translucent: start from nothing, so what the app draws (with ImGui's blending, which
-        // leaves premultiplied colour over transparent black) is all that covers the blur.
-        const float clear[4] = {g_gfx.translucent ? 0.0f : bg.x, g_gfx.translucent ? 0.0f : bg.y,
-                                g_gfx.translucent ? 0.0f : bg.z, g_gfx.translucent ? 0.0f : 1.0f};
-        // The colour DWM fills the uncovered strip with while the window grows (DXGI_SCALING_NONE).
-        if (const DXGI_RGBA fill{bg.x, bg.y, bg.z, 1.0f};
-            !g_gfx.composition &&
-            (fill.r != g_gfx.fill.r || fill.g != g_gfx.fill.g || fill.b != g_gfx.fill.b || !g_gfx.fill_set)) {
-            g_gfx.swap->SetBackgroundColor(&fill);
-            g_gfx.fill = fill;
-            g_gfx.fill_set = true;
-        }
-        g_gfx.context->OMSetRenderTargets(1, &g_gfx.rtv, nullptr);
-        g_gfx.context->ClearRenderTargetView(g_gfx.rtv, clear);
-        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-
-        const HRESULT hr = g_gfx.swap->Present(1, 0);
-        g_gfx.occluded = hr == DXGI_STATUS_OCCLUDED;
-        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-            ImGui_ImplDX11_Shutdown();
-            dx11_backend = false;
-            destroy_device();
-            if (!create_device(hwnd, glass) ||
-                !(dx11_backend = ImGui_ImplDX11_Init(g_gfx.device, g_gfx.context)))
-                running = false;
-        }
-        g_drawing = false;
-    };
+    ui::FramePacer pacer;
+    bool drawing = true;  // the device works
     g_draw_now = [&] {
-        if (running && dx11_backend)
-            draw_frame();
+        if (drawing)
+            drawing = draw_frame(hwnd, glass, app);
     };
-    while (running) {
-        if (dev.exit_after_ms > 0 && Clock::now() - launched > std::chrono::milliseconds(dev.exit_after_ms))
-            exit_now = true;
-        if (g_close_requested.exchange(false))
-            app.on_close_requested();
-        if (const int f = g_focus_change.exchange(-1); f >= 0)
-            app.on_focus_changed(f == 1);
-        sync_reserved_hook(app, instance, reserved_hook);
-        if (const int r = g_reserved_chord.exchange(0); r != 0)  // the bound command, as its window chord
-            app.run_chord(r == 2 ? (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Escape)
-                                 : (ImGuiMod_Ctrl | ImGuiKey_Escape));
-        if (!g_dropped.empty())
-            app.on_files_dropped(std::exchange(g_dropped, {}));
-        if (exit_now || app.exit_requested())
+    while (drawing) {
+        sync_reserved_hook(app, instance, hook);
+        pass_on_events(app);
+        if (app.exit_requested() ||
+            (automated && Clock::now() - launched > std::chrono::milliseconds(exit_after_ms)))
             break;
 
         // Minimized, or on another virtual desktop: a composition swap chain does not report it as
@@ -790,22 +750,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             static_cast<DWORD>(std::min<long long>(pacer.wait_ms(away ? 250 : app.next_wakeup_ms()), 1000));
         if (g_gfx.occluded || away)  // nothing is drawn: the non-drawing work needs no tighter cadence
             timeout = std::max<DWORD>(timeout, 100);
-        if (dev.exit_after_ms > 0)
+        if (automated)
             timeout = std::min<DWORD>(timeout, 100);
-        const DWORD r = ::MsgWaitForMultipleObjectsEx(1, &g_wake, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (r == WAIT_OBJECT_0)
-            pacer.woken();
-        else if (r == WAIT_TIMEOUT)
-            pacer.timed_out();
-        MSG msg;
-        while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            ::TranslateMessage(&msg);
-            ::DispatchMessageW(&msg);
-            if (msg.message == WM_QUIT)
-                running = false;
-            pacer.input();
-        }
-        if (!running)
+        if (!wait_for_events(pacer, timeout) || !drawing)
             break;
         // Sessions, attention (sounds, toasts, taskbar flash), mods and persistence run on every
         // wake, drawn or not: minimized or locked is exactly when an alert matters. Occluded,
@@ -823,12 +770,74 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             continue;
         }
         g_gfx.occluded = false;
-        draw_frame();
-        if (!running)
-            break;
-        pacer.drew(ui::adapter::input_pending());  // a burst of keys: the rest must not wait
+        drawing = draw_frame(hwnd, glass, app);
+        if (drawing)
+            pacer.drew(ui::adapter::input_pending());  // a burst of keys: the rest must not wait
     }
     g_draw_now = nullptr;
+    return drawing;
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    const auto args = command_line();
+    if (answered_version(args))
+        return 0;
+    ::SetUnhandledExceptionFilter(write_crash_report);
+    configure_updates();
+    // Leave the install folder, put a waiting update in place (that starts the new copy and this
+    // one ends), then start the clock for telemetry.
+    ui::updates::leave_install_folder();
+    agentdesk::desktop::apply_saved_update_mode();
+    if (ui::updates::apply_on_startup())
+        return 0;
+    ui::telemetry::clock();
+    const auto dev = agentdesk::desktop::parse_dev_options(args);
+    g_wake = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    register_window_class(instance);
+    const bool automated = dev.exit_after_ms > 0;
+    const ui::window_place::Place place = start_place(automated);
+    const auto& pr = place.rect;
+    // Translucency is set up with the window (see create_swap_chain). No redirection surface then:
+    // the composition swap chain is all the window shows, so a translucent frame lets the desktop
+    // through instead of black.
+    const bool glass = agentdesk::desktop::saved_translucent();
+    const DWORD ex_style = glass ? WS_EX_NOREDIRECTIONBITMAP : 0;
+    HWND hwnd = ::CreateWindowExW(ex_style, kWindowClass, L"AgentDesk", WS_OVERLAPPEDWINDOW, pr.x, pr.y, pr.w,
+                                  pr.h, nullptr, nullptr, instance, nullptr);
+    g_normal_rect = pr;
+    g_main_hwnd = hwnd;
+    if (!create_device(hwnd, glass)) {
+        destroy_device();
+        ::UnregisterClassW(kWindowClass, instance);
+        ::MessageBoxW(nullptr, L"Direct3D 11 is not available", L"AgentDesk", MB_ICONERROR);
+        return 1;
+    }
+    use_custom_frame(hwnd);
+    ::DragAcceptFiles(hwnd, TRUE);
+    ::ShowWindow(hwnd, place.maximized ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT);
+    ::UpdateWindow(hwnd);
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;  // layout lives in agent-host (ui.state), settings in ui.json
+    ui::adapter::disable_nav_windowing();
+    ImGui_ImplWin32_Init(hwnd);
+    ImGui_ImplDX11_Init(g_gfx.device, g_gfx.context);
+
+    ui::HostClientOptions hopts;
+    hopts.host_exe = ipc::sibling_executable("agent-host");
+    hopts.pipe_name = dev.pipe.empty() ? ipc::default_pipe_name() : dev.pipe;
+    ui::updates::set_pipe(dev.pipe);  // agent-host's update goes to the host this window uses
+    hopts.wake = [] { ::SetEvent(g_wake); };
+    agentdesk::desktop::App app(app_config(dev, hwnd), std::make_unique<ui::HostClient>(hopts));
+    app.load_fonts();
+    app.apply_scale(ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd));
+
+    HHOOK reserved_hook = nullptr;
+    const bool dx11_backend = run_loop(hwnd, instance, glass, dev.exit_after_ms, app, reserved_hook);
     if (!automated)
         save_place(hwnd);
 
@@ -844,7 +853,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         ::UnhookWindowsHookEx(reserved_hook);
     g_main_hwnd = nullptr;
     ::DestroyWindow(hwnd);
-    ::UnregisterClassW(wc.lpszClassName, instance);
+    ::UnregisterClassW(kWindowClass, instance);
     // g_wake stays open: `app` (and its IPC threads, which may still signal it) is destroyed only
     // after this return; Windows closes the handle when the process ends.
     return 0;

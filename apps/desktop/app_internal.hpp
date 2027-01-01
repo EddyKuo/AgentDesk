@@ -37,6 +37,7 @@
 #include <imgui.h>
 
 #include "agentdesk/platform/crt.hpp"
+#include "agentdesk/platform/file_bytes.hpp"
 #include "agentdesk/platform/system.hpp"
 #include "desktop_os.hpp"
 
@@ -136,6 +137,8 @@ extern float g_scale;
 float px(float v);
 ImVec4 v4(ImU32 c);
 ImU32 alpha(ImU32 c, int a);
+bool palette_exists(const std::string& id);
+// The palette of that id, or the first one (Midnight) when there is none.
 const Palette* palette_by_id(const std::string& id);
 bool system_light();
 const Palette* effective_palette(const std::string& appearance, const std::string& dark, const std::string& light,
@@ -280,7 +283,7 @@ Settings load_settings();
 float ui_text_factor(const Settings& s);
 float ui_scale(const Settings& s);
 extern std::string g_settings_problem;
-std::string read_text_file(const std::filesystem::path& p, bool* ok = nullptr);
+using platform::read_file;
 void save_settings(const Settings& s);
 
 // ------------------------------------------------------------ layouts.cpp
@@ -658,7 +661,6 @@ public:
     }
 
 private:
-    static std::string lower(std::string s);
     static constexpr std::size_t kPerFolder = 500;
     static constexpr std::size_t kTotal = 5000;
 
@@ -1507,6 +1509,8 @@ std::optional<lay::Node> mac_layout_tree(const App::State& s, const lay::Node& t
 // The wallpaper, the window's shadow and the empty-desktop hint, under the layout's backgrounds.
 void draw_mac_backdrop(App::State& s, const lay::Node& tree);
 void draw_mac_menubar(App::State& s, ImVec2 pos, float w, float h);
+// What a menu bar's menus list: the layouts, the shown one and the shown space's tabs (also Classic's).
+ui::mac::MenuContext menu_bar_context(App::State& s);
 void draw_mac_window_title(App::State& s, ImVec2 pos, float w, float h);
 void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h);
 void draw_terminals_pane_header(App::State& s, const std::string& id, const ui::SessionView& v, ImVec2 pos,
@@ -1717,6 +1721,11 @@ void draw_stage_overlay(App::State& s);
 // The last `lines` lines of a terminal's screen for a thumbnail (cached; display only, never read
 // for its state).
 const App::State::ScreenTail& screen_tail_of(App::State& s, const std::string& id, int lines);
+// The colour of one piece of those lines in the shown theme.
+ImU32 tail_color(const ui::mission::TailSegment& seg);
+// The rows every agent's right-click menu ends with (Stage's thumbnails, Garden's creatures): Peek,
+// Rename, Close pane.
+void agent_menu_rows(App::State& s, const std::string& id);
 // Stage's rows in Settings > Look.
 bool look_stage_options(App::State& s);
 

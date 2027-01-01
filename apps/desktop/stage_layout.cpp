@@ -148,14 +148,6 @@ void notice_swap(App::State& s) {
     g.history.push(on);
 }
 
-ImU32 tail_color(const mui::TailSegment& seg) {
-    if (seg.default_fg)
-        return g_pal->term_fg;
-    if (seg.ansi >= 0 && seg.ansi < 16 && g_pal->ansi != nullptr)
-        return (*g_pal->ansi)[static_cast<std::size_t>(seg.ansi)];
-    return IM_COL32((seg.rgb >> 16) & 0xFF, (seg.rgb >> 8) & 0xFF, seg.rgb & 0xFF, 255);
-}
-
 ImU32 state_color(Attention a) {
     switch (a) {
         case Attention::kBlocked:
@@ -252,21 +244,9 @@ void draw_thumb_menu(App::State& s, const std::string& id) {
     if (!begin_menu("##thumbctx"))
         return;
     menu_keys();
-    const bool has_pane = s.ws.find(id).space >= 0;
     if (menu_row(s, ui::icon::kZoom, trl("stage.menu.show")))
         run_command(s, "stage.show:" + id);
-    if (menu_row(s, ui::icon::kSearch, trl("common.peek")))
-        run_command(s, "agent.peek:" + id);
-    if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("pane.rename"), has_pane)) {
-        s.ws.focus(id);
-        run_command(s, "pane.rename");
-    }
-    menu_separator();
-    if (menu_row(s, ui::icon::kClose, trl("common.close_pane"), s.keymap.chord_for("pane.close"),
-                 has_pane)) {
-        s.ws.focus(id);
-        run_command(s, "pane.close");
-    }
+    agent_menu_rows(s, id);
     ImGui::EndPopup();
 }
 
@@ -725,6 +705,29 @@ void draw_stage_empty(App::State& s, ImVec2 pos, ImVec2 size) {
                      with_chord(s, tr("common.start_a_program_2"), "agent.new"), "agent.new");
 }
 }  // namespace
+
+void agent_menu_rows(App::State& s, const std::string& id) {
+    const bool has_pane = s.ws.find(id).space >= 0;
+    if (menu_row(s, ui::icon::kSearch, trl("common.peek")))
+        run_command(s, "agent.peek:" + id);
+    if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("pane.rename"), has_pane)) {
+        s.ws.focus(id);
+        run_command(s, "pane.rename");
+    }
+    menu_separator();
+    if (menu_row(s, ui::icon::kClose, trl("common.close_pane"), s.keymap.chord_for("pane.close"), has_pane)) {
+        s.ws.focus(id);
+        run_command(s, "pane.close");
+    }
+}
+
+ImU32 tail_color(const mui::TailSegment& seg) {
+    if (seg.default_fg)
+        return g_pal->term_fg;
+    if (seg.ansi >= 0 && seg.ansi < 16 && g_pal->ansi != nullptr)
+        return (*g_pal->ansi)[static_cast<std::size_t>(seg.ansi)];
+    return IM_COL32((seg.rgb >> 16) & 0xFF, (seg.rgb >> 8) & 0xFF, seg.rgb & 0xFF, 255);
+}
 
 const App::State::ScreenTail& screen_tail_of(App::State& s, const std::string& id, int lines) {
     auto& c = s.screen_tails[id];

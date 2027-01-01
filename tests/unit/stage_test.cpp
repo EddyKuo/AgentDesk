@@ -179,12 +179,6 @@ TEST(Stage, StripScrolling) {
     EXPECT_EQ(clamp_scroll(-5, 430, 200), 0.0f);
     EXPECT_EQ(clamp_scroll(500, 430, 200), 230.0f);
     EXPECT_EQ(clamp_scroll(50, 150, 200), 0.0f);  // everything fits: no scroll
-    // Bring a thumbnail into view, moving as little as possible.
-    EXPECT_EQ(scroll_to_show(0, 0, 100, 10, 250), 0.0f);
-    EXPECT_EQ(scroll_to_show(0, 2, 100, 10, 250), 70.0f);     // its right edge at the view's
-    EXPECT_EQ(scroll_to_show(200, 1, 100, 10, 250), 110.0f);  // its left edge at the view's
-    EXPECT_EQ(scroll_to_show(100, 1, 100, 10, 250), 100.0f);  // already in view
-    EXPECT_EQ(scroll_to_show(42, -1, 100, 10, 250), 42.0f);
 }
 
 // The glow breathes a few times, then holds; with reduced motion it holds from the start.

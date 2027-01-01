@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <sstream>
 
+#include "agentdesk/platform/text.hpp"
+
 namespace agentdesk::ui {
 
 void MenuNav::open() {
@@ -57,18 +59,11 @@ PickerPlan plan_picker(const std::vector<PickerSpace>& spaces, bool filtering, b
 }
 
 namespace {
-std::string lower(std::string_view text) {
-    std::string out(text);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
 }  // namespace
 
 std::vector<std::string> picker_words(std::string_view typed) {
     std::vector<std::string> words;
-    std::istringstream in(lower(typed));
+    std::istringstream in(platform::ascii_lower(typed));
     for (std::string word; in >> word;)
         words.push_back(word);
     return words;
@@ -76,13 +71,13 @@ std::vector<std::string> picker_words(std::string_view typed) {
 
 std::optional<std::string> match_picker(const std::vector<std::string>& words, const std::string& visible,
                                         const std::vector<std::string>& names) {
-    const std::string text = lower(visible);
+    const std::string text = platform::ascii_lower(visible);
     std::vector<std::string> hidden;
     for (const auto& word : words) {
         if (text.find(word) != std::string::npos)
             continue;
         const auto it = std::find_if(names.begin(), names.end(), [&](const std::string& name) {
-            return lower(name).find(word) != std::string::npos;
+            return platform::ascii_lower(name).find(word) != std::string::npos;
         });
         if (it == names.end())
             return std::nullopt;

@@ -3,6 +3,7 @@
 // Portions adapted from herdr-app (Apache-2.0) and modified; see THIRD_PARTY_NOTICES.md.
 #include "overlay_kit.hpp"
 #include "float_window.hpp"
+#include "agentdesk/ui/utf8.hpp"
 
 namespace agentdesk::desktop {
 namespace detail {
@@ -119,7 +120,7 @@ float key_chips(App::State& s, ImDrawList* dl, float right, float cy, const std:
         parts.push_back(cur);
     float x = right;
     for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
-        const std::string k = ascii_lower(*it);
+        const std::string k = platform::ascii_lower(*it);
         const ImVec2 t = s.fonts.ui->CalcTextSizeA(fpx(10.5f), FLT_MAX, 0, k.c_str());
         const float w = t.x + px(10);
         x -= w;
@@ -473,24 +474,16 @@ bool palette_entry_row(App::State& s, ImDrawList* d, const PaletteEntry& e, int 
     // The title one UTF-8 character at a time, each in its own font and colour.
     float x = a.x + px(10);
     for (std::size_t i = 0; i < e.title.size();) {
-        std::size_t len = 1;
-        const unsigned char c = static_cast<unsigned char>(e.title[i]);
-        if (c >= 0xF0)
-            len = 4;
-        else if (c >= 0xE0)
-            len = 3;
-        else if (c >= 0xC0)
-            len = 2;
         const bool hit = std::find(e.hits.begin(), e.hits.end(), static_cast<int>(i)) != e.hits.end();
         ImFont* f = hit ? s.fonts.ui_bold : s.fonts.ui;
-        const char* b = e.title.c_str() + i;
+        const std::string_view one = ui::next_char(e.title, i);
+        const char* end = one.data() + one.size();
         d->AddText(f, fpx(12.8f), ImVec2(x, cy - fpx(12.8f) * 0.6f),
                    hit   ? g_pal->focus
                    : sel ? g_pal->text
                          : muted,
-                   b, b + len);
-        x += f->CalcTextSizeA(fpx(12.8f), FLT_MAX, 0, b, b + len).x;
-        i += len;
+                   one.data(), end);
+        x += f->CalcTextSizeA(fpx(12.8f), FLT_MAX, 0, one.data(), end).x;
     }
     float right = a.x + rw - px(10);
     right -= key_chips(s, d, right, cy, e.chord);
@@ -933,7 +926,7 @@ void picker_select(App::State& s, const std::vector<PickerRow>& rows, const std:
 void draw_picker(App::State& s) {
     if (!s.show_picker)
         return;
-    const std::string q = ascii_lower(s.picker_buf);
+    const std::string q = platform::ascii_lower(s.picker_buf);
     const std::vector<PickerRow> rows = picker_rows(s, q);
     picker_select(s, rows, q);
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1066,9 +1059,9 @@ void draw_help(App::State& s) {
     static std::filesystem::file_time_type listed_at{};
     if (ImGui::IsWindowAppearing() || listed_at != s.keys_mtime) {
         listed_at = s.keys_mtime;
-        listed = ui::Keymap::listing(Json::parse(read_text_file(data_dir() / L"keys.json"), nullptr, false));
+        listed = ui::Keymap::listing(Json::parse(read_file(data_dir() / L"keys.json"), nullptr, false));
     }
-    const std::string f = ascii_lower(s.help_buf);
+    const std::string f = platform::ascii_lower(s.help_buf);
     ImGui::Dummy(ImVec2(0, px(4)));
     ImGui::BeginChild("##keys", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, px(2)));  // rows 2 px apart

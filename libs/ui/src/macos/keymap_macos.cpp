@@ -124,20 +124,8 @@ std::string modifier_text(ImGuiKeyChord chord) {
     return out;
 }
 
-// cmd-1..9 select tabs and ctrl-1..9 spaces.
 std::vector<Binding> default_bindings() {
-    std::vector<Binding> out;
-    for (const auto& [chord, cmd] : kGlobalMac)
-        out.push_back({"global", chord, cmd});
-    for (int i = 1; i <= 9; ++i) {
-        out.push_back({"global", "cmd-" + std::to_string(i), "tab.select:" + std::to_string(i)});
-        out.push_back({"global", "ctrl-" + std::to_string(i), "space.select:" + std::to_string(i)});
-    }
-    for (const auto& [chord, cmd] : kTerminalMac)
-        out.push_back({"terminal", chord, cmd});
-    for (const auto& d : kLayoutMac)
-        out.push_back({d.section, d.chord, d.command});
-    return out;
+    return bindings_of(kGlobalMac, kTerminalMac, kLayoutMac, "cmd", "ctrl");
 }
 
 }  // namespace agentdesk::ui::keymap_os

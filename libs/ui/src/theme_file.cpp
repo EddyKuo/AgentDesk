@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "agentdesk/platform/text.hpp"
 #include "agentdesk/ui/i18n.hpp"
 
 namespace agentdesk::ui::theme {
@@ -246,9 +247,7 @@ std::string name_problem(const std::string& name, const std::vector<std::string>
     for (const char* r : kReserved)
         if (upper == r)
             return i18n::tr("theme_editor.name.reserved");
-    std::string lower;
-    for (const char c : name)
-        lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string lower = platform::ascii_lower(name);
     if (std::find(builtin_ids.begin(), builtin_ids.end(), lower) != builtin_ids.end() ||
         lower.starts_with("preset-"))
         return i18n::tr("theme_editor.name.builtin");

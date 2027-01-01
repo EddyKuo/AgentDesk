@@ -60,8 +60,7 @@ void draw_new_menu_agents(App::State& s, ui::HostClient* mh,
     for (const auto& [id, name] : profiles) {
         if (is_shell_profile(id))
             continue;
-        for (const char ch : id + " " + name + " ")
-            have += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        have += platform::ascii_lower(id + " " + name + " ");
         ++n;
         const std::string key = n <= 9 ? std::to_string(n) : std::string();
         const ui::Program prog = program_of_profile(mh->profile_executable(id), id);

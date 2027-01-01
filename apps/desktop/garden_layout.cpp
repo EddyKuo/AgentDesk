@@ -67,15 +67,6 @@ ImU32 with_a(ImU32 c, float a) {
     return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(al) << IM_COL32_A_SHIFT);
 }
 
-// Multiplies the opacity of every vertex drawn since `from` (a faded creature without a second
-// draw list or an allocation).
-void fade_since(ImDrawList* dl, int from, float a) {
-    if (a >= 0.999f)
-        return;
-    for (int i = from; i < dl->VtxBuffer.Size; ++i)
-        dl->VtxBuffer[i].col = with_a(dl->VtxBuffer[i].col, a);
-}
-
 bool night() {
     return !g_pal->light;
 }
@@ -342,231 +333,293 @@ void refresh(App::State& s, GardenState& g, ImVec2 field) {
 }
 
 // ---------------------------------------------------------------- one creature
-struct Drawn {
-    ImVec2 head;   // the body's centre this frame
-    float facing;  // -1 left, +1 right
+// One creature this frame: its look, pose and place, and the colours made from them. What every part of it
+// is drawn from.
+struct Body {
+    const gdn::Variant& variant;
+    const gdn::PoseShape& p;
+    float S;     // its size, in screen px
+    bool still;  // reduced motion
+    const Sky& sky;
+    double clock;              // ms, the garden's own (slower behind other windows)
+    float t = 0;               // `clock` as a float
+    float ph = 0;              // where it is in its swings, so creatures do not move as one
+    float facing = 1.0f;       // -1 left, +1 right
+    float look = 0;            // `facing`, less the more it faces the person
+    float back = -1.0f;        // the side its tail is on
+    float lift = 0;            // off the ground
+    float landing_age = 1.0f;  // 0 right after a landing, 1 before the next
+    ImVec2 feet;
+    ImVec2 bc;  // the body's centre
+    float rx = 0, ry = 0;
+    ImU32 body = 0, shade = 0, light = 0;
 };
 
-Drawn draw_critter(ImDrawList* dl, const Critter& c, ImVec2 home, float S, const gdn::PoseShape& p,
-                   double clock, float range, bool still, const Sky& k, int hidden_kids, App::State& s) {
-    const float ph = c.look.phase * 2.0f * kPi;
-    const auto t = static_cast<float>(clock);
+// Where the creature is this frame and how it is stretched: along its little path of `range` px, hopping,
+// breathing. `own`: its own colour.
+Body pose_body(const gdn::Variant& look, ImU32 own, ImVec2 home, float S, const gdn::PoseShape& p,
+               double clock, float range, bool still, const Sky& sky) {
+    Body b{look, p, S, still, sky, clock};
+    b.ph = b.variant.phase * 2.0f * kPi;
+    b.t = static_cast<float>(b.clock);
     // Travel along the little path, and which way it faces.
-    float dx = 0.0f, facing = (c.look.seed & 1u) != 0 ? 1.0f : -1.0f;
-    if (p.travel > 0.01f && !still) {
-        const float u = t * 0.0011f + ph;
-        dx = std::sin(u) * range * p.travel;
-        facing = std::cos(u) >= 0 ? 1.0f : -1.0f;
+    float dx = 0.0f;
+    b.facing = (b.variant.seed & 1u) != 0 ? 1.0f : -1.0f;
+    if (b.p.travel > 0.01f && !b.still) {
+        const float u = b.t * 0.0011f + b.ph;
+        dx = std::sin(u) * range * b.p.travel;
+        b.facing = std::cos(u) >= 0 ? 1.0f : -1.0f;
     }
     // Hops: Working trots in small hops; Done's bounce is higher.
-    float lift = 0.0f, squash = 0.0f, landing_age = 1.0f;
-    if (p.hop > 0.01f) {
-        const float rate = p.travel > 0.5f ? 0.0105f : 0.0068f;
-        const float amp = (p.travel > 0.5f ? 0.13f : 0.26f) * S;
-        const float u = still ? 0.45f * kPi : t * rate + ph * 3.0f;
+    float squash = 0.0f;
+    if (b.p.hop > 0.01f) {
+        const float rate = b.p.travel > 0.5f ? 0.0105f : 0.0068f;
+        const float amp = (b.p.travel > 0.5f ? 0.13f : 0.26f) * b.S;
+        const float u = b.still ? 0.45f * kPi : b.t * rate + b.ph * 3.0f;
         const float sv = std::abs(std::sin(u));
-        lift = sv * amp * p.hop;
-        squash = (1.0f - std::min(1.0f, sv * 4.0f)) * 0.08f * p.hop;
-        landing_age = std::fmod(u, kPi) / kPi;  // 0 right after a landing
+        b.lift = sv * amp * b.p.hop;
+        squash = (1.0f - std::min(1.0f, sv * 4.0f)) * 0.08f * b.p.hop;
+        b.landing_age = std::fmod(u, kPi) / kPi;  // 0 right after a landing
     }
-    const float breathe = still ? 0.0f : std::sin(t * 0.0021f + ph) * 0.025f * (0.4f + p.sit);
-    const ImVec2 feet(home.x + dx, home.y);
-    const float rx = 0.42f * S * c.look.width * (1.0f + 0.05f * p.sit + squash);
-    const float ry = 0.38f * S * (1.0f - 0.12f * p.sit - squash + breathe);
-    const ImVec2 bc(feet.x, feet.y - lift - ry - 0.06f * S * (1.0f - p.sit));
-    const float look = facing * (1.0f - p.front);
+    const float breathe = b.still ? 0.0f : std::sin(b.t * 0.0021f + b.ph) * 0.025f * (0.4f + b.p.sit);
+    b.feet = ImVec2(home.x + dx, home.y);
+    b.rx = 0.42f * b.S * b.variant.width * (1.0f + 0.05f * b.p.sit + squash);
+    b.ry = 0.38f * b.S * (1.0f - 0.12f * b.p.sit - squash + breathe);
+    b.bc = ImVec2(b.feet.x, b.feet.y - b.lift - b.ry - 0.06f * b.S * (1.0f - b.p.sit));
+    b.look = b.facing * (1.0f - b.p.front);
 
-    const ImU32 body = mix(c.body, c.look.tone >= 0 ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 255),
-                           std::abs(c.look.tone));
-    const ImU32 shade = mix(body, IM_COL32(0, 0, 0, 255), 0.22f);
-    const ImU32 light = mix(body, IM_COL32(255, 255, 255, 255), 0.45f);
-    const ImU32 ink = k.ink;
+    b.body = mix(own, b.variant.tone >= 0 ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 255),
+                 std::abs(b.variant.tone));
+    b.shade = mix(b.body, IM_COL32(0, 0, 0, 255), 0.22f);
+    b.light = mix(b.body, IM_COL32(255, 255, 255, 255), 0.45f);
+    b.back = -(b.look != 0.0f ? (b.look > 0 ? 1.0f : -1.0f) : (b.facing));
+    return b;
+}
 
-    // Shadow on the ground (smaller while in the air), dust puffs behind after a landing.
-    dl->AddEllipseFilled(ImVec2(feet.x, feet.y), ImVec2(rx * (1.0f - lift / S), 0.08f * S),
+// Its shadow on the ground (smaller while in the air), dust puffs behind after a landing.
+void draw_shadow(ImDrawList* dl, const Body& b) {
+    dl->AddEllipseFilled(ImVec2(b.feet.x, b.feet.y), ImVec2(b.rx * (1.0f - b.lift / b.S), 0.08f * b.S),
                          IM_COL32(0, 0, 0, night() ? 70 : 34), 0, 24);
-    if (p.travel > 0.5f && !still && landing_age < 0.6f) {
-        const float age = landing_age / 0.6f;
+    if (b.p.travel > 0.5f && !b.still && b.landing_age < 0.6f) {
+        const float age = b.landing_age / 0.6f;
         for (int i = 0; i < 3; ++i) {
-            const float off = (0.30f + 0.16f * static_cast<float>(i)) * S;
-            dl->AddCircleFilled(ImVec2(feet.x - facing * off * (0.8f + age * 0.5f),
-                                       feet.y - 0.04f * S - age * 0.08f * S * static_cast<float>(i)),
-                                (0.04f + 0.03f * age) * S * (1.0f - 0.2f * static_cast<float>(i)),
-                                with_a(k.path, (1.0f - age) * 0.8f), 10);
+            const float off = (0.30f + 0.16f * static_cast<float>(i)) * b.S;
+            dl->AddCircleFilled(ImVec2(b.feet.x - b.facing * off * (0.8f + age * 0.5f),
+                                       b.feet.y - 0.04f * b.S - age * 0.08f * b.S * static_cast<float>(i)),
+                                (0.04f + 0.03f * age) * b.S * (1.0f - 0.2f * static_cast<float>(i)),
+                                with_a(b.sky.path, (1.0f - age) * 0.8f), 10);
         }
     }
-    // Ears and tail go behind the body.
-    const ImVec2 top(bc.x + look * 0.04f * S, bc.y - ry * 0.86f);
-    switch (c.look.ears) {
+}
+
+void draw_ears(ImDrawList* dl, const Body& b) {
+    const ImVec2 top(b.bc.x + b.look * 0.04f * b.S, b.bc.y - b.ry * 0.86f);
+    switch (b.variant.ears) {
         case gdn::Ears::kRound:
             for (float side : {-1.0f, 1.0f}) {
-                const ImVec2 e(top.x + side * rx * 0.55f, top.y + 0.02f * S);
-                dl->AddCircleFilled(e, 0.12f * S, body, 20);
-                dl->AddCircleFilled(e, 0.065f * S, mix(light, IM_COL32(255, 160, 170, 255), 0.35f), 16);
+                const ImVec2 e(top.x + side * b.rx * 0.55f, top.y + 0.02f * b.S);
+                dl->AddCircleFilled(e, 0.12f * b.S, b.body, 20);
+                dl->AddCircleFilled(e, 0.065f * b.S, mix(b.light, IM_COL32(255, 160, 170, 255), 0.35f), 16);
             }
             break;
         case gdn::Ears::kPointy:
             for (float side : {-1.0f, 1.0f}) {
-                const ImVec2 b0(top.x + side * rx * 0.25f, top.y + 0.10f * S);
-                const ImVec2 b1(top.x + side * rx * 0.80f, top.y + 0.14f * S);
-                const ImVec2 tip(top.x + side * rx * 0.70f, top.y - 0.20f * S);
-                dl->AddTriangleFilled(b0, b1, tip, body);
-                dl->AddTriangleFilled(ImVec2(b0.x + side * 0.03f * S, b0.y),
-                                      ImVec2(b1.x - side * 0.05f * S, b1.y - 0.02f * S),
-                                      ImVec2(tip.x - side * 0.01f * S, tip.y + 0.08f * S),
-                                      mix(light, IM_COL32(255, 160, 170, 255), 0.3f));
+                const ImVec2 b0(top.x + side * b.rx * 0.25f, top.y + 0.10f * b.S);
+                const ImVec2 b1(top.x + side * b.rx * 0.80f, top.y + 0.14f * b.S);
+                const ImVec2 tip(top.x + side * b.rx * 0.70f, top.y - 0.20f * b.S);
+                dl->AddTriangleFilled(b0, b1, tip, b.body);
+                dl->AddTriangleFilled(ImVec2(b0.x + side * 0.03f * b.S, b0.y),
+                                      ImVec2(b1.x - side * 0.05f * b.S, b1.y - 0.02f * b.S),
+                                      ImVec2(tip.x - side * 0.01f * b.S, tip.y + 0.08f * b.S),
+                                      mix(b.light, IM_COL32(255, 160, 170, 255), 0.3f));
             }
             break;
         case gdn::Ears::kAntenna: {
-            const float bob = still ? 0.0f : std::sin(t * 0.006f + ph) * 0.03f * S * (0.3f + p.hop);
-            const ImVec2 base(top.x + 0.06f * S, top.y + 0.06f * S);
-            const ImVec2 tip(top.x + 0.20f * S + look * 0.04f * S, top.y - 0.26f * S + bob);
-            dl->AddBezierQuadratic(base, ImVec2(base.x - 0.02f * S, top.y - 0.16f * S), tip, shade,
-                                   std::max(1.5f, 0.035f * S), 12);
-            dl->AddCircleFilled(tip, 0.06f * S, mix(g_pal->focus, IM_COL32(255, 255, 255, 255), 0.35f), 14);
+            const float bob = b.still ? 0.0f : std::sin(b.t * 0.006f + b.ph) * 0.03f * b.S * (0.3f + b.p.hop);
+            const ImVec2 base(top.x + 0.06f * b.S, top.y + 0.06f * b.S);
+            const ImVec2 tip(top.x + 0.20f * b.S + b.look * 0.04f * b.S, top.y - 0.26f * b.S + bob);
+            dl->AddBezierQuadratic(base, ImVec2(base.x - 0.02f * b.S, top.y - 0.16f * b.S), tip, b.shade,
+                                   std::max(1.5f, 0.035f * b.S), 12);
+            dl->AddCircleFilled(tip, 0.06f * b.S, mix(g_pal->focus, IM_COL32(255, 255, 255, 255), 0.35f), 14);
             break;
         }
         case gdn::Ears::kSprout: {
             const ImU32 leaf = mix(g_pal->done, IM_COL32(255, 255, 255, 255), night() ? 0.15f : 0.0f);
-            const ImVec2 base(top.x, top.y + 0.06f * S);
-            const ImVec2 stem(top.x + 0.01f * S, top.y - 0.12f * S);
-            dl->AddLine(base, stem, mix(leaf, IM_COL32(0, 0, 0, 255), 0.2f), std::max(1.5f, 0.03f * S));
-            dl->AddEllipseFilled(ImVec2(stem.x - 0.08f * S, stem.y - 0.02f * S),
-                                 ImVec2(0.09f * S, 0.045f * S), leaf, 0.5f, 14);
-            dl->AddEllipseFilled(ImVec2(stem.x + 0.08f * S, stem.y - 0.04f * S),
-                                 ImVec2(0.09f * S, 0.045f * S), leaf, -0.5f, 14);
+            const ImVec2 base(top.x, top.y + 0.06f * b.S);
+            const ImVec2 stem(top.x + 0.01f * b.S, top.y - 0.12f * b.S);
+            dl->AddLine(base, stem, mix(leaf, IM_COL32(0, 0, 0, 255), 0.2f), std::max(1.5f, 0.03f * b.S));
+            dl->AddEllipseFilled(ImVec2(stem.x - 0.08f * b.S, stem.y - 0.02f * b.S),
+                                 ImVec2(0.09f * b.S, 0.045f * b.S), leaf, 0.5f, 14);
+            dl->AddEllipseFilled(ImVec2(stem.x + 0.08f * b.S, stem.y - 0.04f * b.S),
+                                 ImVec2(0.09f * b.S, 0.045f * b.S), leaf, -0.5f, 14);
             break;
         }
     }
-    const float back = -(look != 0.0f ? (look > 0 ? 1.0f : -1.0f) : (facing));
-    switch (c.look.tail) {
+}
+
+void draw_tail(ImDrawList* dl, const Body& b) {
+    switch (b.variant.tail) {
         case gdn::Tail::kCurl: {
-            const ImVec2 s0(bc.x + back * rx * 0.85f, bc.y + ry * 0.35f);
-            dl->AddBezierCubic(s0, ImVec2(s0.x + back * 0.30f * S, s0.y + 0.02f * S),
-                               ImVec2(s0.x + back * 0.30f * S, s0.y - 0.24f * S),
-                               ImVec2(s0.x + back * 0.12f * S, s0.y - 0.18f * S), shade,
-                               std::max(2.0f, 0.07f * S), 16);
+            const ImVec2 s0(b.bc.x + b.back * b.rx * 0.85f, b.bc.y + b.ry * 0.35f);
+            dl->AddBezierCubic(s0, ImVec2(s0.x + b.back * 0.30f * b.S, s0.y + 0.02f * b.S),
+                               ImVec2(s0.x + b.back * 0.30f * b.S, s0.y - 0.24f * b.S),
+                               ImVec2(s0.x + b.back * 0.12f * b.S, s0.y - 0.18f * b.S), b.shade,
+                               std::max(2.0f, 0.07f * b.S), 16);
             break;
         }
         case gdn::Tail::kPuff:
-            dl->AddCircleFilled(ImVec2(bc.x + back * rx * 0.92f, bc.y + ry * 0.45f), 0.11f * S, light, 16);
+            dl->AddCircleFilled(ImVec2(b.bc.x + b.back * b.rx * 0.92f, b.bc.y + b.ry * 0.45f), 0.11f * b.S,
+                                b.light, 16);
             break;
         case gdn::Tail::kNone:
             break;
     }
-    // Feet (stepping while trotting, forward while sitting).
+}
+
+// Stepping while trotting, forward while sitting.
+void draw_feet(ImDrawList* dl, const Body& b) {
     for (float side : {-1.0f, 1.0f}) {
         const float step =
-            p.travel > 0.5f && !still
-                ? std::max(0.0f, std::sin(t * 0.021f + ph + (side > 0 ? kPi : 0.0f))) * 0.05f * S
+            b.p.travel > 0.5f && !b.still
+                ? std::max(0.0f, std::sin(b.t * 0.021f + b.ph + (side > 0 ? kPi : 0.0f))) * 0.05f * b.S
                 : 0.0f;
-        const ImVec2 f(feet.x + side * rx * 0.48f + look * 0.04f * S * p.sit,
-                       feet.y - lift * 0.6f - 0.04f * S - step);
-        dl->AddEllipseFilled(f, ImVec2(0.12f * S, 0.06f * S), shade, 0, 14);
+        const ImVec2 f(b.feet.x + side * b.rx * 0.48f + b.look * 0.04f * b.S * b.p.sit,
+                       b.feet.y - b.lift * 0.6f - 0.04f * b.S - step);
+        dl->AddEllipseFilled(f, ImVec2(0.12f * b.S, 0.06f * b.S), b.shade, 0, 14);
     }
-    // Body: a darker underside, the body, its sheen, the belly.
-    dl->AddEllipseFilled(ImVec2(bc.x, bc.y + 0.03f * S), ImVec2(rx, ry), shade, 0, 40);
-    dl->AddEllipseFilled(bc, ImVec2(rx, ry * 0.96f), body, 0, 40);
-    dl->AddEllipseFilled(ImVec2(bc.x - rx * 0.35f, bc.y - ry * 0.45f), ImVec2(rx * 0.32f, ry * 0.18f),
-                         with_a(IM_COL32(255, 255, 255, 255), 0.18f), -0.35f, 20);
-    dl->AddEllipseFilled(ImVec2(bc.x + look * 0.06f * S, bc.y + ry * 0.38f), ImVec2(rx * 0.55f, ry * 0.42f),
-                         with_a(light, 0.75f), 0, 28);
-    if (c.look.spots) {
-        dl->AddCircleFilled(ImVec2(bc.x + back * rx * 0.55f, bc.y - ry * 0.35f), 0.05f * S,
-                            with_a(light, 0.7f), 12);
-        dl->AddCircleFilled(ImVec2(bc.x + back * rx * 0.36f, bc.y - ry * 0.55f), 0.035f * S,
-                            with_a(light, 0.7f), 12);
+}
+
+// A darker underside, the body, its sheen, the belly and its spots.
+void draw_trunk(ImDrawList* dl, const Body& b) {
+    dl->AddEllipseFilled(ImVec2(b.bc.x, b.bc.y + 0.03f * b.S), ImVec2(b.rx, b.ry), b.shade, 0, 40);
+    dl->AddEllipseFilled(b.bc, ImVec2(b.rx, b.ry * 0.96f), b.body, 0, 40);
+    dl->AddEllipseFilled(ImVec2(b.bc.x - b.rx * 0.35f, b.bc.y - b.ry * 0.45f),
+                         ImVec2(b.rx * 0.32f, b.ry * 0.18f), with_a(IM_COL32(255, 255, 255, 255), 0.18f),
+                         -0.35f, 20);
+    dl->AddEllipseFilled(ImVec2(b.bc.x + b.look * 0.06f * b.S, b.bc.y + b.ry * 0.38f),
+                         ImVec2(b.rx * 0.55f, b.ry * 0.42f), with_a(b.light, 0.75f), 0, 28);
+    if (b.variant.spots) {
+        dl->AddCircleFilled(ImVec2(b.bc.x + b.back * b.rx * 0.55f, b.bc.y - b.ry * 0.35f), 0.05f * b.S,
+                            with_a(b.light, 0.7f), 12);
+        dl->AddCircleFilled(ImVec2(b.bc.x + b.back * b.rx * 0.36f, b.bc.y - b.ry * 0.55f), 0.035f * b.S,
+                            with_a(b.light, 0.7f), 12);
     }
-    // Face: eyes (open dots, closed lines, or smiling arcs), cheeks, a small mouth.
-    const ImVec2 face(bc.x + look * 0.13f * S, bc.y - ry * 0.12f);
-    const float gap = 0.15f * S, er = std::max(1.2f, 0.048f * S);
+}
+
+// Eyes (open dots, closed lines, or smiling arcs), cheeks, a small mouth.
+void draw_face(ImDrawList* dl, const Body& b) {
+    const ImVec2 face(b.bc.x + b.look * 0.13f * b.S, b.bc.y - b.ry * 0.12f);
+    const float gap = 0.15f * b.S, er = std::max(1.2f, 0.048f * b.S);
     for (float side : {-1.0f, 1.0f}) {
         const ImVec2 e(face.x + side * gap, face.y);
-        if (p.happy > 0.5f && p.eyes > 0.5f) {
+        if (b.p.happy > 0.5f && b.p.eyes > 0.5f) {
             dl->PathArcTo(ImVec2(e.x, e.y + er * 0.5f), er * 1.05f, kPi * 1.15f, kPi * 1.85f, 10);
-            dl->PathStroke(ink, 0, std::max(1.2f, er * 0.55f));
-        } else if (p.eyes < 0.5f) {
+            dl->PathStroke(b.sky.ink, 0, std::max(1.2f, er * 0.55f));
+        } else if (b.p.eyes < 0.5f) {
             dl->PathArcTo(ImVec2(e.x, e.y - er * 0.4f), er * 1.0f, kPi * 0.15f, kPi * 0.85f, 10);
-            dl->PathStroke(ink, 0, std::max(1.2f, er * 0.5f));
+            dl->PathStroke(b.sky.ink, 0, std::max(1.2f, er * 0.5f));
         } else {
-            dl->AddEllipseFilled(e, ImVec2(er, er * (0.6f + 0.4f * p.eyes)), ink, 0, 14);
+            dl->AddEllipseFilled(e, ImVec2(er, er * (0.6f + 0.4f * b.p.eyes)), b.sky.ink, 0, 14);
             dl->AddCircleFilled(ImVec2(e.x + er * 0.35f, e.y - er * 0.35f), er * 0.35f,
                                 IM_COL32(255, 255, 255, 230), 8);
         }
-        dl->AddEllipseFilled(ImVec2(e.x + side * 0.07f * S, e.y + 0.08f * S), ImVec2(0.05f * S, 0.03f * S),
-                             IM_COL32(255, 120, 140, 90), 0, 12);
+        dl->AddEllipseFilled(ImVec2(e.x + side * 0.07f * b.S, e.y + 0.08f * b.S),
+                             ImVec2(0.05f * b.S, 0.03f * b.S), IM_COL32(255, 120, 140, 90), 0, 12);
     }
-    if (p.wave > 0.5f) {  // a small "o": calling you
-        dl->AddEllipseFilled(ImVec2(face.x, face.y + 0.09f * S), ImVec2(0.03f * S, 0.035f * S), ink, 0, 10);
-    } else if (p.eyes > 0.5f || p.happy > 0.5f) {
-        dl->PathArcTo(ImVec2(face.x, face.y + 0.06f * S), 0.04f * S, kPi * 0.15f, kPi * 0.85f, 8);
-        dl->PathStroke(ink, 0, std::max(1.0f, 0.02f * S));
+    if (b.p.wave > 0.5f) {  // a small "o": calling you
+        dl->AddEllipseFilled(ImVec2(face.x, face.y + 0.09f * b.S), ImVec2(0.03f * b.S, 0.035f * b.S),
+                             b.sky.ink, 0, 10);
+    } else if (b.p.eyes > 0.5f || b.p.happy > 0.5f) {
+        dl->PathArcTo(ImVec2(face.x, face.y + 0.06f * b.S), 0.04f * b.S, kPi * 0.15f, kPi * 0.85f, 8);
+        dl->PathStroke(b.sky.ink, 0, std::max(1.0f, 0.02f * b.S));
     }
-    // The waving arm (resting at the side otherwise).
-    {
-        // Angles from the shoulder: down along the side at rest, up and out while waving.
-        const float rest = 1.25f, up = -1.05f + (still ? 0.0f : 0.42f * std::sin(t * 0.012f + ph));
-        const float ang = rest + (up - rest) * p.wave;
-        const float side = p.wave > 0.05f ? 1.0f : -facing;
-        const ImVec2 sh(bc.x + side * rx * 0.82f, bc.y + ry * 0.05f);
-        const ImVec2 hand(sh.x + side * std::cos(ang) * 0.24f * S, sh.y + std::sin(ang) * 0.24f * S);
-        const float thick = std::max(2.0f, 0.09f * S);
-        if (p.wave > 0.05f || p.sit < 0.5f) {
-            dl->AddLine(sh, hand, body, thick);
-            dl->AddCircleFilled(hand, thick * 0.62f, body, 12);
-        }
+}
+
+// The waving arm (resting at the side otherwise).
+void draw_arm(ImDrawList* dl, const Body& b) {
+    // Angles from the shoulder: down along the side at rest, up and out while waving.
+    const float rest = 1.25f, up = -1.05f + (b.still ? 0.0f : 0.42f * std::sin(b.t * 0.012f + b.ph));
+    const float ang = rest + (up - rest) * b.p.wave;
+    const float side = b.p.wave > 0.05f ? 1.0f : -b.facing;
+    const ImVec2 sh(b.bc.x + side * b.rx * 0.82f, b.bc.y + b.ry * 0.05f);
+    const ImVec2 hand(sh.x + side * std::cos(ang) * 0.24f * b.S, sh.y + std::sin(ang) * 0.24f * b.S);
+    const float thick = std::max(2.0f, 0.09f * b.S);
+    if (b.p.wave > 0.05f || b.p.sit < 0.5f) {
+        dl->AddLine(sh, hand, b.body, thick);
+        dl->AddCircleFilled(hand, thick * 0.62f, b.body, 12);
     }
-    // The "!" bubble: needs you.
-    if (p.bubble > 0.02f) {
-        const float pop = std::min(1.0f, p.bubble * 1.15f);
-        const float bob = still ? 0.0f : std::sin(t * 0.005f + ph) * 0.03f * S;
-        const float bw = std::max(px(14), 0.36f * S) * pop, bh = std::max(px(16), 0.40f * S) * pop;
-        const ImVec2 at(bc.x + rx * 0.55f, bc.y - ry - 0.30f * S + bob);
-        const ImVec2 ba(at.x - bw * 0.5f, at.y - bh * 0.5f), bb(at.x + bw * 0.5f, at.y + bh * 0.5f);
-        dl->AddTriangleFilled(ImVec2(ba.x + bw * 0.2f, bb.y - px(2)), ImVec2(ba.x + bw * 0.5f, bb.y - px(2)),
-                              ImVec2(ba.x + bw * 0.05f, bb.y + bh * 0.28f), g_pal->needs_you);
-        dl->AddRectFilled(ba, bb, g_pal->needs_you, bw * 0.38f);
-        const float fs = bh * 0.72f;
-        const ImVec2 ts = s.fonts.ui_bold->CalcTextSizeA(fs, FLT_MAX, 0, "!");
-        dl->AddText(s.fonts.ui_bold, fs, ImVec2(at.x - ts.x * 0.5f, at.y - ts.y * 0.5f), accent_foreground(),
-                    "!");
+}
+
+// The "!" bubble: needs you.
+void draw_call_bubble(App::State& s, ImDrawList* dl, const Body& b) {
+    const float pop = std::min(1.0f, b.p.bubble * 1.15f);
+    const float bob = b.still ? 0.0f : std::sin(b.t * 0.005f + b.ph) * 0.03f * b.S;
+    const float bw = std::max(px(14), 0.36f * b.S) * pop, bh = std::max(px(16), 0.40f * b.S) * pop;
+    const ImVec2 at(b.bc.x + b.rx * 0.55f, b.bc.y - b.ry - 0.30f * b.S + bob);
+    const ImVec2 ba(at.x - bw * 0.5f, at.y - bh * 0.5f), bb(at.x + bw * 0.5f, at.y + bh * 0.5f);
+    dl->AddTriangleFilled(ImVec2(ba.x + bw * 0.2f, bb.y - px(2)), ImVec2(ba.x + bw * 0.5f, bb.y - px(2)),
+                          ImVec2(ba.x + bw * 0.05f, bb.y + bh * 0.28f), g_pal->needs_you);
+    dl->AddRectFilled(ba, bb, g_pal->needs_you, bw * 0.38f);
+    const float fs = bh * 0.72f;
+    const ImVec2 ts = s.fonts.ui_bold->CalcTextSizeA(fs, FLT_MAX, 0, "!");
+    dl->AddText(s.fonts.ui_bold, fs, ImVec2(at.x - ts.x * 0.5f, at.y - ts.y * 0.5f), accent_foreground(),
+                "!");
+}
+
+// Done's sparkle.
+void draw_sparkles(ImDrawList* dl, const Body& b) {
+    const ImU32 col = mix(g_pal->done, IM_COL32(255, 255, 255, 255), 0.45f);
+    const float tw = b.still ? 1.0f : 0.75f + 0.25f * std::sin(b.t * 0.009f + b.ph);
+    sparkle(dl, ImVec2(b.bc.x + b.rx * 1.05f, b.bc.y - b.ry * 1.05f), 0.13f * b.S * tw,
+            with_a(col, b.p.sparkle));
+    sparkle(dl, ImVec2(b.bc.x - b.rx * 1.0f, b.bc.y - b.ry * 0.55f), 0.08f * b.S * (1.6f - tw),
+            with_a(col, b.p.sparkle * 0.85f));
+    sparkle(dl, ImVec2(b.bc.x + b.rx * 0.35f, b.bc.y - b.ry * 1.55f), 0.06f * b.S,
+            with_a(col, b.p.sparkle * 0.6f));
+}
+
+// Sleep: "z z" drifting up.
+void draw_sleep(App::State& s, ImDrawList* dl, const Body& b) {
+    for (int i = 0; i < 2; ++i) {
+        const float u = b.still
+                            ? 0.35f + 0.4f * static_cast<float>(i)
+                            : static_cast<float>(std::fmod(
+                                  b.clock * 0.00045 + static_cast<double>(b.variant.phase) + 0.5 * i, 1.0));
+        const float fs = std::max(fpx(10), (0.20f + 0.08f * static_cast<float>(i)) * b.S);
+        const ImVec2 at(b.bc.x + b.rx * (0.65f + 0.5f * u) + static_cast<float>(i) * 0.06f * b.S,
+                        b.bc.y - b.ry * (0.9f + 1.1f * u));
+        const float a = b.p.zzz * std::sin(u * kPi);
+        dl->AddText(s.fonts.ui_bold, fs, at, with_a(mix(g_pal->text, b.sky.top, 0.25f), a), "z");
     }
-    // Done's sparkle.
-    if (p.sparkle > 0.02f) {
-        const ImU32 col = mix(g_pal->done, IM_COL32(255, 255, 255, 255), 0.45f);
-        const float tw = still ? 1.0f : 0.75f + 0.25f * std::sin(t * 0.009f + ph);
-        sparkle(dl, ImVec2(bc.x + rx * 1.05f, bc.y - ry * 1.05f), 0.13f * S * tw, with_a(col, p.sparkle));
-        sparkle(dl, ImVec2(bc.x - rx * 1.0f, bc.y - ry * 0.55f), 0.08f * S * (1.6f - tw),
-                with_a(col, p.sparkle * 0.85f));
-        sparkle(dl, ImVec2(bc.x + rx * 0.35f, bc.y - ry * 1.55f), 0.06f * S, with_a(col, p.sparkle * 0.6f));
-    }
-    // Sleep: "z z" drifting up.
-    if (p.zzz > 0.02f) {
-        for (int i = 0; i < 2; ++i) {
-            const float u = still ? 0.35f + 0.4f * static_cast<float>(i)
-                                  : static_cast<float>(std::fmod(
-                                        clock * 0.00045 + static_cast<double>(c.look.phase) + 0.5 * i, 1.0));
-            const float fs = std::max(fpx(10), (0.20f + 0.08f * static_cast<float>(i)) * S);
-            const ImVec2 at(bc.x + rx * (0.65f + 0.5f * u) + static_cast<float>(i) * 0.06f * S,
-                            bc.y - ry * (0.9f + 1.1f * u));
-            const float a = p.zzz * std::sin(u * kPi);
-            dl->AddText(s.fonts.ui_bold, fs, at, with_a(mix(g_pal->text, k.top, 0.25f), a), "z");
-        }
-    }
-    // Sub-agents past the two shown: "+n" beside the parent.
-    if (hidden_kids > 0) {
-        char buf[16];
-        std::snprintf(buf, sizeof buf, "+%d", hidden_kids);
-        const float fs = tok::size(tok::t::kCaption);
-        const ImVec2 ts = tok::measure(s, tok::t::kCaption, buf);
-        const ImVec2 at(bc.x + rx * 1.9f, feet.y - ts.y - px(2));
-        dl->AddRectFilled(ImVec2(at.x - px(5), at.y - px(1)),
-                          ImVec2(at.x + ts.x + px(5), at.y + ts.y + px(1)), with_a(g_pal->card, 0.85f),
-                          px(8));
-        (void)fs;
-        tok::text(s, dl, tok::t::kCaption, at, g_pal->dim, buf);
-    }
-    return {bc, facing};
+}
+
+// Sub-agents past the two shown: "+n" beside the parent.
+void draw_more_kids(App::State& s, ImDrawList* dl, const Body& b, int hidden_kids) {
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "+%d", hidden_kids);
+    const ImVec2 ts = tok::measure(s, tok::t::kCaption, buf);
+    const ImVec2 at(b.bc.x + b.rx * 1.9f, b.feet.y - ts.y - px(2));
+    dl->AddRectFilled(ImVec2(at.x - px(5), at.y - px(1)), ImVec2(at.x + ts.x + px(5), at.y + ts.y + px(1)),
+                      with_a(g_pal->card, 0.85f), px(8));
+    tok::text(s, dl, tok::t::kCaption, at, g_pal->dim, buf);
+}
+
+void draw_critter(App::State& s, ImDrawList* dl, const Body& b, int hidden_kids) {
+    draw_shadow(dl, b);
+    draw_ears(dl, b);  // these two go behind the body
+    draw_tail(dl, b);
+    draw_feet(dl, b);
+    draw_trunk(dl, b);
+    draw_face(dl, b);
+    draw_arm(dl, b);
+    if (b.p.bubble > 0.02f)
+        draw_call_bubble(s, dl, b);
+    if (b.p.sparkle > 0.02f)
+        draw_sparkles(dl, b);
+    if (b.p.zzz > 0.02f)
+        draw_sleep(s, dl, b);
+    if (hidden_kids > 0)
+        draw_more_kids(s, dl, b, hidden_kids);
 }
 
 // ---------------------------------------------------------------- hover card and menu
@@ -688,27 +741,15 @@ void draw_card(App::State& s, GardenState& g, const std::string& id, ImVec2 anch
     cy += tok::gap_s();
     tok::hline(dl, ca.x + pad, cb.x - pad, cy, tok::divider());
     tok::text(s, dl, tok::t::kCaption, ImVec2(ca.x + pad, cy + px(4)), g_pal->faint, tr("garden.card.hint"));
-    fade_since(dl, from, in);
+    tok::fade_since(dl, from, in);
 }
 
 void draw_menu(App::State& s, const std::string& id) {
     if (!begin_menu("##gardenctx"))
         return;
-    const bool has_pane = s.ws.find(id).space >= 0;
     if (menu_row(s, ui::icon::kZoom, trl("common.open")))
         run_command(s, "garden.open:" + id);
-    if (menu_row(s, ui::icon::kSearch, trl("common.peek")))
-        run_command(s, "agent.peek:" + id);
-    if (menu_row(s, ui::icon::kEdit, trl("common.rename"), s.keymap.chord_for("pane.rename"), has_pane)) {
-        s.ws.focus(id);
-        run_command(s, "pane.rename");
-    }
-    menu_separator();
-    if (menu_row(s, ui::icon::kClose, trl("common.close_pane"), s.keymap.chord_for("pane.close"),
-                 has_pane)) {
-        s.ws.focus(id);
-        run_command(s, "pane.close");
-    }
+    agent_menu_rows(s, id);
     ImGui::EndPopup();
 }
 
@@ -768,6 +809,99 @@ int count_of(App::State& s, const GardenState& g, Attention a) {
         n += g.parents[i] < 0 && s.attention_of(g.critters[i].id) == a ? 1 : 0;
     return n;
 }
+// Moves the creatures' clock on. Frames land on slots of the pace in use, so the frames drawn for one wake
+// show the same instant; behind other windows it runs slower.
+void tick_clock(GardenState& g, bool focused, bool still) {
+    const int interval = gdn::frame_interval_ms(focused, still, g.motion);
+    double real = tok::now_ms();
+    if (interval > 0)
+        real -= std::fmod(real, static_cast<double>(interval));
+    const double dt = g.shown ? std::clamp(real - g.last_real, 0.0, 300.0) : 0.0;
+    g.clock += dt * static_cast<double>(gdn::clock_speed(focused));
+    g.last_real = real;
+    g.shown = true;
+}
+
+// An empty garden: its sign, and one way in right under it.
+void draw_empty_garden(App::State& s, ImDrawList* dl, ImVec2 c, const Sky& k) {
+    draw_sign(s, dl, c, k);
+    const std::string label = with_chord(s, tr("common.start_a_program_2"), "agent.new");
+    const ImVec2 bs = settings_button_size(s, label.c_str());
+    ImGui::SetCursorScreenPos(ImVec2(c.x - bs.x * 0.5f, c.y + px(kSignH) * 0.5f + px(kPostH) + tok::gap_l()));
+    ImGui::PushStyleColor(ImGuiCol_Button, v4(g_pal->focus));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, v4(mix(g_pal->focus, IM_COL32(255, 255, 255, 255), 0.12f)));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, v4(mix(g_pal->focus, IM_COL32(0, 0, 0, 255), 0.1f)));
+    ImGui::PushStyleColor(ImGuiCol_Text, v4(accent_foreground()));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, tok::radius_small());
+    if (ImGui::Button(label.c_str(), bs))
+        run_command(s, "agent.new");
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(4);
+}
+
+// Eases the creature's shape toward `pose` when its state changed. Returns how far along it is (1: there).
+float ease_pose(PoseMemory& m, gdn::Pose pose, bool still) {
+    const double now = tok::now_ms();
+    if (m.since < -1e8) {  // first sight: no easing in
+        m.pose = pose;
+        m.shown = gdn::shape_of(pose);
+        m.from = m.shown;
+        m.since = now - gdn::kPoseEaseMs;
+    } else if (m.pose != pose) {
+        m.from = m.shown;
+        m.pose = pose;
+        m.since = now;
+    }
+    const float u =
+        still ? 1.0f : static_cast<float>(std::clamp((now - m.since) / gdn::kPoseEaseMs, 0.0, 1.0));
+    m.shown = gdn::mix(m.from, gdn::shape_of(pose), ui::tokens::ease_in_out(u));
+    return u;
+}
+
+// The little path under a creature at work.
+void draw_path(ImDrawList* dl, ImVec2 home, float S, float range, float travel, const Sky& k) {
+    for (int d = -4; d <= 4; ++d)
+        dl->AddEllipseFilled(
+            ImVec2(home.x + static_cast<float>(d) * (range + S * 0.3f) / 4.0f, home.y + px(1)),
+            ImVec2(std::max(1.5f, S * 0.035f), std::max(1.0f, S * 0.018f)), with_a(k.path, 0.9f * travel), 0,
+            8);
+}
+
+// Its name under it (agents only).
+void draw_name(App::State& s, ImDrawList* dl, const Critter& c, ImVec2 home, float strength, bool crowded) {
+    const float ly = home.y + px(8);
+    tok::text(s, dl, tok::t::kCaption, ImVec2(home.x - c.name_w * 0.5f, ly),
+              with_a(g_pal->text, 0.5f + 0.5f * strength), c.name.c_str());
+    if (!c.where.empty() && !crowded)
+        dl->AddText(s.fonts.ui, tok::size(tok::t::kCaption), ImVec2(home.x - c.where_w * 0.5f, ly + px(15)),
+                    night() ? g_pal->dim : mix(g_pal->dim, g_pal->text, 0.25f), c.where.c_str());
+}
+
+// Hover, click and right-click on its spot (where it lives, so a hopping one is easy to hit). Says whether
+// the pointer is on it.
+bool critter_input(App::State& s, GardenState& g, const Critter& c, ImVec2 home, float S, float range,
+                   bool sub) {
+    const float hw = std::max(S * 0.6f, range + S * 0.45f);
+    const ImVec2 ha(home.x - hw, home.y - S * 1.15f);
+    const ImVec2 hb(home.x + hw, home.y + (sub ? px(4) : px(36)));
+    ImGui::SetCursorScreenPos(ha);
+    ImGui::PushID(c.id.c_str());
+    const bool clicked =
+        ImGui::InvisibleButton("##critter", ImVec2(hb.x - ha.x, hb.y - ha.y),
+                               ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+    const bool hov = ImGui::IsItemHovered();
+    const bool right = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+    if (right)
+        g.menu_id = c.id;
+    draw_menu(s, c.id);
+    ImGui::PopID();
+    if (hov)
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (clicked && !right && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+        run_command(s, "garden.open:" + c.id);
+    return hov;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- blocks
@@ -847,17 +981,7 @@ void draw_garden_scene(App::State& s, ImVec2 pos, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 end(pos.x + size.x, pos.y + size.y);
     const bool still = tok::reduce_motion();
-    const bool focused = s.window_focused;
-    // The creatures' clock: frames land on slots of the pace in use, so the frames drawn for one
-    // wake show the same instant; behind other windows it runs slower.
-    const int interval = gdn::frame_interval_ms(focused, still, g.motion);
-    double real = tok::now_ms();
-    if (interval > 0)
-        real -= std::fmod(real, static_cast<double>(interval));
-    const double dt = g.shown ? std::clamp(real - g.last_real, 0.0, 300.0) : 0.0;
-    g.clock += dt * static_cast<double>(gdn::clock_speed(focused));
-    g.last_real = real;
-    g.shown = true;
+    tick_clock(g, s.window_focused, still);
 
     const Sky k = sky_colors();
     ImGui::PushClipRect(pos, end, true);
@@ -880,23 +1004,7 @@ void draw_garden_scene(App::State& s, ImVec2 pos, ImVec2 size) {
         flower(dl, ImVec2(fa.x + f.at.x * field.x, fa.y + f.at.y * field.y), px(13) * f.size, f.kind, k);
     if (g.critters.empty()) {
         g.motion = gdn::Motion::kStill;
-        const ImVec2 c(pos.x + size.x * 0.5f, fa.y + field.y * 0.42f);
-        draw_sign(s, dl, c, k);
-        // One way in, right under the sign.
-        const std::string label = with_chord(s, tr("common.start_a_program_2"), "agent.new");
-        const ImVec2 bs = settings_button_size(s, label.c_str());
-        ImGui::SetCursorScreenPos(
-            ImVec2(c.x - bs.x * 0.5f, c.y + px(kSignH) * 0.5f + px(kPostH) + tok::gap_l()));
-        ImGui::PushStyleColor(ImGuiCol_Button, v4(g_pal->focus));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                              v4(mix(g_pal->focus, IM_COL32(255, 255, 255, 255), 0.12f)));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, v4(mix(g_pal->focus, IM_COL32(0, 0, 0, 255), 0.1f)));
-        ImGui::PushStyleColor(ImGuiCol_Text, v4(accent_foreground()));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, tok::radius_small());
-        if (ImGui::Button(label.c_str(), bs))
-            run_command(s, "agent.new");
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor(4);
+        draw_empty_garden(s, dl, ImVec2(pos.x + size.x * 0.5f, fa.y + field.y * 0.42f), k);
         ImGui::PopClipRect();
         return;
     }
@@ -922,76 +1030,26 @@ void draw_garden_scene(App::State& s, ImVec2 pos, ImVec2 size) {
                     since = wall - ch->second.at;
                 const gdn::Pose pose = gdn::pose_for(att, since);
                 PoseMemory& m = g.memory[c.id];
-                const double now = tok::now_ms();
-                if (m.since < -1e8) {  // first sight: no easing in
-                    m.pose = pose;
-                    m.shown = gdn::shape_of(pose);
-                    m.from = m.shown;
-                    m.since = now - gdn::kPoseEaseMs;
-                } else if (m.pose != pose) {
-                    m.from = m.shown;
-                    m.pose = pose;
-                    m.since = now;
-                }
-                const float u =
-                    still ? 1.0f
-                          : static_cast<float>(std::clamp((now - m.since) / gdn::kPoseEaseMs, 0.0, 1.0));
-                m.shown = gdn::mix(m.from, gdn::shape_of(pose), ui::tokens::ease_in_out(u));
+                const float u = ease_pose(m, pose, still);
                 if (u < 1.0f)
                     motion = gdn::Motion::kLively;
                 motion = std::max(motion, gdn::motion_of(pose));
                 const ImVec2 home(fa.x + sp.x, fa.y + sp.y);
                 const float S = sp.size;
-                // A little path under a creature at work.
                 const float range = std::min(g.field.cell_w * 0.17f, S * 0.75f) * (sub ? 0.7f : 1.0f);
-                if (m.shown.travel > 0.02f) {
-                    for (int d = -4; d <= 4; ++d)
-                        dl->AddEllipseFilled(
-                            ImVec2(home.x + static_cast<float>(d) * (range + S * 0.3f) / 4.0f,
-                                   home.y + px(1)),
-                            ImVec2(std::max(1.5f, S * 0.035f), std::max(1.0f, S * 0.018f)),
-                            with_a(k.path, 0.9f * m.shown.travel), 0, 8);
-                }
+                if (m.shown.travel > 0.02f)
+                    draw_path(dl, home, S, range, m.shown.travel, k);
                 const int from = dl->VtxBuffer.Size;
-                const int hidden = sub ? 0 : sp.hidden_kids;
-                const Drawn d = draw_critter(dl, c, home, S, m.shown, g.clock, range, still, k, hidden, s);
-                fade_since(dl, from, m.shown.alpha);
-                (void)d;
-                // Its name under it (agents only).
-                if (!sub) {
-                    const float ly = home.y + px(8);
-                    tok::text(s, dl, tok::t::kCaption, ImVec2(home.x - c.name_w * 0.5f, ly),
-                              with_a(g_pal->text, 0.5f + 0.5f * m.shown.alpha), c.name.c_str());
-                    if (!c.where.empty() && !g.crowded)
-                        dl->AddText(s.fonts.ui, tok::size(tok::t::kCaption),
-                                    ImVec2(home.x - c.where_w * 0.5f, ly + px(15)),
-                                    night() ? g_pal->dim : mix(g_pal->dim, g_pal->text, 0.25f),
-                                    c.where.c_str());
-                }
-                // Hover, click and right-click on its spot (where it lives, so a hopping one is
-                // easy to hit).
-                const float hw = std::max(S * 0.6f, range + S * 0.45f);
-                const ImVec2 ha(home.x - hw, home.y - S * 1.15f);
-                const ImVec2 hb(home.x + hw, home.y + (sub ? px(4) : px(36)));
-                ImGui::SetCursorScreenPos(ha);
-                ImGui::PushID(c.id.c_str());
-                const bool clicked = ImGui::InvisibleButton(
-                    "##critter", ImVec2(hb.x - ha.x, hb.y - ha.y),
-                    ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
-                const bool hov = ImGui::IsItemHovered();
-                const bool right = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-                if (right)
-                    g.menu_id = c.id;
-                draw_menu(s, c.id);
-                ImGui::PopID();
-                if (hov) {
-                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                draw_critter(s, dl, pose_body(c.look, c.body, home, S, m.shown, g.clock, range, still, k),
+                             sub ? 0 : sp.hidden_kids);
+                tok::fade_since(dl, from, m.shown.alpha);
+                if (!sub)
+                    draw_name(s, dl, c, home, m.shown.alpha, g.crowded);
+                if (critter_input(s, g, c, home, S, range, sub)) {
                     hovered = static_cast<int>(i);
                     hovered_at = ImVec2(home.x, home.y - S * 0.5f);
                     hovered_size = S;
                 }
-                if (clicked && !right && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
-                    run_command(s, "garden.open:" + c.id);
             }
         }
     }

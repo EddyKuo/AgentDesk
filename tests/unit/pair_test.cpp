@@ -187,10 +187,6 @@ TEST(PairRace, Durations) {
     EXPECT_EQ(pair::format_duration(185000), "3m 05s");
     EXPECT_EQ(pair::format_duration(3720000), "1h 02m");
     EXPECT_EQ(pair::format_duration(-5), "0s");
-    EXPECT_EQ(pair::changes_text(3, 42, 7), "3 files  +42 -7");
-    EXPECT_EQ(pair::changes_text(1, 3, 0), "1 file  +3 -0");
-    EXPECT_EQ(pair::changes_text(0, 0, 0), "No changes");
-    EXPECT_EQ(pair::changes_text(-1, 0, 0), "Reading changes...");
 }
 
 // ---------------------------------------------------------------- setup

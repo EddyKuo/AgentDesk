@@ -54,10 +54,6 @@ void unset_env_var(const wchar_t* name);
 std::optional<std::wstring> home_folder();
 // `s` without leading and trailing spaces, tabs and line ends.
 std::string trim(std::string_view s);
-// ASCII lowercase.
-std::string lower(std::string_view s);
-// The whole file as bytes; `ok` (when given) says whether it could be opened.
-std::string read_file(const std::filesystem::path& p, bool* ok = nullptr);
 // The system and processor this build runs on, as reports name them ("windows", "x86_64";
 // "macos", "aarch64").
 const char* os_name();

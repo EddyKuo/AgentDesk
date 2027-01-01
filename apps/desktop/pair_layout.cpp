@@ -13,6 +13,9 @@ constexpr const char* kSwapIcon = "\xEE\xAF\x8B";   // codicon arrow-swap
 constexpr const char* kEnterMark = "\xE2\x86\xB5";  // the return arrow
 constexpr float kHeaderH = 40.0f;                   // a pane's header, design px
 constexpr float kStripH = 92.0f;                    // the race result strip
+constexpr float kPickBoxH = 48.0f;                  // the setup card's program boxes
+constexpr float kSwitchRowH = 22.0f;                // its worktrees switch
+constexpr float kSetupButtonH = 36.0f;              // its bottom row
 constexpr std::array<Side, 2> kSides{Side::kLeft, Side::kRight};
 
 long long epoch_ms() {
@@ -38,6 +41,17 @@ bool alive(const App::State& s, const std::string& id) {
     return v != nullptr && !v->lost && v->process_state != "Exited" && s.by_id.contains(id);
 }
 
+// Both sides, or one whose partner ended: the panes show, not the setup card.
+bool has_pair(const App::State& s) {
+    const pr::Phase ph = s.pair.model.phase();
+    return ph == pr::Phase::kRunning || ph == pr::Phase::kHalf;
+}
+
+void show_pair_layout(App::State& s) {
+    if (s.layout().style != "pair")
+        toggle_layout(s, "pair");
+}
+
 // The name the strip and the headers use for a side: the pane's title ("Claude Code (A)").
 std::string side_title(const App::State& s, Side side) {
     const std::string& id = s.pair.model.id(side);
@@ -54,7 +68,7 @@ std::string machine_of_id(App::State& s, const std::string& id) {
 // The pair as ui.json keeps it.
 void remember(App::State& s) {
     auto& ps = s.settings.pair;
-    const bool on = s.pair.model.phase() == pr::Phase::kRunning || s.pair.model.phase() == pr::Phase::kHalf;
+    const bool on = has_pair(s);
     const std::string l = on ? s.pair.model.id(Side::kLeft) : std::string();
     const std::string r = on ? s.pair.model.id(Side::kRight) : std::string();
     if (ps.left == l && ps.right == r)
@@ -194,8 +208,7 @@ std::string start_pair(App::State& s, std::string left, std::string right) {
         start_side(s, hc, machine, side, prof, cwd, pr::session_name(profile_name(profiles, prof), side),
                    g.top, branch, path);
     }
-    if (s.layout().style != "pair")
-        toggle_layout(s, "pair");
+    show_pair_layout(s);
     return {};
 }
 
@@ -212,8 +225,7 @@ std::string pair_existing(App::State& s) {
     new_round(s);
     s.pair.model.adopt(ids[0], ids[1]);
     remember(s);
-    if (s.layout().style != "pair")
-        toggle_layout(s, "pair");
+    show_pair_layout(s);
     s.focus(ids[0]);
     return {};
 }
@@ -252,17 +264,80 @@ std::string send_prompt(App::State& s, pr::Target target, std::string text) {
     return {};
 }
 
-// ---------------------------------------------------------------- small drawing helpers
-// A pill (20 high) in `col` on its 15 % tint; returns its width.
-float pill(App::State& s, ImDrawList* dl, float x, float cy, const char* text, ImU32 col,
-           bool measure = false) {
-    const ImVec2 t = tok::measure(s, ui::tokens::kCaption, text);
-    const float w = t.x + tok::gap_m() + tok::gap_xs();
-    if (!measure) {
-        dl->AddRectFilled(ImVec2(x, cy - px(10)), ImVec2(x + w, cy + px(10)), alpha(col, 0x26), px(10));
-        tok::text(s, dl, ui::tokens::kCaption, ImVec2(x + (w - t.x) * 0.5f, cy - t.y * 0.5f), col, text);
+// pair.swap: the sides change places, with their race, their marks and their panes in the tab.
+std::string swap_pair(App::State& s) {
+    auto& P = s.pair;
+    if (!P.model.swap())
+        return "no pair yet";
+    P.race.swap();
+    if (P.kept)
+        P.kept = pr::other(*P.kept);
+    if (P.finish_side)
+        P.finish_side = pr::other(*P.finish_side);
+    std::swap(P.last_state[0], P.last_state[1]);
+    // The tab shows them the other way round too.
+    const std::string& l = P.model.id(Side::kLeft);
+    const std::string& r = P.model.id(Side::kRight);
+    const auto ll = s.ws.find(l), rl = s.ws.find(r);
+    if (ll.space >= 0 && ll.space == rl.space && ll.tab == rl.tab) {
+        s.ws.move_pane(l, r, std::nullopt);
+        s.doc_changed();
     }
-    return w;
+    remember(s);
+    return {};
+}
+
+// pair.repair: "<side>" opens the menu; "<side>:<session>" puts that session there.
+std::string repair_pair(App::State& s, const std::string& arg) {
+    auto& P = s.pair;
+    const auto colon = arg.find(':');
+    const auto side = pr::parse_side(arg.substr(0, colon));
+    if (!side)
+        return "pair.repair needs left or right";
+    if (!has_pair(s))
+        return "no pair yet";
+    if (colon == std::string::npos) {
+        show_pair_layout(s);
+        P.repair_menu = *side;
+        return {};
+    }
+    const std::string id = arg.substr(colon + 1);
+    if (!alive(s, id))
+        return "no running terminal " + id;
+    const bool swapping = P.model.id(pr::other(*side)) == id;
+    if (!P.model.repair(*side, id))
+        return {};
+    if (swapping) {
+        P.race.swap();
+    } else {
+        P.race.reset();
+        new_round(s);
+    }
+    remember(s);
+    s.focus(id);
+    return {};
+}
+
+// ---------------------------------------------------------------- small drawing helpers
+float pill_width(const App::State& s, const char* text) {
+    return tok::measure(s, ui::tokens::kCaption, text).x + tok::gap_m() + tok::gap_xs();
+}
+
+// A pill (20 high) in `col` on its 15 % tint.
+void pill(App::State& s, ImDrawList* dl, float x, float cy, const char* text, ImU32 col) {
+    const ImVec2 t = tok::measure(s, ui::tokens::kCaption, text);
+    const float w = pill_width(s, text);
+    dl->AddRectFilled(ImVec2(x, cy - px(10)), ImVec2(x + w, cy + px(10)), alpha(col, 0x26), px(10));
+    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x + (w - t.x) * 0.5f, cy - t.y * 0.5f), col, text);
+}
+
+// A, B: which side, in a small circle of radius `r` from `x`.
+void side_letter(App::State& s, ImDrawList* dl, Side side, float x, float cy, float r, ImU32 fill,
+                 ImU32 col) {
+    const char* letter = side == Side::kLeft ? "A" : "B";
+    const ImVec2 t = tok::measure(s, ui::tokens::kCaption, letter);
+    dl->AddCircleFilled(ImVec2(x + r, cy), r, fill);
+    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x + r - t.x * 0.5f, cy - t.y * 0.5f), col, letter);
 }
 
 // A quiet text button (Caption, dim; hover fill). Returns true when clicked.
@@ -370,8 +445,7 @@ void draw_bar(App::State& s, ImVec2 pos, float w, float h) {
     }
     // New, Settings and back to the layout before, as the other full-width layouts have them.
     right = layout_bar_buttons(s, right, cy, "pair.toggle") - tok::gap_m();
-    const pr::Phase ph = s.pair.model.phase();
-    const bool paired = ph == pr::Phase::kRunning || ph == pr::Phase::kHalf;
+    const bool paired = has_pair(s);
     const float bh = px(26);
     if (paired) {
         const char* close = tr("pair.close");
@@ -508,6 +582,236 @@ void draw_pair_art(ImDrawList* dl, ImVec2 c, float side) {
                                   g_pal->done);
 }
 
+// The line under the worktrees switch: what it means for this folder (a warning outside git or when
+// it is off).
+struct FolderNote {
+    std::string text;
+    ImU32 col = 0;
+    const char* glyph = nullptr;  // in front of a warning
+    float indent = 0;             // the glyph's room
+    float h = 0;                  // wrapped to the card's rows
+};
+
+// What the setup card shows, read once a frame, and where its next row goes.
+struct SetupCard {
+    std::vector<std::pair<std::string, std::string>> profiles;
+    ui::HostClient* host = nullptr;
+    std::string left, right;  // the picked profiles
+    std::string cwd;
+    GitInfo git;
+    bool starting = false;
+    bool worktrees = false;  // switched on, and the folder can have them
+    std::string error;
+    FolderNote note;
+    float inner = 0;             // the rows' width
+    float x = 0, cx = 0, y = 0;  // the rows' left edge, the card's middle, the next row's top
+};
+
+FolderNote folder_note(const App::State& s, const SetupCard& c) {
+    const GitInfo& g = c.git;
+    FolderNote n;
+    n.col = g_pal->dim;
+    if (!g.repo) {
+        n.text = c.cwd.empty() ? std::string(tr("pair.note.not_git.here"))
+                               : trf("pair.note.not_git", {display_path(c.cwd)});
+        n.col = g_pal->working;
+        n.glyph = ui::icon::kWarning;
+    } else if (c.worktrees) {
+        n.text = trf("pair.note.worktrees", {folder_name(g.common_top.empty() ? g.top : g.common_top)});
+    } else {
+        n.text = trf("pair.note.shared", {display_path(g.top)});
+        n.col = g_pal->working;
+        n.glyph = ui::icon::kWarning;
+    }
+    n.indent = n.glyph != nullptr ? px(18) : 0.0f;
+    const float cap_fs = tok::size(ui::tokens::kCaption);
+    n.h = s.fonts.ui->CalcTextSizeA(cap_fs, FLT_MAX, c.inner - n.indent, n.text.c_str()).y;
+    return n;
+}
+
+SetupCard read_setup(App::State& s, float inner) {
+    SetupCard c;
+    std::string machine;
+    c.profiles = profiles_here(s, &machine);
+    c.host = s.host_for(machine);
+    std::tie(c.left, c.right) = picks(s, c.profiles);
+    c.cwd = pair_folder(s);
+    c.git = s.git.get(c.cwd, machine);
+    c.starting = s.pair.model.phase() == pr::Phase::kStarting;
+    c.worktrees = s.settings.pair.worktrees && c.git.repo;
+    c.error = s.pair.model.error();
+    c.inner = inner;
+    c.note = folder_note(s, c);
+    return c;
+}
+
+float setup_title_size() {
+    return fpx(ui::tokens::kTitle.size + 3.0f);
+}
+
+// How the card fits the stage.
+struct SetupFit {
+    float h = 0;      // the card's height
+    float sec = 0;    // the space between its sections
+    float art_h = 0;  // the drawing's; 0 without room for it
+};
+
+// A short window drops the drawing first, then tightens the space between the sections.
+SetupFit fit_setup(const SetupCard& c, float room) {
+    const float pad = tok::gap_xl();
+    // Height: art, title, hint, labels + boxes, worktree row (2 lines), folder, error, buttons.
+    const float title_fs = setup_title_size();
+    const float hint_fs = tok::size(ui::tokens::kBody);
+    const float cap_fs = tok::size(ui::tokens::kCaption);
+    auto height = [&](float sec) {
+        return pad + title_fs * 1.3f + tok::gap_xs() + hint_fs * 1.3f + sec + cap_fs * 1.3f + tok::gap_xs() +
+               px(kPickBoxH) + tok::gap_l() + px(kSwitchRowH) + tok::gap_xs() + c.note.h + tok::gap_m() +
+               cap_fs * 1.3f + (c.error.empty() ? 0.0f : tok::gap_s() + cap_fs * 1.3f) + sec +
+               px(kSetupButtonH) + pad;
+    };
+    const float art_h = px(56) + tok::gap_l();
+    SetupFit fit;
+    fit.sec = tok::gap_xl();
+    fit.h = height(fit.sec);
+    const bool show_art = fit.h + art_h <= room - tok::gap_l() * 2;
+    if (!show_art && fit.h > room - tok::gap_s() * 2) {
+        fit.sec = tok::gap_m();
+        fit.h = height(fit.sec);
+    }
+    if (show_art) {
+        fit.h += art_h;
+        fit.art_h = art_h;
+    }
+    return fit;
+}
+
+// The drawing (fading in with the card, `k`), the title and the hint.
+void draw_setup_head(App::State& s, ImDrawList* dl, SetupCard& c, float art_h, float k) {
+    if (art_h > 0.0f) {
+        with_alpha(dl, k, [&] { draw_pair_art(dl, ImVec2(c.cx, c.y + px(28)), px(64)); });
+        c.y += art_h;
+    }
+    auto centred = [&](ImFont* f, float fs, const std::string& t, ImU32 col) {
+        const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str());
+        dl->AddText(f, fs, ImVec2(c.cx - ts.x * 0.5f, c.y), col, t.c_str());
+        c.y += fs * 1.3f;
+    };
+    centred(s.fonts.ui_bold, setup_title_size(), tr("pair.setup.title"), g_pal->text);
+    c.y += tok::gap_xs();
+    centred(s.fonts.ui, tok::size(ui::tokens::kBody), tr("pair.setup.hint"), g_pal->dim);
+}
+
+void draw_vs_badge(App::State& s, ImDrawList* dl, ImVec2 vc) {
+    dl->AddCircleFilled(vc, px(13), g_pal->card);
+    dl->AddCircle(vc, px(13), g_pal->border, 0, 1.0f);
+    const char* vs = tr("pair.vs");
+    const ImVec2 t = tok::measure(s, ui::tokens::kCaption, vs);
+    tok::text(s, dl, ui::tokens::kCaption, ImVec2(vc.x - t.x * 0.5f, vc.y - t.y * 0.5f), g_pal->dim, vs);
+}
+
+// LEFT  [box]  vs  [box]  RIGHT
+void draw_setup_picks(App::State& s, ImDrawList* dl, SetupCard& c) {
+    const float box_h = px(kPickBoxH);
+    const float vs_w = px(36);
+    const float bw = (c.inner - vs_w) * 0.5f;
+    const float x0 = c.x, x1 = x0 + bw + vs_w;
+    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x0, c.y), g_pal->faint, tr("pair.setup.left"));
+    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x1, c.y), g_pal->faint, tr("pair.setup.right"));
+    c.y += tok::size(ui::tokens::kCaption) * 1.3f + tok::gap_xs();
+    draw_pick_box(s, dl, Side::kLeft, ImVec2(x0, c.y), ImVec2(x0 + bw, c.y + box_h), c.profiles, c.left,
+                  c.host, !c.starting);
+    draw_pick_box(s, dl, Side::kRight, ImVec2(x1, c.y), ImVec2(x1 + bw, c.y + box_h), c.profiles, c.right,
+                  c.host, !c.starting);
+    draw_vs_badge(s, dl, ImVec2(x0 + bw + vs_w * 0.5f, c.y + box_h * 0.5f));
+    c.y += box_h + tok::gap_l();
+}
+
+// Separate worktrees: a switch and what it means here.
+void draw_setup_worktrees(App::State& s, ImDrawList* dl, SetupCard& c) {
+    const bool can = c.git.repo;
+    bool on = c.worktrees;
+    const float row_h = px(kSwitchRowH);
+    const ImVec2 sw(c.x, c.y + px(3));
+    const ImVec2 sz(px(30), px(16));
+    ImGui::SetCursorScreenPos(ImVec2(c.x, c.y));
+    ImGui::BeginDisabled(!can || c.starting);
+    const char* label = tr("pair.setup.worktrees");
+    const ImVec2 lt = tok::measure(s, ui::tokens::kBody, label);
+    if (ImGui::InvisibleButton("##pair-wt", ImVec2(sz.x + tok::gap_s() + lt.x, row_h))) {
+        s.settings.pair.worktrees = !s.settings.pair.worktrees;
+        save_settings(s.settings);
+        on = s.settings.pair.worktrees;
+    }
+    const bool hov = ImGui::IsItemHovered();
+    ImGui::EndDisabled();
+    const float kk = tok::fade(ImGui::GetID("##pair-wt-k"), on, ui::tokens::kFastMs);
+    const ImU32 track =
+        can ? mix(mix(g_pal->card, g_pal->text, 0.18f), g_pal->focus, kk) : alpha(g_pal->faint, 0x40);
+    dl->AddRectFilled(sw, ImVec2(sw.x + sz.x, sw.y + sz.y), track, sz.y * 0.5f);
+    const float knob = sz.y - px(4);
+    const float kx = sw.x + px(2) + (sz.x - knob - px(4)) * kk;
+    dl->AddCircleFilled(
+        ImVec2(kx + knob * 0.5f, sw.y + sz.y * 0.5f), knob * 0.5f,
+        can ? (hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(250, 250, 250, 255)) : g_pal->card);
+    tok::text(s, dl, ui::tokens::kBody, ImVec2(sw.x + sz.x + tok::gap_s(), c.y + (row_h - lt.y) * 0.5f),
+              can ? g_pal->text : g_pal->dim, label);
+    c.y += row_h + tok::gap_xs();
+    const FolderNote& n = c.note;
+    const float cap_fs = tok::size(ui::tokens::kCaption);
+    if (n.glyph != nullptr)
+        draw_icon(s, dl, n.glyph, fpx(12), ImVec2(c.x + px(6), c.y + cap_fs * 0.65f), n.col);
+    dl->AddText(s.fonts.ui, cap_fs, ImVec2(c.x + n.indent, c.y), n.col, n.text.c_str(), nullptr,
+                c.inner - n.indent);
+    c.y += n.h + tok::gap_m();
+}
+
+// Where the pair works, and why the last start failed.
+void draw_setup_folder(App::State& s, ImDrawList* dl, SetupCard& c) {
+    const float cap_fs = tok::size(ui::tokens::kCaption);
+    draw_icon(s, dl, ui::icon::kFolder, fpx(12), ImVec2(c.x + px(6), c.y + cap_fs * 0.65f), g_pal->faint);
+    const std::string where = c.cwd.empty() ? std::string(tr("pair.setup.no_folder")) : display_path(c.cwd);
+    text_clipped(dl, s.fonts.ui, cap_fs, ImVec2(c.x + px(18), c.y), g_pal->faint, where, c.inner - px(18));
+    c.y += cap_fs * 1.3f;
+    if (!c.error.empty()) {
+        c.y += tok::gap_s();
+        text_clipped(dl, s.fonts.ui, cap_fs, ImVec2(c.x, c.y), g_pal->needs_you, c.error, c.inner);
+        c.y += cap_fs * 1.3f;
+    }
+}
+
+// The bottom row: what is starting, or Start, pairing what runs already, and the chord back.
+void draw_setup_actions(App::State& s, ImDrawList* dl, const SetupCard& c) {
+    const float x0 = c.x, y = c.y;
+    const float bh = px(kSetupButtonH);
+    if (c.starting) {
+        tok::draw_turning(dl, ImVec2(x0 + px(8), y + bh * 0.5f), px(7), g_pal->dim, px(1.8f));
+        tok::text(s, dl, ui::tokens::kBody,
+                  ImVec2(x0 + px(24), y + (bh - tok::size(ui::tokens::kBody)) * 0.5f), g_pal->dim,
+                  tr(s.pair.starting_note));
+        return;
+    }
+    const std::string start = tr("pair.setup.start");
+    const float sw = accent_button_width(s, start);
+    if (accent_button(s, dl, "##pair-start", start, ImVec2(x0 + c.inner - sw, y), bh,
+                      !c.left.empty() && !c.right.empty()))
+        run_command(s, "pair.start");
+    // Two agents already running: pair them as they are.
+    int agents = 0;
+    for (const auto& id : agent_roster(s).ids)
+        agents += alive(s, id) ? 1 : 0;
+    if (agents >= 2) {
+        const char* existing = tr("pair.setup.existing");
+        const float ew = text_button_width(s, existing);
+        if (text_button(s, dl, "##pair-existing", existing, ImVec2(x0 + c.inner - sw - tok::gap_s() - ew, y),
+                        bh))
+            run_command(s, "pair.start:existing");
+    }
+    const std::string chord = s.keymap.chord_for("pair.toggle");
+    if (!chord.empty())
+        tok::text(s, dl, ui::tokens::kCaption, ImVec2(x0, y + (bh - tok::size(ui::tokens::kCaption)) * 0.5f),
+                  g_pal->faint, trf("pair.setup.back", {chord}).c_str());
+}
+
 void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (!s.host->connected()) {
@@ -517,177 +821,26 @@ void draw_setup(App::State& s, ImVec2 pos, ImVec2 size) {
         draw_state_card(s, pos, size, c);
         return;
     }
-    std::string machine;
-    const auto profiles = profiles_here(s, &machine);
-    ui::HostClient* host = s.host_for(machine);
-    const auto [lp, rp] = picks(s, profiles);
-    const std::string cwd = pair_folder(s);
-    const GitInfo g = s.git.get(cwd, machine);
-    const bool starting = s.pair.model.phase() == pr::Phase::kStarting;
-
     const float cw = std::min(px(600), size.x - tok::gap_xl() * 2);
     const float pad = tok::gap_xl();
-    const float inner = cw - pad * 2;
-    // Height: art, title, hint, labels + boxes, worktree row (2 lines), folder, error, buttons.
-    const float title_fs = fpx(ui::tokens::kTitle.size + 3.0f);
-    const float hint_fs = tok::size(ui::tokens::kBody);
-    const float cap_fs = tok::size(ui::tokens::kCaption);
-    const std::string error = s.pair.model.error();
-    const float box_h = px(48);
-    // The worktree note: what the switch means for this folder (a warning outside git or when off).
-    const bool can_wt = g.repo;
-    const bool wt_on = s.settings.pair.worktrees && can_wt;
-    std::string note;
-    ImU32 note_col = g_pal->dim;
-    const char* glyph = nullptr;
-    if (!can_wt) {
-        note = cwd.empty() ? std::string(tr("pair.note.not_git.here"))
-                           : trf("pair.note.not_git", {display_path(cwd)});
-        note_col = g_pal->working;
-        glyph = ui::icon::kWarning;
-    } else if (wt_on) {
-        note = trf("pair.note.worktrees", {folder_name(g.common_top.empty() ? g.top : g.common_top)});
-    } else {
-        note = trf("pair.note.shared", {display_path(g.top)});
-        note_col = g_pal->working;
-        glyph = ui::icon::kWarning;
-    }
-    const float note_indent = glyph != nullptr ? px(18) : 0.0f;
-    const float note_h = s.fonts.ui->CalcTextSizeA(cap_fs, FLT_MAX, inner - note_indent, note.c_str()).y;
-    // A short window drops the drawing first, then tightens the space between the sections.
-    auto height = [&](float sec) {
-        return pad + title_fs * 1.3f + tok::gap_xs() + hint_fs * 1.3f + sec + cap_fs * 1.3f + tok::gap_xs() +
-               box_h + tok::gap_l() + px(22) + tok::gap_xs() + note_h + tok::gap_m() + cap_fs * 1.3f +
-               (error.empty() ? 0.0f : tok::gap_s() + cap_fs * 1.3f) + sec + px(36) + pad;
-    };
-    const float art_h = px(56) + tok::gap_l();
-    float sec = tok::gap_xl();
-    float ch = height(sec);
-    const bool show_art = ch + art_h <= size.y - tok::gap_l() * 2;
-    if (!show_art && ch > size.y - tok::gap_s() * 2) {
-        sec = tok::gap_m();
-        ch = height(sec);
-    }
-    if (show_art)
-        ch += art_h;
-    const ImVec2 a(pos.x + (size.x - cw) * 0.5f, pos.y + std::max(0.0f, (size.y - ch) * 0.42f));
-    const ImVec2 b(a.x + cw, a.y + ch);
+    SetupCard c = read_setup(s, cw - pad * 2);
+    const SetupFit fit = fit_setup(c, size.y);
+    const ImVec2 a(pos.x + (size.x - cw) * 0.5f, pos.y + std::max(0.0f, (size.y - fit.h) * 0.42f));
+    const ImVec2 b(a.x + cw, a.y + fit.h);
     const float k = tok::appear(ImGui::GetID("##pair-setup"), ui::tokens::kNormalMs, 1000.0);
     const float lift = (1.0f - k) * px(ui::tokens::kSlideDistance);
     const ImVec2 la(a.x, a.y + lift), lb(b.x, b.y + lift);
     with_alpha(dl, k, [&] { tok::card(dl, la, lb, tok::radius_panel(), 1); });
-    float y = la.y + pad;
-    const float cx = (la.x + lb.x) * 0.5f;
-    if (show_art) {
-        with_alpha(dl, k, [&] { draw_pair_art(dl, ImVec2(cx, y + px(28)), px(64)); });
-        y += art_h;
-    }
-    auto centred = [&](ImFont* f, float fs, const std::string& t, ImU32 col) {
-        const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str());
-        dl->AddText(f, fs, ImVec2(cx - ts.x * 0.5f, y), col, t.c_str());
-        y += fs * 1.3f;
-    };
-    centred(s.fonts.ui_bold, title_fs, tr("pair.setup.title"), g_pal->text);
-    y += tok::gap_xs();
-    centred(s.fonts.ui, hint_fs, tr("pair.setup.hint"), g_pal->dim);
-    y += sec;
-
-    // LEFT  [box]  vs  [box]  RIGHT
-    const float vs_w = px(36);
-    const float bw = (inner - vs_w) * 0.5f;
-    const float x0 = la.x + pad, x1 = x0 + bw + vs_w;
-    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x0, y), g_pal->faint, tr("pair.setup.left"));
-    tok::text(s, dl, ui::tokens::kCaption, ImVec2(x1, y), g_pal->faint, tr("pair.setup.right"));
-    y += cap_fs * 1.3f + tok::gap_xs();
-    draw_pick_box(s, dl, Side::kLeft, ImVec2(x0, y), ImVec2(x0 + bw, y + box_h), profiles, lp, host,
-                  !starting);
-    draw_pick_box(s, dl, Side::kRight, ImVec2(x1, y), ImVec2(x1 + bw, y + box_h), profiles, rp, host,
-                  !starting);
-    {
-        const ImVec2 vc(x0 + bw + vs_w * 0.5f, y + box_h * 0.5f);
-        dl->AddCircleFilled(vc, px(13), g_pal->card);
-        dl->AddCircle(vc, px(13), g_pal->border, 0, 1.0f);
-        const char* vs = tr("pair.vs");
-        const ImVec2 t = tok::measure(s, ui::tokens::kCaption, vs);
-        tok::text(s, dl, ui::tokens::kCaption, ImVec2(vc.x - t.x * 0.5f, vc.y - t.y * 0.5f), g_pal->dim, vs);
-    }
-    y += box_h + tok::gap_l();
-
-    // Separate worktrees: a switch and what it means here.
-    {
-        const bool can = can_wt;
-        bool on = wt_on;
-        const ImVec2 sw(x0, y + px(3));
-        const ImVec2 sz(px(30), px(16));
-        ImGui::SetCursorScreenPos(ImVec2(x0, y));
-        ImGui::BeginDisabled(!can || starting);
-        const char* label = tr("pair.setup.worktrees");
-        const ImVec2 lt = tok::measure(s, ui::tokens::kBody, label);
-        if (ImGui::InvisibleButton("##pair-wt", ImVec2(sz.x + tok::gap_s() + lt.x, px(22)))) {
-            s.settings.pair.worktrees = !s.settings.pair.worktrees;
-            save_settings(s.settings);
-            on = s.settings.pair.worktrees;
-        }
-        const bool hov = ImGui::IsItemHovered();
-        ImGui::EndDisabled();
-        const float kk = tok::fade(ImGui::GetID("##pair-wt-k"), on, ui::tokens::kFastMs);
-        const ImU32 track =
-            can ? mix(mix(g_pal->card, g_pal->text, 0.18f), g_pal->focus, kk) : alpha(g_pal->faint, 0x40);
-        dl->AddRectFilled(sw, ImVec2(sw.x + sz.x, sw.y + sz.y), track, sz.y * 0.5f);
-        const float knob = sz.y - px(4);
-        const float kx = sw.x + px(2) + (sz.x - knob - px(4)) * kk;
-        dl->AddCircleFilled(
-            ImVec2(kx + knob * 0.5f, sw.y + sz.y * 0.5f), knob * 0.5f,
-            can ? (hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(250, 250, 250, 255)) : g_pal->card);
-        tok::text(s, dl, ui::tokens::kBody, ImVec2(sw.x + sz.x + tok::gap_s(), y + (px(22) - lt.y) * 0.5f),
-                  can ? g_pal->text : g_pal->dim, label);
-        y += px(22) + tok::gap_xs();
-        if (glyph != nullptr)
-            draw_icon(s, dl, glyph, fpx(12), ImVec2(x0 + px(6), y + cap_fs * 0.65f), note_col);
-        dl->AddText(s.fonts.ui, cap_fs, ImVec2(x0 + note_indent, y), note_col, note.c_str(), nullptr,
-                    inner - note_indent);
-        y += note_h + tok::gap_m();
-    }
-    // Where.
-    {
-        draw_icon(s, dl, ui::icon::kFolder, fpx(12), ImVec2(x0 + px(6), y + cap_fs * 0.65f), g_pal->faint);
-        const std::string where = cwd.empty() ? std::string(tr("pair.setup.no_folder")) : display_path(cwd);
-        text_clipped(dl, s.fonts.ui, cap_fs, ImVec2(x0 + px(18), y), g_pal->faint, where, inner - px(18));
-        y += cap_fs * 1.3f;
-    }
-    if (!error.empty()) {
-        y += tok::gap_s();
-        text_clipped(dl, s.fonts.ui, cap_fs, ImVec2(x0, y), g_pal->needs_you, error, inner);
-        y += cap_fs * 1.3f;
-    }
-    y += sec;
-    const float bh = px(36);
-    if (starting) {
-        tok::draw_turning(dl, ImVec2(x0 + px(8), y + bh * 0.5f), px(7), g_pal->dim, px(1.8f));
-        tok::text(s, dl, ui::tokens::kBody, ImVec2(x0 + px(24), y + (bh - hint_fs) * 0.5f), g_pal->dim,
-                  tr(s.pair.starting_note));
-        return;
-    }
-    const std::string start = tr("pair.setup.start");
-    const float sw = accent_button_width(s, start);
-    if (accent_button(s, dl, "##pair-start", start, ImVec2(x0 + inner - sw, y), bh,
-                      !lp.empty() && !rp.empty()))
-        run_command(s, "pair.start");
-    // Two agents already running: pair them as they are.
-    int agents = 0;
-    for (const auto& id : agent_roster(s).ids)
-        agents += alive(s, id) ? 1 : 0;
-    if (agents >= 2) {
-        const char* existing = tr("pair.setup.existing");
-        const float ew = text_button_width(s, existing);
-        if (text_button(s, dl, "##pair-existing", existing, ImVec2(x0 + inner - sw - tok::gap_s() - ew, y),
-                        bh))
-            run_command(s, "pair.start:existing");
-    }
-    const std::string chord = s.keymap.chord_for("pair.toggle");
-    if (!chord.empty())
-        tok::text(s, dl, ui::tokens::kCaption, ImVec2(x0, y + (bh - cap_fs) * 0.5f), g_pal->faint,
-                  trf("pair.setup.back", {chord}).c_str());
+    c.x = la.x + pad;
+    c.cx = (la.x + lb.x) * 0.5f;
+    c.y = la.y + pad;
+    draw_setup_head(s, dl, c, fit.art_h, k);
+    c.y += fit.sec;
+    draw_setup_picks(s, dl, c);
+    draw_setup_worktrees(s, dl, c);
+    draw_setup_folder(s, dl, c);
+    c.y += fit.sec;
+    draw_setup_actions(s, dl, c);
 }
 
 // ---------------------------------------------------------------- the race strip
@@ -705,8 +858,7 @@ void draw_strip(App::State& s, ImVec2 a, ImVec2 b, const pr::Result& res) {
     draw_flag(dl, ImVec2(x, row1 + px(1)), px(18), res.winner ? win : g_pal->dim);
     x += px(18) + tok::gap_s();
     const std::string head = pr::headline(res, side_title(s, Side::kLeft), side_title(s, Side::kRight));
-    const float tw = tok::text(s, dl, ui::tokens::kTitle, ImVec2(x, row1), g_pal->text, head.c_str());
-    (void)tw;
+    tok::text(s, dl, ui::tokens::kTitle, ImVec2(x, row1), g_pal->text, head.c_str());
     // Close (x) at the top right.
     const float cb = px(22);
     if (icon_button(s, "##pair-dismiss", ui::icon::kClose, ImVec2(b.x - pad - cb + px(4), row1 - px(2)), cb,
@@ -722,15 +874,9 @@ void draw_strip(App::State& s, ImVec2 a, ImVec2 b, const pr::Result& res) {
         ImGui::PushID(static_cast<int>(pr::index(side)));
         float cx = sx;
         const bool won = res.winner && *res.winner == side;
-        const char* letter = side == Side::kLeft ? "A" : "B";
-        {
-            const ImVec2 t = tok::measure(s, ui::tokens::kCaption, letter);
-            const ImU32 bc = won ? win : g_pal->dim;
-            dl->AddCircleFilled(ImVec2(cx + px(10), cy), px(10), alpha(bc, 0x30));
-            tok::text(s, dl, ui::tokens::kCaption, ImVec2(cx + px(10) - t.x * 0.5f, cy - t.y * 0.5f), bc,
-                      letter);
-            cx += px(20) + tok::gap_s();
-        }
+        const ImU32 bc = won ? win : g_pal->dim;
+        side_letter(s, dl, side, cx, cy, px(10), alpha(bc, 0x30), bc);
+        cx += px(20) + tok::gap_s();
         const std::string time = pr::format_duration(res.elapsed[pr::index(side)]);
         cx += tok::text(s, dl, ui::tokens::kBody, ImVec2(cx, cy - tok::size(ui::tokens::kBody) * 0.62f),
                         won ? g_pal->text : g_pal->dim, time.c_str()) +
@@ -914,11 +1060,8 @@ void draw_prompt(App::State& s, ImVec2 pos, float w, float h) {
     const ImVec2 end(pos.x + w, pos.y + h);
     dl->AddRectFilled(pos, end, g_pal->sidebar);
     tok::hline(dl, pos.x, end.x, pos.y, g_pal->border);
-    const pr::Phase ph = P.model.phase();
-    const bool left_ok =
-        (ph == pr::Phase::kRunning || ph == pr::Phase::kHalf) && alive(s, P.model.id(Side::kLeft));
-    const bool right_ok =
-        (ph == pr::Phase::kRunning || ph == pr::Phase::kHalf) && alive(s, P.model.id(Side::kRight));
+    const bool left_ok = has_pair(s) && alive(s, P.model.id(Side::kLeft));
+    const bool right_ok = has_pair(s) && alive(s, P.model.id(Side::kRight));
     const bool any = left_ok || right_ok;
     const float bh = px(34);
     const float cy = pos.y + h * 0.5f;
@@ -988,15 +1131,10 @@ void draw_prompt(App::State& s, ImVec2 pos, float w, float h) {
         run_command(s, "pair.send:right");
 }
 
-}  // namespace
-
 // ---------------------------------------------------------------- the pane frame and header
-StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::SessionView& v, ImVec2 pos,
-                          ImVec2 max, bool focused) {
-    auto& P = s.pair;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+// What is behind the header and the terminal: their grounds, the focus ring and the finish line.
+void draw_pane_frame(App::State& s, ImDrawList* dl, ImVec2 pos, ImVec2 max, bool focused, bool first) {
     const float radius = tok::radius_card();
-    const auto side = P.model.side_of(id);
     dl->AddRectFilled(pos, max, g_pal->term_bg, radius);
     const float hh = px(kHeaderH);
     const ImU32 head_bg = mix(g_pal->term_bg, g_pal->sidebar, 0.6f);
@@ -1004,10 +1142,9 @@ StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::Sessio
     tok::hline(dl, pos.x, max.x, pos.y + hh - 1.0f, tok::divider(head_bg));
     // While the shared prompt bar has the keys no terminal looks focused.
     const float ring =
-        tok::fade(ImGui::GetID("##pair-focus"), focused && !P.prompt_active, ui::tokens::kFastMs);
+        tok::fade(ImGui::GetID("##pair-focus"), focused && !s.pair.prompt_active, ui::tokens::kFastMs);
     dl->AddRect(pos, max, mix(g_pal->border, g_pal->focus, ring), radius, 0, 1.0f);
     // The finish line, when this side crossed it first.
-    const bool first = side && P.finish_side && *P.finish_side == *side;
     if (first) {
         const float k =
             tok::reduce_motion() ? 1.0f : tok::appear(ImGui::GetID("##pair-finish"), 600.0, 1000.0);
@@ -1015,22 +1152,120 @@ StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::Sessio
     } else {
         tok::forget(ImGui::GetID("##pair-finish"));
     }
+}
+
+// The optional facts at the right of a pane's header. A width of 0: nothing to show, or no room.
+struct HeaderFacts {
+    const char* finish = nullptr;  // the finish pill
+    float finish_w = 0;
+    float kept_w = 0;
+    std::string time;  // the turn's
+    bool time_done = false;
+    float time_w = 0;
+    std::string files, add, del;  // the changes; lines added and removed only when there are any
+    float changes_w = 0;
+};
+
+HeaderFacts header_facts(App::State& s, const std::string& id, const ui::SessionView& v,
+                         const std::optional<Side>& side, bool first) {
+    auto& P = s.pair;
+    HeaderFacts f;
+    const GitInfo g = s.git.with_changes(v.cwd, machine_of_id(s, id));
+    if (g.repo) {
+        f.files = g.changed_files < 0    ? std::string("...")
+                  : g.changed_files == 0 ? std::string(tr("common.no_changes"))
+                                         : trnf("common.n_file", g.changed_files);
+        f.changes_w = tok::measure(s, ui::tokens::kCaption, f.files.c_str()).x;
+        if (g.changed_files > 0) {
+            f.add = "+" + std::to_string(g.lines_added);
+            f.del = "-" + std::to_string(g.lines_removed);
+            f.changes_w += tok::gap_s() + tok::measure(s, ui::tokens::kCaption, f.del.c_str()).x +
+                           tok::gap_xs() + tok::measure(s, ui::tokens::kCaption, f.add.c_str()).x;
+        }
+    }
+    if (!side)
+        return f;
+    const pr::Runner& r = P.race.runner(*side);
+    if (r.started_ms != 0) {
+        f.time = pr::format_duration(r.elapsed(epoch_ms()));
+        f.time_done = r.finished();
+        f.time_w = tok::measure(s, ui::tokens::kCaption, f.time.c_str()).x + px(18);
+    }
+    if (first) {
+        f.finish = P.race.result() ? tr("pair.won") : tr("pair.finished_first");
+        f.finish_w = pill_width(s, f.finish);
+    }
+    if (P.kept && *P.kept == *side)
+        f.kept_w = pill_width(s, tr("pair.kept"));
+    return f;
+}
+
+// Keeps what fits in `room`, most telling first: the finish pill, Kept, the turn's time, the changes.
+void fit_facts(HeaderFacts& f, float room) {
+    for (float* w : {&f.finish_w, &f.kept_w, &f.time_w, &f.changes_w}) {
+        if (*w <= 0 || *w + tok::gap_m() > room)
+            *w = 0;
+        else
+            room -= *w + tok::gap_m();
+    }
+}
+
+// Draws the facts that fit, right to left from `right`; returns where the title has to stop.
+float draw_facts(App::State& s, ImDrawList* dl, const HeaderFacts& f, float right, float cy) {
+    const float cap = tok::size(ui::tokens::kCaption);
+    if (f.changes_w > 0) {
+        right -= tok::measure(s, ui::tokens::kCaption, f.files.c_str()).x;
+        tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f), g_pal->faint,
+                  f.files.c_str());
+        if (!f.add.empty()) {
+            right -= tok::gap_s() + tok::measure(s, ui::tokens::kCaption, f.del.c_str()).x;
+            tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f), g_pal->needs_you,
+                      f.del.c_str());
+            right -= tok::gap_xs() + tok::measure(s, ui::tokens::kCaption, f.add.c_str()).x;
+            tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f), g_pal->done,
+                      f.add.c_str());
+        }
+        right -= tok::gap_m();
+    }
+    if (f.time_w > 0) {
+        right -= f.time_w - px(18);
+        tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f),
+                  f.time_done ? g_pal->text : g_pal->dim, f.time.c_str());
+        draw_icon(s, dl, ui::icon::kClock, fpx(12), ImVec2(right - px(9), cy), g_pal->faint);
+        right -= px(18) + tok::gap_m();
+    }
+    if (f.kept_w > 0) {
+        right -= f.kept_w;
+        pill(s, dl, right, cy, tr("pair.kept"), tok::selected_edge());
+        right -= tok::gap_s();
+    }
+    if (f.finish_w > 0) {
+        right -= f.finish_w;
+        pill(s, dl, right, cy, f.finish, g_pal->done);
+        right -= tok::gap_s();
+    }
+    return right;
+}
+
+}  // namespace
+
+StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::SessionView& v, ImVec2 pos,
+                          ImVec2 max, bool focused) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const auto side = s.pair.model.side_of(id);
+    const bool first = side && s.pair.finish_side && *s.pair.finish_side == *side;
+    draw_pane_frame(s, dl, pos, max, focused, first);
+    const float hh = px(kHeaderH);
     const float cy = pos.y + hh * 0.5f + (first ? px(2) : 0.0f);
     float x = pos.x + tok::gap_m();
-    // A, B: which side, in a small circle.
     if (side) {
-        const char* letter = *side == Side::kLeft ? "A" : "B";
-        const ImVec2 t = tok::measure(s, ui::tokens::kCaption, letter);
-        dl->AddCircleFilled(ImVec2(x + px(9), cy), px(9), alpha(g_pal->text, 0x18));
-        tok::text(s, dl, ui::tokens::kCaption, ImVec2(x + px(9) - t.x * 0.5f, cy - t.y * 0.5f), g_pal->dim,
-                  letter);
+        side_letter(s, dl, *side, x, cy, px(9), alpha(g_pal->text, 0x18), g_pal->dim);
         x += px(18) + tok::gap_s();
     }
     const ui::Program prog = program_of(v);
     program_icon(dl, prog, ImVec2(x, cy - px(8)), px(16), g_pal->text);
     x += px(16) + tok::gap_s();
     const float fs = tok::size(ui::tokens::kBody);
-    const float cap = tok::size(ui::tokens::kCaption);
     const std::string title = s.pane_title(id);
     const Attention att = s.attention_of(id);
     const bool marked = v.process_state == "Running" && att != Attention::kNone && att != Attention::kIdle;
@@ -1039,93 +1274,18 @@ StyledPane draw_pair_pane(App::State& s, const std::string& id, const ui::Sessio
     const float title_w = s.fonts.ui_medium->CalcTextSizeA(fs, FLT_MAX, 0, title.c_str()).x;
     const float need = std::min(title_w, px(150)) + tok::gap_s() + mark_w;
 
-    // Right to left: Change (always), then what fits, most telling first: the finish pill, Kept,
-    // the turn's time, the changes.
+    // Right to left: Change (always), then the facts that fit.
     float right = max.x - tok::gap_s();
     const float bh = px(22);
-    {
-        const char* change = tr("pair.change");
-        right -= text_button_width(s, change, ui::tokens::kCaption);
-        if (side && text_button(s, dl, "##pair-change", change, ImVec2(right, cy - bh * 0.5f), bh, true,
-                                g_pal->dim, ui::tokens::kCaption))
-            s.pair.repair_menu = *side;
-        right -= tok::gap_m();
-    }
-    const GitInfo g = s.git.with_changes(v.cwd, machine_of_id(s, id));
-    std::string files, add, del;
-    float changes_w = 0;
-    if (g.repo) {
-        files = g.changed_files < 0    ? std::string("...")
-                : g.changed_files == 0 ? std::string(tr("common.no_changes"))
-                                       : trnf("common.n_file", g.changed_files);
-        changes_w = tok::measure(s, ui::tokens::kCaption, files.c_str()).x;
-        if (g.changed_files > 0) {
-            add = "+" + std::to_string(g.lines_added);
-            del = "-" + std::to_string(g.lines_removed);
-            changes_w += tok::gap_s() + tok::measure(s, ui::tokens::kCaption, del.c_str()).x + tok::gap_xs() +
-                         tok::measure(s, ui::tokens::kCaption, add.c_str()).x;
-        }
-    }
-    std::string time;
-    bool time_done = false;
-    float time_w = 0;
-    const char* finish = nullptr;
-    float finish_w = 0, kept_w = 0;
-    const bool kept = side && P.kept && *P.kept == *side;
-    if (side) {
-        const pr::Runner& r = P.race.runner(*side);
-        if (r.started_ms != 0) {
-            time = pr::format_duration(r.elapsed(epoch_ms()));
-            time_done = r.finished();
-            time_w = tok::measure(s, ui::tokens::kCaption, time.c_str()).x + px(18);
-        }
-        if (first) {
-            finish = P.race.result() ? tr("pair.won") : tr("pair.finished_first");
-            finish_w = pill(s, dl, 0, cy, finish, g_pal->done, true);
-        }
-        if (kept)
-            kept_w = pill(s, dl, 0, cy, tr("pair.kept"), tok::selected_edge(), true);
-    }
-    float room = right - x - need;
-    auto take = [&](float w) {
-        if (w <= 0 || w + tok::gap_m() > room)
-            return false;
-        room -= w + tok::gap_m();
-        return true;
-    };
-    const bool show_finish = take(finish_w);
-    const bool show_kept = take(kept_w);
-    const bool show_time = take(time_w);
-    const bool show_changes = take(changes_w);
-    if (show_changes) {
-        right -= tok::measure(s, ui::tokens::kCaption, files.c_str()).x;
-        tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f), g_pal->faint, files.c_str());
-        if (!add.empty()) {
-            right -= tok::gap_s() + tok::measure(s, ui::tokens::kCaption, del.c_str()).x;
-            tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f), g_pal->needs_you,
-                      del.c_str());
-            right -= tok::gap_xs() + tok::measure(s, ui::tokens::kCaption, add.c_str()).x;
-            tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f), g_pal->done, add.c_str());
-        }
-        right -= tok::gap_m();
-    }
-    if (show_time) {
-        right -= time_w - px(18);
-        tok::text(s, dl, ui::tokens::kCaption, ImVec2(right, cy - cap * 0.62f),
-                  time_done ? g_pal->text : g_pal->dim, time.c_str());
-        draw_icon(s, dl, ui::icon::kClock, fpx(12), ImVec2(right - px(9), cy), g_pal->faint);
-        right -= px(18) + tok::gap_m();
-    }
-    if (show_kept) {
-        right -= kept_w;
-        pill(s, dl, right, cy, tr("pair.kept"), tok::selected_edge());
-        right -= tok::gap_s();
-    }
-    if (show_finish) {
-        right -= finish_w;
-        pill(s, dl, right, cy, finish, g_pal->done);
-        right -= tok::gap_s();
-    }
+    const char* change = tr("pair.change");
+    right -= text_button_width(s, change, ui::tokens::kCaption);
+    if (side && text_button(s, dl, "##pair-change", change, ImVec2(right, cy - bh * 0.5f), bh, true,
+                            g_pal->dim, ui::tokens::kCaption))
+        s.pair.repair_menu = *side;
+    right -= tok::gap_m();
+    HeaderFacts facts = header_facts(s, id, v, side, first);
+    fit_facts(facts, right - x - need);
+    right = draw_facts(s, dl, facts, right, cy);
     // Left: the pane's name, then the state.
     const float tw = text_clipped(dl, s.fonts.ui_medium, fs, ImVec2(x, cy - fs * 0.6f), g_pal->text, title,
                                   std::max(0.0f, right - x - mark_w));
@@ -1250,7 +1410,7 @@ void pair_tick(App::State& s) {
     }
     if (P.model.phase() == pr::Phase::kStarting && Clock::now() - P.starting_since > std::chrono::minutes(11))
         P.model.failed("agent-host did not answer");
-    if (P.model.phase() != pr::Phase::kRunning && P.model.phase() != pr::Phase::kHalf)
+    if (!has_pair(s))
         return;
     std::vector<std::string> live;
     for (const Side side : kSides)
@@ -1306,73 +1466,25 @@ std::optional<std::string> exec_pair_command(App::State& s, const std::string& n
         return start_pair(s, comma == std::string::npos ? std::string() : arg.substr(0, comma),
                           comma == std::string::npos ? std::string() : arg.substr(comma + 1));
     }
-    const bool paired = P.model.phase() == pr::Phase::kRunning || P.model.phase() == pr::Phase::kHalf;
     if (name == "pair.send") {
         // "<both|left|right>" sends the bar's text; "<target>:<text>" that text.
         const auto colon = arg.find(':');
         const auto target = pr::parse_target(arg.substr(0, colon));
         if (!target)
             return std::string("pair.send needs both, left or right");
-        if (!paired)
+        if (!has_pair(s))
             return std::string("no pair yet");
         return send_prompt(s, *target, colon == std::string::npos ? std::string() : arg.substr(colon + 1));
     }
     if (name == "pair.prompt") {
-        if (s.layout().style != "pair")
-            toggle_layout(s, "pair");
+        show_pair_layout(s);
         P.prompt_focus = true;
         return std::string();
     }
-    if (name == "pair.swap") {
-        if (!P.model.swap())
-            return std::string("no pair yet");
-        P.race.swap();
-        if (P.kept)
-            P.kept = pr::other(*P.kept);
-        if (P.finish_side)
-            P.finish_side = pr::other(*P.finish_side);
-        std::swap(P.last_state[0], P.last_state[1]);
-        // The tab shows them the other way round too.
-        const std::string& l = P.model.id(Side::kLeft);
-        const std::string& r = P.model.id(Side::kRight);
-        const auto ll = s.ws.find(l), rl = s.ws.find(r);
-        if (ll.space >= 0 && ll.space == rl.space && ll.tab == rl.tab) {
-            s.ws.move_pane(l, r, std::nullopt);
-            s.doc_changed();
-        }
-        remember(s);
-        return std::string();
-    }
-    if (name == "pair.repair") {
-        // "<side>" opens the menu; "<side>:<session>" puts that session there.
-        const auto colon = arg.find(':');
-        const auto side = pr::parse_side(arg.substr(0, colon));
-        if (!side)
-            return std::string("pair.repair needs left or right");
-        if (!paired)
-            return std::string("no pair yet");
-        if (colon == std::string::npos) {
-            if (s.layout().style != "pair")
-                toggle_layout(s, "pair");
-            P.repair_menu = *side;
-            return std::string();
-        }
-        const std::string id = arg.substr(colon + 1);
-        if (!alive(s, id))
-            return "no running terminal " + id;
-        const bool swapping = P.model.id(pr::other(*side)) == id;
-        if (!P.model.repair(*side, id))
-            return std::string();
-        if (swapping) {
-            P.race.swap();
-        } else {
-            P.race.reset();
-            new_round(s);
-        }
-        remember(s);
-        s.focus(id);
-        return std::string();
-    }
+    if (name == "pair.swap")
+        return swap_pair(s);
+    if (name == "pair.repair")
+        return repair_pair(s, arg);
     if (name == "pair.close") {
         P.model.close();
         P.race.reset();

@@ -14,22 +14,6 @@
 
 namespace agentdesk::ui::mission {
 
-// ---- the grid
-struct GridShape {
-    int cols = 0;
-    int rows = 0;
-    float tile_w = 0;
-    float tile_h = 0;
-    bool scroll = false;  // the rows are taller than `h` together: the wall scrolls
-    float content_h = 0;  // every row and the gaps between
-};
-
-// `count` tiles in a `w` x `h` area, `gap` apart: 1 tile 1x1, 2 2x1, 3-4 2x2, 5-6 3x2, 7-9 3x3,
-// 10-12 4x3, more 4 columns (never more than `max_cols`). A tile is at least `min_w` x `min_h`:
-// columns are dropped until tiles are wide enough (down to one), and when the rows do not fit the
-// wall scrolls, with as many rows on screen as fit at the minimum height, stretched to fill it.
-GridShape wall_grid(int count, float w, float h, float gap, float min_w, float min_h, int max_cols = 4);
-
 // ---- order
 struct WallAgent {
     std::string id;

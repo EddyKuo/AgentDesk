@@ -8,12 +8,11 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <fstream>
 #include <optional>
-#include <sstream>
 
 #include "agentdesk/mod_api.h"
 #include "agentdesk/platform/dynamic_library.hpp"
+#include "agentdesk/platform/file_bytes.hpp"
 #include "agentdesk/platform/text.hpp"
 
 namespace agentdesk::ui {
@@ -27,13 +26,6 @@ Json session_json(const ModSession& s) {
             {"cwd", s.cwd},         {"state", s.agent_state}, {"process", s.process_state},
             {"machine", s.machine}, {"parent", s.parent},     {"created_at", s.created_at},
             {"labels", s.labels},   {"focused", s.focused}};
-}
-
-std::string read_file(const std::filesystem::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
 }
 
 std::string dump(const Json& j) {
@@ -77,7 +69,7 @@ std::optional<Json> read_object(const std::filesystem::path& file) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec))
         return std::nullopt;
-    auto j = Json::parse(read_file(file), nullptr, false);
+    auto j = Json::parse(platform::read_file(file), nullptr, false);
     if (!j.is_object())
         return std::nullopt;
     return j;

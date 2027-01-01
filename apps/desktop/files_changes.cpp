@@ -70,10 +70,7 @@ struct FileTree {
 };
 
 char change_mark(const SidePanels& p, const std::string& rel) {
-    std::string key = rel;
-    for (auto& c : key)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const auto m = p.marks.find(key);
+    const auto m = p.marks.find(platform::ascii_lower(rel));
     return m != p.marks.end() ? m->second : 0;
 }
 

@@ -14,13 +14,6 @@ namespace agentdesk::ui::review {
 // "".
 std::string next_change(const std::vector<std::string>& paths, const std::string& current, int step);
 
-// "src/auth/token.ts" -> {"src/auth/", "token.ts"}; no folder -> {"", path}.
-struct PathParts {
-    std::string dir;
-    std::string name;
-};
-PathParts split_path(const std::string& path);
-
 // Columns a UTF-8 text takes in a fixed grid: East Asian wide characters count 2, the rest 1.
 int display_width(std::string_view text);
 

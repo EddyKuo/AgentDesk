@@ -29,19 +29,14 @@ struct CodeLang {
     bool code = true;  // false: plain text, no colours
 };
 
-std::string lower(std::string s) {
-    for (auto& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 CodeLang code_lang(const std::string& path) {
     std::string ext;
     const auto dot = path.find_last_of('.');
     const auto slash = path.find_last_of('/');
     if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
-        ext = lower(path.substr(dot + 1));
-    const std::string name = lower(slash == std::string::npos ? path : path.substr(slash + 1));
+        ext = platform::ascii_lower(path.substr(dot + 1));
+    const std::string name =
+        platform::ascii_lower(slash == std::string::npos ? path : path.substr(slash + 1));
     static const std::set<std::string> kSlash = {
         "c",     "h",    "cpp", "hpp",  "cc",    "cxx",  "hh",   "inl",   "cs",    "java",  "kt",  "kts",
         "swift", "go",   "rs",  "js",   "jsx",   "ts",   "tsx",  "mjs",   "cjs",   "mts",   "cts", "css",

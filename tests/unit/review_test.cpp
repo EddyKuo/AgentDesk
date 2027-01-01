@@ -26,13 +26,6 @@ TEST(Review, NextChangeWithoutAnOpenFileStartsAtAnEnd) {
     EXPECT_EQ(next_change({"only"}, "only", 1), "only");
 }
 
-TEST(Review, SplitPathKeepsTheSlashWithTheFolder) {
-    EXPECT_EQ(split_path("src/auth/token.ts").dir, "src/auth/");
-    EXPECT_EQ(split_path("src/auth/token.ts").name, "token.ts");
-    EXPECT_EQ(split_path("notes.md").dir, "");
-    EXPECT_EQ(split_path("notes.md").name, "notes.md");
-}
-
 TEST(Review, DisplayWidthCountsWideCharactersTwice) {
     EXPECT_EQ(display_width("abc"), 3);
     EXPECT_EQ(display_width("\xE4\xB8\xAD\xE6\x96\x87"), 4);  // 中文

@@ -1,6 +1,6 @@
-// Tests for the rules Mission Control left behind (Stage and other views use them): a wall's grid,
-// the tile order, the filter, the screen's last lines for a thumbnail, keyboard moves on a grid and
-// message cleaning. Stage's own rules and Mission Control's retirement are in stage_test.cpp.
+// Tests for the rules Mission Control left behind (Stage and other views use them): the tile order,
+// the filter, the screen's last lines for a thumbnail, keyboard moves on a grid and message cleaning.
+// Stage's own rules and Mission Control's retirement are in stage_test.cpp.
 #include "agentdesk/ui/mission.hpp"
 
 #include <gtest/gtest.h>
@@ -43,42 +43,6 @@ std::string text_of(const TailLine& l) {
     return t;
 }
 }  // namespace
-
-// Columns by count (1, 2, 2x2, 3x2, 3x3, 4x3), the 240 x 150 minimum and scrolling.
-TEST(Mission, WallGridColumnsRowsAndScrolling) {
-    // The 1280 x 820 window's wall: 1256 x 726 inside 12 px padding.
-    EXPECT_EQ(wall_grid(0, 1256, 726, 12, 240, 150).cols, 0);
-    const auto one = wall_grid(1, 1256, 726, 12, 240, 150);
-    EXPECT_EQ(one.cols, 1);
-    EXPECT_EQ(one.rows, 1);
-    EXPECT_EQ(wall_grid(2, 1256, 726, 12, 240, 150).cols, 2);
-    const auto four = wall_grid(4, 1256, 726, 12, 240, 150);
-    EXPECT_EQ(four.cols, 2);
-    EXPECT_EQ(four.rows, 2);
-    const auto six = wall_grid(6, 1256, 726, 12, 240, 150);
-    EXPECT_EQ(six.cols, 3);
-    EXPECT_EQ(six.rows, 2);
-    EXPECT_NEAR(six.tile_w, (1256 - 24) / 3.0f, 0.01f);
-    EXPECT_NEAR(six.tile_h, 357.0f, 0.01f);
-    EXPECT_FALSE(six.scroll);
-    EXPECT_EQ(wall_grid(9, 1256, 726, 12, 240, 150).cols, 3);
-    const auto twelve = wall_grid(12, 1256, 726, 12, 240, 150);
-    EXPECT_EQ(twelve.cols, 4);
-    EXPECT_EQ(twelve.rows, 3);
-    EXPECT_FALSE(twelve.scroll);
-    // 30: four columns, rows of at least 150 px, scrolling; four rows share the height.
-    const auto many = wall_grid(30, 1256, 726, 12, 240, 150);
-    EXPECT_EQ(many.cols, 4);
-    EXPECT_EQ(many.rows, 8);
-    EXPECT_TRUE(many.scroll);
-    EXPECT_GE(many.tile_h, 150.0f);
-    EXPECT_NEAR(many.tile_h, (726 - 36) / 4.0f, 0.01f);
-    EXPECT_NEAR(many.content_h, many.tile_h * 8 + 12 * 7, 0.01f);
-    // A narrow window drops columns: 500 px fits two 244 px tiles, 400 px one.
-    EXPECT_EQ(wall_grid(6, 500, 726, 12, 240, 150).cols, 2);
-    EXPECT_EQ(wall_grid(6, 400, 726, 12, 240, 150).cols, 1);
-    EXPECT_EQ(wall_grid(30, 3000, 2000, 12, 240, 150, 4).cols, 4);  // never more than four
-}
 
 // Needs you, done, working, idle, others; unreachable machines last; sub-agents fold into their
 // parent unless asked for, then follow it; an orphan sub-agent stands alone.

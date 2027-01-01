@@ -1,12 +1,9 @@
 // Child processes for the updater and telemetry, and small file and text helpers.
 #include "system_process.hpp"
 
-#include <cctype>
 #include <chrono>
-#include <fstream>
 #include <map>
 #include <memory>
-#include <sstream>
 #include <thread>
 
 #include "agentdesk/platform/system.hpp"
@@ -97,22 +94,6 @@ std::string trim(std::string_view s) {
     if (a == std::string_view::npos)
         return {};
     return std::string(s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1));
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::string read_file(const std::filesystem::path& p, bool* ok) {
-    std::ifstream in(p, std::ios::binary);
-    if (ok != nullptr)
-        *ok = static_cast<bool>(in);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
 }
 
 std::uint64_t unix_now() {

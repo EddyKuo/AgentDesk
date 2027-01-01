@@ -6,13 +6,6 @@
 
 namespace agentdesk::desktop::detail {
 
-// ASCII lower case; other bytes (UTF-8 sequences included) stay as they are.
-inline std::string ascii_lower(std::string text) {
-    for (auto& c : text)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
-
 // Breaks `text` into lines no wider than `width` (font at `size` pixels) and calls
 // `line(begin, end)` for each. Spaces after a break are skipped, and so are newlines unless
 // `skip_newlines` is false.

@@ -98,23 +98,6 @@ void empty_desktop(App::State& s, ImDrawList* dl, ImVec2 a, ImVec2 b) {
 }
 
 // ------------------------------------------------------------------ menu bar
-mac::MenuContext menu_context(App::State& s) {
-    mac::MenuContext c;
-    for (const auto& l : s.layouts)  // fun layouts only when listed (Settings > Look > Fun layouts)
-        if (ui::styles::is_listed(l.name, s.settings.styles.fun_layouts, s.layout().name))
-            c.layouts.emplace_back(l.name, layout_display_name(l.name));
-    c.layout = s.layout().name;
-    c.fill = s.mac.fill;
-    if (ui::Space* sp = s.ws.active(); sp != nullptr) {
-        c.space = s.ws.active_space;
-        for (int i = 0; i < static_cast<int>(sp->tabs.size()); ++i) {
-            const ui::Tab& t = sp->tabs[static_cast<std::size_t>(i)];
-            c.tabs.push_back({tab_label(s, t, i, s.ws.sessions_in(t)), i == sp->active_tab, t.settled});
-        }
-    }
-    return c;
-}
-
 void open_menu(App::State& s, int m) {
     s.mac.menu = m;
     s.mac.keyed = false;
@@ -177,7 +160,7 @@ void menu_row_mac(App::State& s, const mac::MenuItem& it, int n, float w) {
 void draw_menu_dropdown(App::State& s) {
     if (s.mac.menu < 0 || s.mac.menu >= static_cast<int>(s.mac.menu_at.size()))
         return;
-    const auto items = mac::menu_items(static_cast<mac::Menu>(s.mac.menu), menu_context(s));
+    const auto items = mac::menu_items(static_cast<mac::Menu>(s.mac.menu), menu_bar_context(s));
     float lw = 0;
     float cw = 0;
     for (const auto& it : items) {
@@ -290,6 +273,23 @@ float draw_agents_item(App::State& s, ImDrawList* dl, float right, float top, fl
 }
 
 }  // namespace
+
+mac::MenuContext menu_bar_context(App::State& s) {
+    mac::MenuContext c;
+    for (const auto& l : s.layouts)  // fun layouts only when listed (Settings > Look > Fun layouts)
+        if (ui::styles::is_listed(l.name, s.settings.styles.fun_layouts, s.layout().name))
+            c.layouts.emplace_back(l.name, layout_display_name(l.name));
+    c.layout = s.layout().name;
+    c.fill = s.mac.fill;
+    if (ui::Space* sp = s.ws.active(); sp != nullptr) {
+        c.space = s.ws.active_space;
+        for (int i = 0; i < static_cast<int>(sp->tabs.size()); ++i) {
+            const ui::Tab& t = sp->tabs[static_cast<std::size_t>(i)];
+            c.tabs.push_back({tab_label(s, t, i, s.ws.sessions_in(t)), i == sp->active_tab, t.settled});
+        }
+    }
+    return c;
+}
 
 // The tree to place: the window fills the desktop (no margins, square corners, the Dock in its own
 // 10 px band), or there is no tab (the window card is not drawn).
@@ -465,9 +465,20 @@ void draw_mac_window_title(App::State& s, ImVec2 pos, float w, float h) {
 // space's tabs (the focused pane's program icon; a dot when something runs, a badge for its
 // state, faded when put away), a separator, "+" and the gear. Pointing at a tile magnifies it and
 // its neighbours and shows its name above it.
-void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ui::Space* asp = s.ws.active();
+namespace {
+// The Dock this frame: its tiles and where they go.
+struct DockView {
+    std::vector<mac::DockItem> items;
+    mac::DockGeometry geom;
+    float tile = 0;         // a tile's side before the magnification
+    float gap = 0;          // between two tiles
+    ImVec2 a, b;            // the glass plate
+    float base_bottom = 0;  // the tiles' bottom edge: they grow upward
+};
+
+DockView dock_view(App::State& s, ImVec2 pos, float w, float h) {
+    DockView v;
+    const ui::Space* asp = s.ws.active();
     std::vector<std::string> space_ids;
     std::vector<std::string> tab_ids;
     for (const auto& sp : s.ws.spaces)
@@ -475,36 +486,38 @@ void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
     if (asp != nullptr)
         for (const auto& t : asp->tabs)
             tab_ids.push_back(t.id);
-    const auto items = mac::dock_items(space_ids, tab_ids);
-    float tile = px(44);
-    float gap = px(10);
+    v.items = mac::dock_items(space_ids, tab_ids);
+    v.tile = px(44);
+    v.gap = px(10);
     float pad = px(10);
-    auto geom = mac::dock_geometry(items, tile, gap, pad);
-    if (geom.width > w && geom.width > 0) {  // too many tiles: the whole Dock shrinks to fit
-        const float k = w / geom.width;
-        tile *= k;
-        gap *= k;
+    v.geom = mac::dock_geometry(v.items, v.tile, v.gap, pad);
+    if (v.geom.width > w && v.geom.width > 0) {  // too many tiles: the whole Dock shrinks to fit
+        const float k = w / v.geom.width;
+        v.tile *= k;
+        v.gap *= k;
         pad *= k;
-        geom = mac::dock_geometry(items, tile, gap, pad);
+        v.geom = mac::dock_geometry(v.items, v.tile, v.gap, pad);
     }
-    const ImVec2 a(std::round(pos.x + (w - geom.width) * 0.5f), pos.y);
-    const ImVec2 b(a.x + geom.width, pos.y + h);
-    dl->AddRectFilled(a, b, dock_color(), px(18));
-    dl->AddRect(a, b, g_pal->border, px(18));
-    const float base_bottom = a.y + (h + tile) * 0.5f;
-    const auto cwd = s.session_cwds();
+    v.a = ImVec2(std::round(pos.x + (w - v.geom.width) * 0.5f), pos.y);
+    v.b = ImVec2(v.a.x + v.geom.width, pos.y + h);
+    v.base_bottom = v.a.y + (h + v.tile) * 0.5f;
+    return v;
+}
 
-    // Pass 1: hit areas (each tile's runs halfway into the gaps), clicks and the tab menus.
+// The hit areas (each tile's runs halfway into the gaps), clicks and the tab menus. Returns the tile under
+// the pointer, -1 for none.
+int dock_input(App::State& s, const DockView& v, float h) {
+    ui::Space* asp = s.ws.active();
     int hovered = -1;
     std::string close_tab;
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        const auto& it = items[i];
+    for (std::size_t i = 0; i < v.items.size(); ++i) {
+        const auto& it = v.items[i];
         if (!it.tile())
             continue;
-        const float x = a.x + geom.x[i];
-        ImGui::SetCursorScreenPos(ImVec2(x - gap * 0.5f, a.y));
+        const float x = v.a.x + v.geom.x[i];
+        ImGui::SetCursorScreenPos(ImVec2(x - v.gap * 0.5f, v.a.y));
         ImGui::PushID(it.key.c_str());
-        const bool clicked = ImGui::InvisibleButton("##dock", ImVec2(tile + gap, h));
+        const bool clicked = ImGui::InvisibleButton("##dock", ImVec2(v.tile + v.gap, h));
         if (ImGui::IsItemHovered())
             hovered = static_cast<int>(i);
         switch (it.kind) {
@@ -522,7 +535,7 @@ void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
             case mac::DockItem::Kind::kNew:
                 if (clicked)
                     ImGui::OpenPopup("##newmenu");
-                ImGui::SetNextWindowPos(ImVec2(x + tile * 0.5f, a.y - px(8)), ImGuiCond_Always,
+                ImGui::SetNextWindowPos(ImVec2(x + v.tile * 0.5f, v.a.y - px(8)), ImGuiCond_Always,
                                         ImVec2(0.5f, 1.0f));
                 draw_new_menu(s);
                 break;
@@ -537,8 +550,11 @@ void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
     }
     if (!close_tab.empty())
         run_command(s, "tab.close:" + close_tab);
+    return hovered;
+}
 
-    // Pass 2: the magnification, eased toward its target each frame.
+// The magnification, eased toward its target each frame.
+void ease_dock(App::State& s, const std::vector<mac::DockItem>& items, int hovered) {
     const float dt = ImGui::GetIO().DeltaTime;
     bool moving = false;
     std::map<std::string, float> scale;
@@ -552,126 +568,174 @@ void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
     s.mac.scale = std::move(scale);
     if (moving && s.config.wake)
         s.config.wake();  // another frame while the tiles ease
+}
 
-    // Pass 3: the tiles, bottom-aligned so they grow upward.
+// One tile's square this frame.
+struct DockTile {
+    ImVec2 a, b;
+    float side = 0;
+    float radius = 0;
+    float cx = 0;  // the slot's centre
+};
+
+// What a tile says beside its picture.
+struct DockTileText {
+    std::string label;                 // the name above it under the pointer
+    Attention att = Attention::kNone;  // the badge on its corner
+    bool dot = false;                  // the shown space, or a tab with a program running
+    bool faded = false;                // put away
+};
+
+DockTileText draw_dock_space(App::State& s, ImDrawList* dl, int index, const DockTile& tile,
+                             const std::map<std::string, std::string>& cwd) {
+    DockTileText out;
+    const ui::Space& sp = s.ws.spaces[static_cast<std::size_t>(index)];
+    out.label = s.ws.space_title(index, cwd);
+    draw_space_avatar(s, dl, tile.a, tile.side, avatar_color(sp.color), IM_COL32(255, 255, 255, 255),
+                      avatar_letter(out.label), tile.side * 0.42f, tile.radius);
+    out.dot = index == s.ws.active_space;
+    std::vector<Attention> atts;
+    for (const auto& t : sp.tabs)
+        atts.push_back(tab_attention(s, s.ws.sessions_in(t)));
+    out.att = ui::most_urgent(atts);
+    if (out.att == Attention::kWorking || out.att == Attention::kIdle)
+        out.att = Attention::kNone;  // a space only calls out what needs a look
+    return out;
+}
+
+DockTileText draw_dock_tab(App::State& s, ImDrawList* dl, const ui::Space& space, int index,
+                           const DockTile& tile) {
+    const auto& [a, b, side, rad, cx] = tile;
+    DockTileText out;
+    const ui::Tab& t = space.tabs[static_cast<std::size_t>(index)];
+    const auto ids = s.ws.sessions_in(t);
+    out.label = tab_label(s, t, index, ids);
+    std::string shown =
+        std::find(ids.begin(), ids.end(), t.focused) != ids.end() ? t.focused : lead_pane(s, ids);
+    ui::Program prog;
+    prog.key = "program";
+    if (const auto v = s.views_by_id.find(shown); v != s.views_by_id.end())
+        prog = program_of(v->second);
+    dl->AddRectFilled(a, b, hex_color(prog.tile, IM_COL32(0x1c, 0x1d, 0x21, 255)), rad);
+    dl->AddRect(a, b, alpha(IM_COL32(255, 255, 255, 255), g_pal->light ? 0 : 18), rad);
+    const float icon = side * 0.56f;
+    program_icon(dl, prog, ImVec2(cx - icon * 0.5f, a.y + (side - icon) * 0.5f), icon,
+                 hex_color(prog.color, IM_COL32(255, 255, 255, 255)));
+    if (index == space.active_tab)
+        dl->AddRect(ImVec2(a.x - px(2), a.y - px(2)), ImVec2(b.x + px(2), b.y + px(2)),
+                    alpha(g_pal->focus, 200), rad + px(2), 0, px(1.5f));
+    for (const auto& id : ids)
+        if (const auto v = s.views_by_id.find(id);
+            v != s.views_by_id.end() && !v->second.lost && v->second.process_state == "Running")
+            out.dot = true;
+    out.att = tab_attention(s, ids);
+    out.faded = t.settled;
+    if (t.settled)
+        out.label = trf("mac.dock.hidden", {out.label});
+    return out;
+}
+
+// The New tab and Settings tiles.
+DockTileText draw_dock_button(App::State& s, ImDrawList* dl, bool plus, const DockTile& tile) {
+    const auto& [a, b, side, rad, cx] = tile;
+    DockTileText out;
+    dl->AddRectFilled(a, b, raised_color(), rad);
+    dl->AddRect(a, b, g_pal->border, rad);
+    draw_icon(s, dl, plus ? ui::icon::kPlus : ui::icon::kSettings, side * (plus ? 0.46f : 0.48f),
+              ImVec2(cx, (a.y + b.y) * 0.5f), g_pal->text);
+    out.label = plus ? tr("common.new_tab") : tr("cmd.app.settings");
+    return out;
+}
+
+// The state badge on the tile's top-right corner.
+void draw_dock_badge(App::State& s, ImDrawList* dl, const DockTile& tile, Attention att) {
+    const ImVec2 bc(tile.b.x - px(3), tile.a.y + px(3));
+    const float br = px(7.5f);
+    if (att == Attention::kBlocked) {
+        dl->AddCircleFilled(bc, br, g_pal->needs_you, 24);
+        const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(11), FLT_MAX, 0, "!");
+        dl->AddText(s.fonts.ui_bold, fpx(11), ImVec2(bc.x - t.x * 0.5f, bc.y - t.y * 0.5f), IM_COL32_WHITE,
+                    "!");
+    } else if (att == Attention::kDone) {
+        dl->AddCircleFilled(bc, br, g_pal->done, 24);
+        draw_icon(s, dl, ui::icon::kCheck, fpx(10), bc, IM_COL32_WHITE);
+    } else if (att == Attention::kWorking) {
+        dl->AddCircleFilled(bc, br, g_pal->card, 24);
+        dl->AddCircle(bc, br, g_pal->border, 24, 1.0f);
+        tok::draw_turning(dl, bc, br - px(2.5f), g_pal->working, px(1.6f));
+    }
+}
+
+// The name above the tile under the pointer, over everything (the panes are child windows).
+void draw_dock_bubble(App::State& s, const std::string& bubble, ImVec2 bubble_at) {
+    if (bubble.empty())
+        return;
+    ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+    const float fs = fpx(12);
+    const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fs, FLT_MAX, 0, bubble.c_str());
+    const float bw = std::min(t.x, px(320)) + px(20);
+    const float bh = fs * 1.25f + px(10);
+    const ImVec2 ba(std::clamp(bubble_at.x - bw * 0.5f, px(6), ImGui::GetMainViewport()->Size.x - bw - px(6)),
+                    bubble_at.y - bh);
+    fg->AddRectFilled(ImVec2(ba.x, ba.y + px(2)), ImVec2(ba.x + bw, ba.y + bh + px(2)), IM_COL32(0, 0, 0, 40),
+                      px(7));
+    fg->AddRectFilled(ba, ImVec2(ba.x + bw, ba.y + bh), raised_color(), px(7));
+    fg->AddRect(ba, ImVec2(ba.x + bw, ba.y + bh), g_pal->border, px(7));
+    text_clipped(fg, s.fonts.ui_medium, fs, ImVec2(ba.x + px(10), ba.y + (bh - fs) * 0.5f - fs * 0.05f),
+                 g_pal->text, bubble, px(320));
+}
+
+}  // namespace
+
+void draw_mac_dock(App::State& s, ImVec2 pos, float w, float h) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ui::Space* asp = s.ws.active();
+    const DockView v = dock_view(s, pos, w, h);
+    dl->AddRectFilled(v.a, v.b, dock_color(), px(18));
+    dl->AddRect(v.a, v.b, g_pal->border, px(18));
+    const auto cwd = s.session_cwds();
+    const int hovered = dock_input(s, v, h);
+    ease_dock(s, v.items, hovered);
+
     std::string bubble;
     ImVec2 bubble_at{};
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        const auto& it = items[i];
-        const float x = a.x + geom.x[i];
+    for (std::size_t i = 0; i < v.items.size(); ++i) {
+        const auto& it = v.items[i];
+        const float x = v.a.x + v.geom.x[i];
         if (!it.tile()) {
-            dl->AddLine(ImVec2(x, a.y + px(13)), ImVec2(x, b.y - px(13)), g_pal->border, 1.0f);
+            dl->AddLine(ImVec2(x, v.a.y + px(13)), ImVec2(x, v.b.y - px(13)), g_pal->border, 1.0f);
             continue;
         }
-        const float k = s.mac.scale[it.key];
-        const float side = tile * k;
-        const float cx = x + tile * 0.5f;
-        const ImVec2 ta(cx - side * 0.5f, base_bottom - side);
-        const ImVec2 tb(cx + side * 0.5f, base_bottom);
-        const float rad = side * 0.24f;
-        std::string label;
-        Attention att = Attention::kNone;
-        bool dot = false;
-        bool faded = false;
+        const float side = v.tile * s.mac.scale[it.key];
+        const float cx = x + v.tile * 0.5f;
+        const DockTile tile{ImVec2(cx - side * 0.5f, v.base_bottom - side),
+                            ImVec2(cx + side * 0.5f, v.base_bottom), side, side * 0.24f, cx};
+        DockTileText text;
         switch (it.kind) {
-            case mac::DockItem::Kind::kSpace: {
-                const ui::Space& sp = s.ws.spaces[static_cast<std::size_t>(it.index)];
-                label = s.ws.space_title(it.index, cwd);
-                draw_space_avatar(s, dl, ta, side, avatar_color(sp.color), IM_COL32(255, 255, 255, 255),
-                                  avatar_letter(label), side * 0.42f, rad);
-                dot = it.index == s.ws.active_space;
-                std::vector<Attention> atts;
-                for (const auto& t : sp.tabs)
-                    atts.push_back(tab_attention(s, s.ws.sessions_in(t)));
-                att = ui::most_urgent(atts);
-                if (att == Attention::kWorking || att == Attention::kIdle)
-                    att = Attention::kNone;  // a space only calls out what needs a look
+            case mac::DockItem::Kind::kSpace:
+                text = draw_dock_space(s, dl, it.index, tile, cwd);
                 break;
-            }
-            case mac::DockItem::Kind::kTab: {
-                const ui::Tab& t = asp->tabs[static_cast<std::size_t>(it.index)];
-                const auto ids = s.ws.sessions_in(t);
-                label = tab_label(s, t, it.index, ids);
-                std::string shown =
-                    std::find(ids.begin(), ids.end(), t.focused) != ids.end() ? t.focused : lead_pane(s, ids);
-                ui::Program prog;
-                prog.key = "program";
-                if (const auto v = s.views_by_id.find(shown); v != s.views_by_id.end())
-                    prog = program_of(v->second);
-                dl->AddRectFilled(ta, tb, hex_color(prog.tile, IM_COL32(0x1c, 0x1d, 0x21, 255)), rad);
-                dl->AddRect(ta, tb, alpha(IM_COL32(255, 255, 255, 255), g_pal->light ? 0 : 18), rad);
-                const float icon = side * 0.56f;
-                program_icon(dl, prog, ImVec2(cx - icon * 0.5f, ta.y + (side - icon) * 0.5f), icon,
-                             hex_color(prog.color, IM_COL32(255, 255, 255, 255)));
-                if (it.index == asp->active_tab)
-                    dl->AddRect(ImVec2(ta.x - px(2), ta.y - px(2)), ImVec2(tb.x + px(2), tb.y + px(2)),
-                                alpha(g_pal->focus, 200), rad + px(2), 0, px(1.5f));
-                for (const auto& id : ids)
-                    if (const auto v = s.views_by_id.find(id);
-                        v != s.views_by_id.end() && !v->second.lost && v->second.process_state == "Running")
-                        dot = true;
-                att = tab_attention(s, ids);
-                faded = t.settled;
-                if (t.settled)
-                    label = trf("mac.dock.hidden", {label});
+            case mac::DockItem::Kind::kTab:
+                text = draw_dock_tab(s, dl, *asp, it.index, tile);
                 break;
-            }
             case mac::DockItem::Kind::kNew:
-            case mac::DockItem::Kind::kSettings: {
-                const bool plus = it.kind == mac::DockItem::Kind::kNew;
-                dl->AddRectFilled(ta, tb, raised_color(), rad);
-                dl->AddRect(ta, tb, g_pal->border, rad);
-                draw_icon(s, dl, plus ? ui::icon::kPlus : ui::icon::kSettings, side * (plus ? 0.46f : 0.48f),
-                          ImVec2(cx, (ta.y + tb.y) * 0.5f), g_pal->text);
-                label = plus ? tr("common.new_tab") : tr("cmd.app.settings");
+            case mac::DockItem::Kind::kSettings:
+                text = draw_dock_button(s, dl, it.kind == mac::DockItem::Kind::kNew, tile);
                 break;
-            }
             case mac::DockItem::Kind::kSeparator:
                 break;
         }
-        if (faded)  // put away: the glass shows through
-            dl->AddRectFilled(ta, tb, alpha(dock_color(), 150), rad);
-        if (dot)
-            dl->AddCircleFilled(ImVec2(cx, b.y - px(4.5f)), px(2), g_pal->light ? g_pal->dim : g_pal->text);
-        // The state badge on the top-right corner.
-        const ImVec2 bc(tb.x - px(3), ta.y + px(3));
-        const float br = px(7.5f);
-        if (att == Attention::kBlocked) {
-            dl->AddCircleFilled(bc, br, g_pal->needs_you, 24);
-            const ImVec2 t = s.fonts.ui_bold->CalcTextSizeA(fpx(11), FLT_MAX, 0, "!");
-            dl->AddText(s.fonts.ui_bold, fpx(11), ImVec2(bc.x - t.x * 0.5f, bc.y - t.y * 0.5f),
-                        IM_COL32_WHITE, "!");
-        } else if (att == Attention::kDone) {
-            dl->AddCircleFilled(bc, br, g_pal->done, 24);
-            draw_icon(s, dl, ui::icon::kCheck, fpx(10), bc, IM_COL32_WHITE);
-        } else if (att == Attention::kWorking) {
-            dl->AddCircleFilled(bc, br, g_pal->card, 24);
-            dl->AddCircle(bc, br, g_pal->border, 24, 1.0f);
-            tok::draw_turning(dl, bc, br - px(2.5f), g_pal->working, px(1.6f));
-        }
+        if (text.faded)  // put away: the glass shows through
+            dl->AddRectFilled(tile.a, tile.b, alpha(dock_color(), 150), tile.radius);
+        if (text.dot)
+            dl->AddCircleFilled(ImVec2(cx, v.b.y - px(4.5f)), px(2), g_pal->light ? g_pal->dim : g_pal->text);
+        draw_dock_badge(s, dl, tile, text.att);
         if (static_cast<int>(i) == hovered) {
-            bubble = label;
-            bubble_at = ImVec2(cx, ta.y - px(8));
+            bubble = text.label;
+            bubble_at = ImVec2(cx, tile.a.y - px(8));
         }
     }
-
-    // The name above the tile under the pointer, over everything (the panes are child windows).
-    if (!bubble.empty()) {
-        ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
-        const float fs = fpx(12);
-        const ImVec2 t = s.fonts.ui_medium->CalcTextSizeA(fs, FLT_MAX, 0, bubble.c_str());
-        const float bw = std::min(t.x, px(320)) + px(20);
-        const float bh = fs * 1.25f + px(10);
-        const ImVec2 ba(
-            std::clamp(bubble_at.x - bw * 0.5f, px(6), ImGui::GetMainViewport()->Size.x - bw - px(6)),
-            bubble_at.y - bh);
-        fg->AddRectFilled(ImVec2(ba.x, ba.y + px(2)), ImVec2(ba.x + bw, ba.y + bh + px(2)),
-                          IM_COL32(0, 0, 0, 40), px(7));
-        fg->AddRectFilled(ba, ImVec2(ba.x + bw, ba.y + bh), raised_color(), px(7));
-        fg->AddRect(ba, ImVec2(ba.x + bw, ba.y + bh), g_pal->border, px(7));
-        text_clipped(fg, s.fonts.ui_medium, fs, ImVec2(ba.x + px(10), ba.y + (bh - fs) * 0.5f - fs * 0.05f),
-                     g_pal->text, bubble, px(320));
-    }
+    draw_dock_bubble(s, bubble, bubble_at);
 }
 
 }  // namespace detail

@@ -15,14 +15,6 @@ std::filesystem::path layout_state_path(const std::string& name) {
     return layouts_dir() / L".state" / platform::to_wide(name + ".json");
 }
 
-namespace {
-bool palette_exists(const std::string& id) {
-    const auto all = all_palettes();
-    return std::any_of(all.begin(), all.end(), [&](const Palette* p) { return id == p->id; });
-}
-
-}  // namespace
-
 // The tree says how it looks and which of AgentDesk's renderers draw it.
 void derive_layout(LayoutSpec& l) {
     const lay::Node& t = l.tree;
@@ -89,7 +81,7 @@ void apply_layout_state(LayoutSpec& l, const Settings& st) {
     const auto path = layout_state_path(l.name);
     lay::State state;
     if (std::filesystem::exists(path, ec)) {
-        state = lay::State::from_json(Json::parse(read_text_file(path), nullptr, false));
+        state = lay::State::from_json(Json::parse(read_file(path), nullptr, false));
         if (l.error.empty())
             state.forget_since_saved(l.file);
     } else if (l.name == "workspace") {
@@ -152,7 +144,7 @@ LayoutSpec read_layout_file(const std::filesystem::path& f) {
     l.from_file = true;
     std::error_code ec;
     l.mtime = std::filesystem::last_write_time(f, ec);
-    const Json j = Json::parse(read_text_file(f), nullptr, false);
+    const Json j = Json::parse(read_file(f), nullptr, false);
     if (lay::is_legacy(j)) {
         l.legacy = true;
         l.name = safe::string_or(j, "name", l.name);

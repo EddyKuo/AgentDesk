@@ -7,6 +7,8 @@ namespace agentdesk::desktop {
 namespace detail {
 
 namespace {
+using DiffRow = SidePanels::DiffRow;
+
 // Folders first, then by name (case-insensitive).
 void sort_entries(std::vector<SidePanels::FileEntry>& entries) {
     std::sort(entries.begin(), entries.end(),
@@ -15,6 +17,102 @@ void sort_entries(std::vector<SidePanels::FileEntry>& entries) {
                       return a.dir;
                   return _stricmp(a.name.c_str(), b.name.c_str()) < 0;
               });
+}
+
+// What `git diff --numstat` says of each path: the lines added and removed, or that it is binary.
+struct Numstat {
+    std::map<std::string, std::pair<int, int>> lines;
+    std::set<std::string> binary;
+};
+
+// Adds one `git diff --numstat -z` output to `n`: "added\tremoved\tpath\0"; binary files say "-".
+void add_numstat(const std::string& out, Numstat& n) {
+    std::size_t i = 0;
+    while (i < out.size()) {
+        const std::size_t z = out.find('\0', i);
+        if (z == std::string::npos)
+            break;
+        const std::string rec = out.substr(i, z - i);
+        i = z + 1;
+        std::stringstream ss(rec);
+        std::string a, d, p;
+        std::getline(ss, a, '\t');
+        std::getline(ss, d, '\t');
+        std::getline(ss, p);
+        if (a == "-") {
+            n.binary.insert(p);
+            continue;
+        }
+        n.lines[p].first += std::atoi(a.c_str());
+        n.lines[p].second += std::atoi(d.c_str());
+    }
+}
+
+// The change to show the diff of: keep the open one; the first file when nothing is open and the user
+// did not close it.
+std::optional<SidePanels::Change> change_to_open(const std::vector<SidePanels::Change>& list,
+                                                 const std::string& open, bool closed) {
+    std::optional<SidePanels::Change> found;
+    if (!open.empty()) {
+        for (const auto& c : list)
+            if (c.path == open)
+                found = c;
+    } else if (!closed && !list.empty()) {
+        found = list.front();
+    }
+    return found;
+}
+
+// A file git does not know yet: one hunk in which every line is added (the first 1500).
+std::vector<DiffRow> new_file_rows(std::string text) {
+    if (text.size() > 400000)
+        text.resize(400000);
+    std::stringstream ss(text);
+    int n = 0;
+    std::vector<std::string> lines;
+    for (std::string l; std::getline(ss, l) && lines.size() < 1500;)
+        lines.push_back(l);
+    std::vector<DiffRow> rows;
+    rows.push_back({DiffRow::kHunk, 0, "@@ -0,0 +1," + std::to_string(lines.size()) + " @@"});
+    for (auto& l : lines) {
+        if (!l.empty() && l.back() == '\r')
+            l.pop_back();
+        rows.push_back({DiffRow::kAdd, ++n, l});
+    }
+    return rows;
+}
+
+// The rows of `git diff`'s output for one file (the first 1500), without the lines before the first hunk.
+std::vector<DiffRow> diff_rows(const std::string& out) {
+    std::vector<DiffRow> rows;
+    std::stringstream ss(out);
+    bool body = false;
+    int old_n = 0, new_n = 0;
+    for (std::string l; std::getline(ss, l) && rows.size() < 1500;) {
+        if (!l.empty() && l.back() == '\r')
+            l.pop_back();
+        if (l.rfind("@@", 0) == 0) {
+            body = true;
+            int a = 0, b2 = 0;
+            sscanf_s(l.c_str(), "@@ -%d%*[^+]+%d", &a, &b2);
+            old_n = a;
+            new_n = b2;
+            rows.push_back({DiffRow::kHunk, 0, l});
+            continue;
+        }
+        if (!body)
+            continue;
+        if (!l.empty() && l[0] == '+')
+            rows.push_back({DiffRow::kAdd, new_n++, l.substr(1)});
+        else if (!l.empty() && l[0] == '-')
+            rows.push_back({DiffRow::kDel, old_n++, l.substr(1)});
+        else if (!l.empty() && l[0] == ' ') {
+            rows.push_back({DiffRow::kContext, new_n++, l.substr(1)});
+            ++old_n;
+        } else
+            rows.push_back({DiffRow::kOther, 0, l});
+    }
+    return rows;
 }
 
 }  // namespace
@@ -168,12 +266,6 @@ void SidePanels::commit() {
     });
 }
 
-std::string SidePanels::lower(std::string s) {
-    for (auto& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 std::pair<std::vector<SidePanels::FileEntry>, bool> SidePanels::list_folder(const std::string& mc,
                                                                             const std::string& root,
                                                                             const std::string& rel,
@@ -181,7 +273,8 @@ std::pair<std::vector<SidePanels::FileEntry>, bool> SidePanels::list_folder(cons
     std::vector<FileEntry> out;
     bool more = false;
     if (!mc.empty()) {
-        const auto r = remote ? remote(mc, "fs.list", Json{{"path", ui::path_text::join(root, rel)}, {"max", kPerFolder}})
+        const auto r = remote ? remote(mc, "fs.list",
+                                       Json{{"path", ui::path_text::join(root, rel)}, {"max", kPerFolder}})
                               : std::nullopt;
         if (!r) {
             if (failed != nullptr)
@@ -305,7 +398,8 @@ void SidePanels::load_files(const std::string& mc, const std::string& root, std:
     if (!top.empty()) {
         bool ok = false;
         const auto st = status(mc, top, &ok);
-        std::string prefix = lower(root.size() > top.size() ? root.substr(top.size() + 1) : std::string());
+        std::string prefix =
+            platform::ascii_lower(root.size() > top.size() ? root.substr(top.size() + 1) : std::string());
         for (auto& c : prefix)
             if (c == '\\')
                 c = '/';
@@ -313,7 +407,7 @@ void SidePanels::load_files(const std::string& mc, const std::string& root, std:
         for (const auto& [xy, path] : st) {
             if (++n > 5000)
                 break;
-            std::string rel = lower(path);
+            std::string rel = platform::ascii_lower(path);
             if (!prefix.empty()) {
                 if (rel.rfind(prefix + "/", 0) != 0)
                     continue;
@@ -406,29 +500,9 @@ void SidePanels::load_changes(const std::string& mc, const std::string& cwd, std
     std::string error = ok ? std::string() : std::string("git status failed");
     bool has_head = false;
     git_out(mc, top, {L"rev-parse", L"--verify", L"HEAD"}, &has_head);
-    std::map<std::string, std::pair<int, int>> counts;
-    std::set<std::string> binary;
+    Numstat counts;
     auto numstat = [&](std::vector<std::wstring> args) {
-        const std::string out = git_out(mc, top, std::move(args));
-        std::size_t i = 0;
-        while (i < out.size()) {
-            const std::size_t z = out.find('\0', i);
-            if (z == std::string::npos)
-                break;
-            const std::string rec = out.substr(i, z - i);
-            i = z + 1;
-            std::stringstream ss(rec);
-            std::string a, d, p;
-            std::getline(ss, a, '\t');
-            std::getline(ss, d, '\t');
-            std::getline(ss, p);
-            if (a == "-") {
-                binary.insert(p);
-                continue;
-            }
-            counts[p].first += std::atoi(a.c_str());
-            counts[p].second += std::atoi(d.c_str());
-        }
+        add_numstat(git_out(mc, top, std::move(args)), counts);
     };
     if (has_head) {
         numstat({L"diff", L"HEAD", L"--numstat", L"-z", L"--no-renames"});
@@ -446,32 +520,20 @@ void SidePanels::load_changes(const std::string& mc, const std::string& cwd, std
         Change c;
         c.letter = letter_of(xy);
         c.path = path;
-        c.binary = binary.contains(path);
+        c.binary = counts.binary.contains(path);
         c.untracked = xy == "??" || (!has_head && xy.find('A') != std::string::npos);
         if (c.untracked) {
             std::string text, msg;
             if (read_text(mc, ui::path_text::join(top, path), text, msg))
                 c.add = static_cast<int>(std::count(text.begin(), text.end(), '\n') +
                                          (!text.empty() && text.back() != '\n' ? 1 : 0));
-        } else if (const auto it = counts.find(path); it != counts.end()) {
+        } else if (const auto it = counts.lines.find(path); it != counts.lines.end()) {
             c.add = it->second.first;
             c.del = it->second.second;
         }
         list.push_back(std::move(c));
     }
-    // Keep the open diff; open the first file when nothing is open and the user did not close it.
-    Change to_open;
-    bool load = false;
-    if (!open.empty()) {
-        for (const auto& c : list)
-            if (c.path == open) {
-                to_open = c;
-                load = true;
-            }
-    } else if (!closed && !list.empty()) {
-        to_open = list.front();
-        load = true;
-    }
+    const std::optional<Change> to_open = change_to_open(list, open, closed);
     {
         std::lock_guard lock(mutex);
         if (cwd != changes_cwd || mc != changes_machine) {
@@ -484,7 +546,7 @@ void SidePanels::load_changes(const std::string& mc, const std::string& cwd, std
         changes_more = more;
         changes_error = error;
         changes_loading = false;
-        if (!load) {
+        if (!to_open) {
             if (!open.empty()) {
                 open_diff.clear();
                 diff.clear();
@@ -492,9 +554,9 @@ void SidePanels::load_changes(const std::string& mc, const std::string& cwd, std
             }
             return;
         }
-        open_diff = to_open.path;
+        open_diff = to_open->path;
     }
-    load_diff(mc, top, to_open);
+    load_diff(mc, top, *to_open);
 }
 
 std::string SidePanels::untab(const std::string& s) {
@@ -533,19 +595,7 @@ void SidePanels::load_diff(const std::string& mc, const std::string& top, const 
         if (!read_text(mc, ui::path_text::join(top, c.path), text, msg)) {
             message = msg.find("Binary") != std::string::npos ? "Binary file \xC2\xB7 no text diff" : msg;
         } else {
-            if (text.size() > 400000)
-                text.resize(400000);
-            std::stringstream ss(text);
-            int n = 0;
-            std::vector<std::string> lines;
-            for (std::string l; std::getline(ss, l) && lines.size() < 1500;)
-                lines.push_back(l);
-            rows.push_back({DiffRow::kHunk, 0, "@@ -0,0 +1," + std::to_string(lines.size()) + " @@"});
-            for (auto& l : lines) {
-                if (!l.empty() && l.back() == '\r')
-                    l.pop_back();
-                rows.push_back({DiffRow::kAdd, ++n, cut(untab(l))});
-            }
+            rows = new_file_rows(std::move(text));
         }
     } else {
         bool ok = false;
@@ -561,37 +611,15 @@ void SidePanels::load_diff(const std::string& mc, const std::string& top, const 
         if (!ok) {
             message = "Cannot preview this diff (too large or unreadable)";
         } else {
-            std::stringstream ss(out);
-            bool body = false;
-            int old_n = 0, new_n = 0;
-            for (std::string l; std::getline(ss, l) && rows.size() < 1500;) {
-                if (!l.empty() && l.back() == '\r')
-                    l.pop_back();
-                if (l.rfind("@@", 0) == 0) {
-                    body = true;
-                    int a = 0, b2 = 0;
-                    sscanf_s(l.c_str(), "@@ -%d%*[^+]+%d", &a, &b2);
-                    old_n = a;
-                    new_n = b2;
-                    rows.push_back({DiffRow::kHunk, 0, l});
-                    continue;
-                }
-                if (!body)
-                    continue;
-                if (!l.empty() && l[0] == '+')
-                    rows.push_back({DiffRow::kAdd, new_n++, cut(untab(l.substr(1)))});
-                else if (!l.empty() && l[0] == '-')
-                    rows.push_back({DiffRow::kDel, old_n++, cut(untab(l.substr(1)))});
-                else if (!l.empty() && l[0] == ' ') {
-                    rows.push_back({DiffRow::kContext, new_n++, cut(untab(l.substr(1)))});
-                    ++old_n;
-                } else
-                    rows.push_back({DiffRow::kOther, 0, l});
-            }
+            rows = diff_rows(out);
             if (rows.empty())
                 message = "No text diff available";
         }
     }
+    // The file's own text as it can be drawn: tabs as spaces, a long line cut. Git's lines stay as they are.
+    for (DiffRow& r : rows)
+        if (r.kind == DiffRow::kAdd || r.kind == DiffRow::kDel || r.kind == DiffRow::kContext)
+            r.text = cut(untab(r.text));
     std::lock_guard lock(mutex);
     if (top == repo_top && c.path == open_diff) {
         diff = std::move(rows);
@@ -656,7 +684,6 @@ void SidePanels::task_failed(Panel panel, const char* what) {
             diff_message = note;
     }
 }
-
 
 }  // namespace detail
 

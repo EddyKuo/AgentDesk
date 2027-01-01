@@ -1,6 +1,5 @@
 // links_os.hpp on macOS (ADR-30), with open_link (/usr/bin/open).
 #include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <vector>
@@ -8,6 +7,7 @@
 #include <unistd.h>
 
 #include "agentdesk/platform/process.hpp"
+#include "agentdesk/platform/text.hpp"
 #include "agentdesk/ui/links.hpp"
 #include "links_os.hpp"
 
@@ -36,9 +36,7 @@ void open_link(const LinkTarget& target) {
     if (target.file) {
         std::error_code ec;
         const fs::path p(t);
-        std::string ext = p.extension().string();
-        for (auto& ch : ext)
-            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        const std::string ext = platform::ascii_lower(p.extension().string());
         static constexpr std::string_view kRun[] = {".app", ".command",  ".sh",   ".tool", ".pkg",
                                                     ".dmg", ".workflow", ".scpt", ".jar",  ".terminal",
                                                     ".py",  ".rb",       ".pl"};
