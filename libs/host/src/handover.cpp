@@ -72,7 +72,35 @@ ReadyLine parse_ready(const std::string& line) {
     return {rest.substr(0, space), space == std::string::npos ? std::string() : rest.substr(space + 1)};
 }
 
+long long ms_between(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count();
+}
+
+// Tells the old host why not, and gives up.
+[[noreturn]] void refuse(OldHost& old_host, const std::string& why) {
+    old_host.write_all("error " + one_line(why) + "\n");
+    throw std::runtime_error(why);
+}
+
 }  // namespace
+
+// The state that crosses the channel: what write_* puts there, read_* takes in the same order. A friend of
+// SessionManager, whose private parts it is made of.
+struct HandoverAccess {
+    using Managed = SessionManager::Managed;
+    using ManagedPtr = SessionManager::ManagedPtr;
+    using TimePoint = std::chrono::steady_clock::time_point;
+
+    // `frozen`: null for a record without a Session.
+    static void write_session(ByteWriter& w, const Managed& m, const Session::Frozen* frozen, TimePoint now);
+    static ManagedPtr read_session(ByteReader& r, SessionManager& self, OldHost& old_host,
+                                   std::uint32_t format, TimePoint now);
+    // The answers kept for repeated requests.
+    static void write_answers(ByteWriter& w, const SessionManager& self, TimePoint now);
+    static void read_answers(ByteReader& r, SessionManager& self, TimePoint now);
+
+    static std::shared_ptr<SessionManager> receive(HostConfig config, OldHost& old_host);
+};
 
 struct SessionManager::Successor {
     std::unique_ptr<NewHost> host;
@@ -82,6 +110,70 @@ struct SessionManager::Successor {
 void SessionManager::SuccessorDeleter::operator()(Successor* p) const noexcept { delete p; }
 
 // ---------------------------------------------------------------- old host
+
+void HandoverAccess::write_session(ByteWriter& w, const Managed& m, const Session::Frozen* frozen,
+                                   TimePoint now) {
+    w.str(to_json(m.record).dump());
+    w.str(m.pending_task);
+    w.i64(ms_between(now, m.task_after));
+    w.u64(m.pending_reports.size());
+    for (const auto& r : m.pending_reports)
+        w.str(r);
+    Json program = Json::object();
+    if (m.resume)
+        program["running"] = m.resume->handover();
+    if (m.bring_back)
+        program["bring_back"] = to_json(*m.bring_back);
+    w.boolean(m.waiting);
+    w.str(program.dump());
+    const bool has_state = frozen != nullptr && !frozen->state.empty();
+    w.boolean(has_state);
+    if (!has_state)
+        return;
+    w.str(frozen->state);
+    w.boolean(frozen->handles.has_value());
+    if (frozen->handles)
+        NewHost::write_handles(w, *frozen->handles);
+}
+
+void HandoverAccess::write_answers(ByteWriter& w, const SessionManager& self, TimePoint now) {
+    w.u64(self.dedupe_.size());
+    for (const auto& [id, d] : self.dedupe_) {
+        w.str(id);
+        w.i64(ms_between(d.at, now));
+        w.str(protocol::serialize(d.response));
+    }
+}
+
+namespace {
+
+// Sends the state and the terminals, then waits for "ready" (or the new host's end). nullopt, with the
+// reason in `why`, when the new host does not take them.
+std::optional<ReadyLine> send_state(NewHost& successor, const std::string& blob, std::string& why) {
+    ByteWriter len;
+    len.u64(blob.size());
+    auto answer = std::async(std::launch::async, [&] { return successor.read_line(); });
+    if (!successor.write_all(len.data()) || !successor.write_all(blob) || !successor.send_terminals()) {
+        successor.kill();  // ends the read too
+        answer.wait();
+        why = "the new agent-host stopped before it got the terminals";
+        return std::nullopt;
+    }
+    if (answer.wait_for(kReadyTimeout) != std::future_status::ready) {
+        successor.kill();
+        answer.wait();
+        why = "the new agent-host did not answer";
+        return std::nullopt;
+    }
+    const auto line = answer.get();
+    if (!line || line->rfind("ready ", 0) != 0) {
+        why = line && line->rfind("error ", 0) == 0 ? line->substr(6) : "the new agent-host stopped";
+        return std::nullopt;
+    }
+    return parse_ready(*line);
+}
+
+}  // namespace
 
 Response SessionManager::do_update(const Request& req) {
     std::unique_lock update_lock(update_mutex_, std::try_to_lock);
@@ -121,7 +213,7 @@ Response SessionManager::do_update(const Request& req) {
         updating_ = true;
     }
     std::vector<ManagedPtr> frozen;
-    std::vector<std::optional<Session::Frozen>> states;
+    std::vector<Session::Frozen> states;  // of `frozen`, in its order
     const auto give_up = [&](std::string why) {
         successor->end();
         for (const auto& m : frozen)
@@ -130,16 +222,8 @@ Response SessionManager::do_update(const Request& req) {
         return protocol::fail(req.id, ErrorCode::kInternal, std::move(why));
     };
 
+    // Whatever goes wrong here, the terminals must run on: none stays frozen.
     ByteWriter w;
-    w.u32(kMagic);
-    w.u32(kFormat);
-    w.str(config_.host_instance_id);
-    const auto succeeds = successor_lineage(config_);
-    w.u64(succeeds.size());
-    for (const auto& s : succeeds)
-        w.str(s);
-    w.boolean(owns_data_);
-
     try {
         for (const auto& m : all) {
             if (!m->session)
@@ -153,86 +237,44 @@ Response SessionManager::do_update(const Request& req) {
             frozen.push_back(m);
             if (f->handles)
                 successor->add_terminal(*f->handles);
-            states.push_back(std::move(f));
+            states.push_back(std::move(*f));
         }
-    } catch (const std::exception& e) {
-        return give_up(e.what());
-    }
 
-    // Whatever goes wrong here, the terminals must run on: none stays frozen.
-    try {
+        w.u32(kMagic);
+        w.u32(kFormat);
+        w.str(config_.host_instance_id);
+        const auto succeeds = successor_lineage(config_);
+        w.u64(succeeds.size());
+        for (const auto& s : succeeds)
+            w.str(s);
+        w.boolean(owns_data_);
         std::lock_guard lock(mutex_);
+        const auto now = std::chrono::steady_clock::now();
         w.u64(all.size());
         std::size_t next_state = 0;
-        const auto now = std::chrono::steady_clock::now();
-        for (const auto& m : all) {
-            w.str(to_json(m->record).dump());
-            w.str(m->pending_task);
-            w.i64(std::chrono::duration_cast<std::chrono::milliseconds>(m->task_after - now).count());
-            w.u64(m->pending_reports.size());
-            for (const auto& r : m->pending_reports)
-                w.str(r);
-            Json program = Json::object();
-            if (m->resume)
-                program["running"] = m->resume->handover();
-            if (m->bring_back)
-                program["bring_back"] = to_json(*m->bring_back);
-            w.boolean(m->waiting);
-            w.str(program.dump());
-            const std::optional<Session::Frozen>* f = m->session ? &states[next_state++] : nullptr;
-            const bool has_state = f != nullptr && !(*f)->state.empty();
-            w.boolean(has_state);
-            if (!has_state)
-                continue;
-            w.str((*f)->state);
-            const auto& h = (*f)->handles;
-            w.boolean(h.has_value());
-            if (h)
-                NewHost::write_handles(w, *h);
-        }
+        for (const auto& m : all)
+            HandoverAccess::write_session(w, *m, m->session ? &states[next_state++] : nullptr, now);
         w.boolean(ui_state_loaded_);
         w.str(ui_state_.dump());
         w.u64(ui_state_rev_);
-        w.u64(dedupe_.size());
-        for (const auto& [id, d] : dedupe_) {
-            w.str(id);
-            w.i64(std::chrono::duration_cast<std::chrono::milliseconds>(now - d.at).count());
-            w.str(protocol::serialize(d.response));
-        }
+        HandoverAccess::write_answers(w, *this, now);
+        w.u32(kMagic);
     } catch (const std::exception& e) {
         return give_up(e.what());
     }
-    w.u32(kMagic);
-    const std::string blob = w.take();
 
-    // Send the state and the terminals, then wait for "ready" (or the new host's end).
-    ByteWriter len;
-    len.u64(blob.size());
-    auto answer = std::async(std::launch::async, [&] { return successor->read_line(); });
-    if (!successor->write_all(len.data()) || !successor->write_all(blob) || !successor->send_terminals()) {
-        successor->kill();  // ends the read too
-        answer.wait();
-        return give_up("the new agent-host stopped before it got the terminals");
-    }
-    if (answer.wait_for(kReadyTimeout) != std::future_status::ready) {
-        successor->kill();
-        answer.wait();
-        return give_up("the new agent-host did not answer");
-    }
-    const auto line = answer.get();
-    if (!line || line->rfind("ready ", 0) != 0) {
-        std::string why = line && line->rfind("error ", 0) == 0 ? line->substr(6)
-                                                                : std::string("the new agent-host stopped");
+    std::string why;
+    const auto ready = send_state(*successor, w.take(), why);
+    if (!ready)
         return give_up(why);
-    }
-    const auto [instance, version] = parse_ready(*line);
 
     handed_over_ = true;
     successor_.reset(new Successor{std::move(successor), std::move(frozen)});
     if (config_.on_handed_over)
         config_.on_handed_over();
     // `agentctl update --json` prints this "now" text as is.
-    return protocol::ok(req.id, {{"now", "agent-host " + version}, {"host_instance_id", instance}});
+    return protocol::ok(req.id,
+                        {{"now", "agent-host " + ready->version}, {"host_instance_id", ready->instance}});
 }
 
 void SessionManager::finish_handover() {
@@ -260,26 +302,74 @@ SessionManager::SessionManager(HostConfig config, Adopting) : config_(std::move(
     load_profiles();
 }
 
-// receive_handover builds the manager from private parts; SessionManager befriends this.
-struct HandoverAccess {
-    static std::shared_ptr<SessionManager> receive(HostConfig config, OldHost& old_host);
-};
-
 std::shared_ptr<SessionManager> receive_handover(HostConfig config, OldHost& old_host) {
     return HandoverAccess::receive(std::move(config), old_host);
 }
 
+HandoverAccess::ManagedPtr HandoverAccess::read_session(ByteReader& r, SessionManager& self,
+                                                        OldHost& old_host, std::uint32_t format,
+                                                        TimePoint now) {
+    auto m = std::make_shared<Managed>();
+    const Json rec = Json::parse(r.str(), nullptr, false);
+    if (rec.is_discarded() || !rec.is_object())
+        refuse(old_host, "a session record is damaged");
+    m->record = session_record_from_json(rec);
+    m->pending_task = r.str();
+    m->task_after = now + std::chrono::milliseconds(r.i64());
+    const auto reports = r.count(8);
+    for (std::uint64_t k = 0; k < reports && r.ok(); ++k)
+        m->pending_reports.push_back(r.str());
+    if (format >= 2) {
+        m->waiting = r.boolean();
+        const Json program = Json::parse(r.str());
+        if (const auto it = program.find("running"); it != program.end())
+            m->resume = ProgramResume::adopt(*it, self.resume_dir());
+        if (const auto it = program.find("bring_back"); it != program.end())
+            m->bring_back = resume_state_from_json(*it);
+    }
+    if (r.boolean()) {
+        const std::string state = r.str();
+        std::optional<platform::PtyHandles> handles;
+        if (r.boolean()) {
+            handles = old_host.read_handles(r);
+            if (!handles)
+                refuse(old_host, "a terminal did not arrive");
+        }
+        if (!r.ok())
+            refuse(old_host, "the handover is damaged");
+        const std::string& id = m->record.id;
+        try {
+            m->session = Session::adopt(SessionConfig{}, self.listener_for(id, 0, m->resume), state, handles);
+        } catch (const std::exception& e) {
+            refuse(old_host, "terminal " + id.substr(0, 8) + ": " + e.what());
+        }
+    }
+    m->last_process_state = m->session && !m->waiting
+                                ? std::string(to_string(m->session->info().process_state))
+                                : m->record.process_state;
+    m->record.process_state = m->last_process_state;
+    return m;
+}
+
+void HandoverAccess::read_answers(ByteReader& r, SessionManager& self, TimePoint now) {
+    const auto n = r.count(16);
+    for (std::uint64_t i = 0; i < n && r.ok(); ++i) {
+        std::string id = r.str();
+        const auto age = r.i64();
+        auto parsed = protocol::parse_message(r.str());
+        if (parsed.message)
+            if (const auto* resp = std::get_if<Response>(&*parsed.message))
+                self.dedupe_[id] = {now - std::chrono::milliseconds(age), *resp};
+    }
+}
+
 std::shared_ptr<SessionManager> HandoverAccess::receive(HostConfig config, OldHost& old_host) {
-    const auto refuse = [&](const std::string& why) {
-        old_host.write_all("error " + one_line(why) + "\n");
-        throw std::runtime_error(why);
-    };
     char len_bytes[8];
     if (!old_host.read_exact(len_bytes, sizeof len_bytes))
         throw std::runtime_error("the old agent-host sent nothing");
     const std::uint64_t len = ByteReader(std::string_view(len_bytes, 8)).u64();
     if (len > (1ull << 34))
-        refuse("handover too large");
+        refuse(old_host, "handover too large");
     std::string blob(static_cast<std::size_t>(len), '\0');
     if (!old_host.read_exact(blob.data(), blob.size()))
         throw std::runtime_error("the old agent-host stopped sending");
@@ -288,7 +378,7 @@ std::shared_ptr<SessionManager> HandoverAccess::receive(HostConfig config, OldHo
     const bool ours = r.u32() == kMagic;
     const std::uint32_t format = r.u32();
     if (!ours || format < 1 || format > kFormat)
-        refuse("this agent-host does not read that agent-host's handover");
+        refuse(old_host, "this agent-host does not read that agent-host's handover");
     (void)r.str();  // the old instance id (also the last of `succeeds`)
     const auto n_succeeds = r.count(8);
     for (std::uint64_t i = 0; i < n_succeeds && r.ok(); ++i)
@@ -303,64 +393,16 @@ std::shared_ptr<SessionManager> HandoverAccess::receive(HostConfig config, OldHo
         const auto n = r.count(8);
         const auto now = std::chrono::steady_clock::now();
         for (std::uint64_t i = 0; i < n && r.ok(); ++i) {
-            auto m = std::make_shared<SessionManager::Managed>();
-            const Json rec = Json::parse(r.str(), nullptr, false);
-            if (rec.is_discarded() || !rec.is_object())
-                refuse("a session record is damaged");
-            m->record = session_record_from_json(rec);
-            m->pending_task = r.str();
-            m->task_after = now + std::chrono::milliseconds(r.i64());
-            const auto reports = r.count(8);
-            for (std::uint64_t k = 0; k < reports && r.ok(); ++k)
-                m->pending_reports.push_back(r.str());
-            if (format >= 2) {
-                m->waiting = r.boolean();
-                const Json program = Json::parse(r.str());
-                if (const auto it = program.find("running"); it != program.end())
-                    m->resume = ProgramResume::adopt(*it, self.resume_dir());
-                if (const auto it = program.find("bring_back"); it != program.end())
-                    m->bring_back = resume_state_from_json(*it);
-            }
-            if (r.boolean()) {
-                const std::string state = r.str();
-                std::optional<platform::PtyHandles> handles;
-                if (r.boolean()) {
-                    handles = old_host.read_handles(r);
-                    if (!handles)
-                        refuse("a terminal did not arrive");
-                }
-                if (!r.ok())
-                    refuse("the handover is damaged");
-                const std::string id = m->record.id;
-                SessionConfig sc;
-                try {
-                    m->session =
-                        Session::adopt(std::move(sc), self.listener_for(id, 0, m->resume), state, handles);
-                } catch (const std::exception& e) {
-                    refuse("terminal " + id.substr(0, 8) + ": " + e.what());
-                }
-            }
-            m->last_process_state = m->session && !m->waiting
-                                        ? std::string(to_string(m->session->info().process_state))
-                                        : m->record.process_state;
-            m->record.process_state = m->last_process_state;
+            auto m = read_session(r, self, old_host, format, now);
             self.sessions_.emplace(m->record.id, m);
         }
         self.ui_state_loaded_ = r.boolean();
         const Json doc = Json::parse(r.str(), nullptr, false);
         self.ui_state_ = doc.is_object() ? doc : Json::object();
         self.ui_state_rev_ = r.u64();
-        const auto n_dedupe = r.count(16);
-        for (std::uint64_t i = 0; i < n_dedupe && r.ok(); ++i) {
-            std::string id = r.str();
-            const auto age = r.i64();
-            auto parsed = protocol::parse_message(r.str());
-            if (parsed.message)
-                if (const auto* resp = std::get_if<Response>(&*parsed.message))
-                    self.dedupe_[id] = {now - std::chrono::milliseconds(age), *resp};
-        }
+        read_answers(r, self, now);
         if (r.u32() != kMagic || !r.ok() || !r.at_end())
-            refuse("the handover is damaged");
+            refuse(old_host, "the handover is damaged");
     } catch (...) {
         manager->abandon_adopted();
         throw;

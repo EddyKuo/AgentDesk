@@ -4,7 +4,6 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cwctype>
 #include <initializer_list>
 #include <memory>
@@ -12,6 +11,7 @@
 #include <system_error>
 
 #include "agentdesk/host/git_tools.hpp"
+#include "agentdesk/platform/text.hpp"
 #include "agentdesk/platform/win/error.hpp"
 #include "agentdesk/terminal/cwd_uri.hpp"
 #include "host_os.hpp"
@@ -103,12 +103,6 @@ bool is_powershell(const std::filesystem::path& executable) {
     return name == L"pwsh" || name == L"powershell";
 }
 
-std::string lower(std::string s) {
-    for (auto& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 // A PowerShell string literal: nothing in it is expanded, and every character PowerShell takes for a
 // single quote (the four typographic ones too) is doubled.
 std::string powershell_literal(const std::filesystem::path& path) {
@@ -129,7 +123,7 @@ bool is_plain_shell(const std::filesystem::path& executable, const std::vector<s
         return args.empty();
     if (is_powershell(executable))
         return std::all_of(args.begin(), args.end(), [](const std::string& a) {
-            const std::string l = lower(a);
+            const std::string l = platform::ascii_lower(a);
             return l == "-nologo" || l == "-noprofile" || l == "-noexit";
         });
     if (name != L"wsl")  // Git Bash and others
@@ -156,7 +150,7 @@ void run_helper_in_shell(platform::PtySpawnSpec& spec, const std::filesystem::pa
                           powershell_literal(file);
     if (whole_terminal)
         command += " --first; exit $LASTEXITCODE";
-    std::erase_if(spec.args, [](const std::string& a) { return lower(a) == "-noexit"; });
+    std::erase_if(spec.args, [](const std::string& a) { return platform::ascii_lower(a) == "-noexit"; });
     if (!whole_terminal)
         spec.args.push_back("-NoExit");
     spec.args.push_back("-Command");
@@ -187,7 +181,7 @@ void add_folder_hook(platform::PtySpawnSpec& spec) {
     if (exe != L"pwsh.exe" && exe != L"powershell.exe")
         return;
     for (const auto& a : spec.args) {
-        const std::string l = lower(a);
+        const std::string l = platform::ascii_lower(a);
         if (l == "-command" || l == "-c" || l == "-file" || l == "-f" || l == "-encodedcommand" ||
             l == "-ec" || l == "-noninteractive")
             return;

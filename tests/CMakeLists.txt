@@ -137,7 +137,8 @@ if(NOT WIN32)
         PROPERTIES LABELS "posix_integration" TIMEOUT 120)
     # agent-host built as a later release (99.0.0), for agent-host's own update (host handover).
     if(AGENTDESK_BUILD_APPS)
-        add_executable(agent_host_next ${PROJECT_SOURCE_DIR}/apps/host/main_posix.cpp)
+        add_executable(agent_host_next ${PROJECT_SOURCE_DIR}/apps/host/main_posix.cpp
+            ${PROJECT_SOURCE_DIR}/apps/host/host_main.cpp)
         agentdesk_target_defaults(agent_host_next)
         target_link_libraries(agent_host_next PRIVATE agentdesk::host agentdesk::ipc)
         target_compile_definitions(agent_host_next PRIVATE AGENTDESK_VERSION_STRING="99.0.0")
@@ -167,7 +168,8 @@ target_link_libraries(win_integration_tests PRIVATE psapi advapi32 ws2_32 agentd
 add_executable(fake_agent_ui fixtures/fake_agent_ui.cpp)
 agentdesk_target_defaults(fake_agent_ui)
 # agent-host built as a later release (99.0.0), for agent-host's own update (design doc 7.4 OQ-09).
-add_executable(agent_host_next WIN32 ${PROJECT_SOURCE_DIR}/apps/host/main_win.cpp)
+add_executable(agent_host_next WIN32 ${PROJECT_SOURCE_DIR}/apps/host/main_win.cpp
+    ${PROJECT_SOURCE_DIR}/apps/host/host_main.cpp)
 agentdesk_target_defaults(agent_host_next)
 target_link_libraries(agent_host_next PRIVATE agentdesk::host agentdesk::ipc shell32)
 target_compile_definitions(agent_host_next PRIVATE AGENTDESK_VERSION_STRING="99.0.0")

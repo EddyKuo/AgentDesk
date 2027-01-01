@@ -154,16 +154,6 @@ void PipeServer::stop() {
     }
 }
 
-std::size_t PipeServer::connection_count() const {
-    std::lock_guard lock(mutex_);
-    std::size_t n = 0;
-    for (const auto& [id, entry] : connections_) {
-        if (!entry.first->closed())
-            ++n;
-    }
-    return n;
-}
-
 std::uint64_t PipeServer::rejected_clients() const noexcept {
     return listener_ ? listener_->rejected_clients() : 0;
 }

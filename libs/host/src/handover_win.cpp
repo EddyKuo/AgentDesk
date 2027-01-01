@@ -46,16 +46,7 @@ bool pipe_read_exact(HANDLE h, char* out, std::size_t len) {
 }
 
 std::optional<std::string> pipe_read_line(HANDLE h) {
-    std::string line;
-    for (;;) {
-        char c = 0;
-        if (!pipe_read_exact(h, &c, 1))
-            return std::nullopt;
-        if (c == '\n')
-            return line;
-        if (line.size() < 4096)
-            line.push_back(c);
-    }
+    return read_channel_line([h](char* out, std::size_t len) { return pipe_read_exact(h, out, len); });
 }
 
 std::uint64_t handle_value(HANDLE h) {
