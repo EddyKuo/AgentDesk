@@ -1499,7 +1499,7 @@ std::optional<std::string> exec_pair_command(App::State& s, const std::string& n
         P.kept = P.kept && *P.kept == *side ? std::nullopt : side;  // again: unmark
         return std::string();
     }
-    if (name == "common.review") {
+    if (name == "pair.review") {
         const auto side = pr::parse_side(arg);
         if (!side)
             return std::string("pair.review needs left or right");

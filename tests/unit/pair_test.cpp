@@ -217,8 +217,11 @@ TEST(Pair, DefaultProgramsPreferClaudeCodeAndCodex) {
 
 // ---------------------------------------------------------------- commands, keys, layout, tips
 TEST(Pair, CommandsAreKnownAndTargetsParse) {
-    for (const auto& c : pair::command_names())
+    for (const auto& c : pair::command_names()) {
         EXPECT_TRUE(agentdesk::ui::is_builtin_command(c)) << c;
+        // Once "common.review", a text's key: the strip's Review button sent pair.review and nothing ran it.
+        EXPECT_EQ(c.rfind("pair.", 0), 0u) << c;
+    }
     EXPECT_EQ(pair::parse_target(""), pair::Target::kBoth);
     EXPECT_EQ(pair::parse_target("both"), pair::Target::kBoth);
     EXPECT_EQ(pair::parse_target("left"), pair::Target::kLeft);

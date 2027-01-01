@@ -276,7 +276,7 @@ std::optional<Target> parse_target(std::string_view arg) {
 const std::vector<std::string>& command_names() {
     static const std::vector<std::string> k = {"pair.toggle", "pair.start",  "pair.send",  "pair.prompt",
                                                "pair.swap",   "pair.repair", "pair.close", "pair.keep",
-                                               "common.review", "pair.dismiss"};
+                                               "pair.review", "pair.dismiss"};
     return k;
 }
 
