@@ -108,6 +108,47 @@ TEST(PosixProcess, DestructorEndsTheChildAndItsGroup) {
     EXPECT_TRUE(wait_gone(bg, 3s));
 }
 
+TEST(PosixProcess, ReadingEndsWithTheChildNotWithWhatItLeftRunning) {
+    auto spec =
+        sh("i=0; while [ $i -lt 300 ]; do echo 0123456789; i=$((i+1)); done; sleep 30 & echo err >&2");
+    spec.pipe_stderr = true;
+    auto p = ap::Process::spawn(spec);
+    ap::OutputReader output(*p);
+    EXPECT_EQ(p->wait(10s), 0);
+    const auto start = std::chrono::steady_clock::now();
+    output.finish();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 5s) << "waited for sleep";
+    EXPECT_EQ(output.out.size(), 300u * 11u);
+    EXPECT_EQ(output.err, "err\n");
+    EXPECT_FALSE(p->read_some(16).has_value());
+    ::killpg(static_cast<pid_t>(p->pid()), SIGKILL);  // sleep
+}
+
+TEST(PosixProcess, KillTreeEndsWhatTheChildStartedButNotWithItsOwner) {
+    for (const bool kill : {true, false}) {
+        auto spec = sh("sleep 60 & echo $!; wait");
+        spec.end_with_parent = false;
+        spec.kill_tree = true;
+        auto p = ap::Process::spawn(spec);
+        const auto group = static_cast<pid_t>(p->pid());
+        std::string line;
+        while (line.find('\n') == std::string::npos) {
+            auto chunk = p->read_some(64);
+            ASSERT_TRUE(chunk.has_value());
+            line += *chunk;
+        }
+        const pid_t bg = std::stoi(line);
+        if (kill)
+            p->kill();
+        p.reset();
+        if (!kill) {
+            EXPECT_FALSE(wait_gone(bg, 300ms));
+            ::killpg(group, SIGKILL);
+        }
+        EXPECT_TRUE(wait_gone(bg, 3s));
+    }
+}
+
 TEST(PosixProcess, DetachedProcessLeadsItsOwnSession) {
     const auto r = ap::spawn_detached("/bin/sleep", {"5"});
     ASSERT_GT(r.pid, 0u);

@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <cwctype>
 #include <memory>
-#include <thread>
 
 #include "agentdesk/platform/process.hpp"
 #include "agentdesk/platform/text.hpp"
@@ -49,25 +48,17 @@ ToolResult run_tool(const std::vector<std::wstring>& argv, const std::filesystem
         return r;
     }
     r.started = true;
-    // Both pipes drain at once: a child blocked writing one would never finish the other.
-    std::thread reader([&] {
-        while (auto chunk = child->read_some(16 * 1024))
-            if (r.output.size() < kMaxToolOutput)
-                r.output.append(*chunk, 0, kMaxToolOutput - r.output.size());
-    });
-    std::thread err_reader([&] {
-        while (auto chunk = child->read_some_stderr(16 * 1024))
-            if (r.error.size() < kMaxToolOutput)
-                r.error.append(*chunk, 0, kMaxToolOutput - r.error.size());
-    });
+    platform::OutputReader output(*child, kMaxToolOutput);
     auto code = child->wait(timeout);
     if (!code) {
         r.timed_out = true;
         child->kill();
         code = child->wait(std::chrono::seconds(2));
+        child->kill();  // what it was just starting: git.exe on Windows starts the real git
     }
-    reader.join();
-    err_reader.join();
+    output.finish();
+    r.output = std::move(output.out);
+    r.error = std::move(output.err);
     r.exit_code = static_cast<std::uint32_t>(code.value_or(1));
     return r;
 }

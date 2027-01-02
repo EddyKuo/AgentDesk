@@ -172,6 +172,7 @@ struct ProcessSpec {
     bool pipe_stdout = true;
     bool merge_stderr = false;
     bool end_with_parent = true;  // Windows: kill-on-close job; macOS: own process group, killed in ~Process
+    bool kill_tree = false;       // kill() ends what it started too, without end_with_parent (ADR-57)
     bool own_session = false;     // macOS: setsid, away from the launcher's terminal
 };
 
@@ -185,6 +186,7 @@ public:
     bool write(std::string_view bytes);
     void close_stdin();
     std::optional<std::string> read_some(std::size_t max);  // nullopt at EOF
+    void finish_reading();  // the child ended: reads stop at what is in the pipes now (ADR-57)
 
     std::optional<int> wait(std::chrono::milliseconds timeout);
     void kill();

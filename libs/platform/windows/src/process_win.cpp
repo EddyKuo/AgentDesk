@@ -2,9 +2,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <stdexcept>
-#include <thread>
 
 #include "agentdesk/platform/process.hpp"
 #include "agentdesk/platform/win/command_line.hpp"
@@ -18,13 +18,27 @@ namespace agentdesk::platform {
 
 using win::UniqueHandle;
 
+namespace {
+
+// Our end of a pipe the child writes. One thread reads it.
+struct ReadEnd {
+    UniqueHandle pipe;
+    std::optional<DWORD> left;  // finish_reading(): what may still be read
+};
+
+}  // namespace
+
 struct Process::Impl {
-    std::optional<win::KillOnCloseJob> job;  // end_with_parent
+    std::optional<win::Job> job;  // what kill() ends as a whole; empty: the child alone
     UniqueHandle process;
     UniqueHandle in_write;  // child's stdin
-    UniqueHandle out_read;  // child's stdout (and stderr when merged)
-    UniqueHandle err_read;  // child's stderr, with pipe_stderr
+    ReadEnd out;            // child's stdout (and stderr when merged)
+    ReadEnd err;            // child's stderr, with pipe_stderr
     DWORD pid = 0;
+    std::atomic<bool> finishing{false};  // finish_reading() was called
+    std::atomic<int> waiting{0};         // reads that began before that
+
+    std::optional<std::string> read(ReadEnd& end, std::size_t max);
 };
 
 namespace {
@@ -60,17 +74,6 @@ std::map<std::wstring, std::wstring> wide_map(const std::map<std::string, std::s
     for (const auto& [name, value] : vars)
         wide[to_wide(name)] = to_wide(value);
     return wide;
-}
-
-std::optional<std::string> read_pipe(HANDLE pipe, std::size_t max) {
-    if (pipe == nullptr || max == 0)
-        return std::nullopt;
-    std::string buf(std::min<std::size_t>(max, 1u << 20), '\0');
-    DWORD n = 0;
-    if (!::ReadFile(pipe, buf.data(), static_cast<DWORD>(buf.size()), &n, nullptr) || n == 0)
-        return std::nullopt;
-    buf.resize(n);
-    return buf;
 }
 
 // The child's three standard handles, the ones it inherits.
@@ -112,13 +115,50 @@ ChildStdio make_stdio(const ProcessSpec& spec, UniqueHandle& in_write, UniqueHan
 
 }  // namespace
 
+std::optional<std::string> Process::Impl::read(ReadEnd& end, std::size_t max) {
+    if (!end.pipe || max == 0)
+        return std::nullopt;
+    std::string buf(std::min<std::size_t>(max, 1u << 20), '\0');
+    DWORD n = 0;
+    ++waiting;
+    if (!finishing) {
+        const BOOL ok = ::ReadFile(end.pipe.get(), buf.data(), static_cast<DWORD>(buf.size()), &n, nullptr);
+        const DWORD error = ok ? ERROR_SUCCESS : ::GetLastError();
+        --waiting;
+        if (ok && n > 0) {
+            buf.resize(n);
+            return buf;
+        }
+        if (error != ERROR_OPERATION_ABORTED)  // else finish_reading() broke it off
+            return std::nullopt;
+    } else {
+        --waiting;
+    }
+    if (!end.left) {
+        DWORD available = 0;
+        if (!::PeekNamedPipe(end.pipe.get(), nullptr, 0, nullptr, &available, nullptr))
+            available = 0;  // closed at the other end, and empty
+        end.left = available;
+    }
+    if (*end.left == 0)
+        return std::nullopt;
+    // It is there already: this does not wait.
+    if (!::ReadFile(end.pipe.get(), buf.data(), std::min(static_cast<DWORD>(buf.size()), *end.left), &n,
+                    nullptr) ||
+        n == 0)
+        return std::nullopt;
+    *end.left -= n;
+    buf.resize(n);
+    return buf;
+}
+
 Process::Process(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 Process::~Process() {
     // Our pipe ends close first; closing the job (end_with_parent) then ends what is left.
     impl_->in_write.reset();
-    impl_->out_read.reset();
-    impl_->err_read.reset();
+    impl_->out.pipe.reset();
+    impl_->err.pipe.reset();
 }
 
 std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
@@ -133,7 +173,7 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
     std::vector<HANDLE> inherit;
     win::AttributeList attrs(1);
     if (spec.pipe_stdin || spec.pipe_stdout || spec.pipe_stderr) {
-        stdio = make_stdio(spec, impl->in_write, impl->out_read, impl->err_read);
+        stdio = make_stdio(spec, impl->in_write, impl->out.pipe, impl->err.pipe);
         // The child inherits exactly these. Children started at the same time from other threads
         // must not get each other's: a write end held by another child keeps a reader from ever
         // seeing the end of the stream.
@@ -147,10 +187,12 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
         si.StartupInfo.hStdError = stdio.err ? stdio.err.get() : stdio.out.get();
         flags |= EXTENDED_STARTUPINFO_PRESENT;
     }
-    if (spec.end_with_parent) {
-        impl->job.emplace();
+    if (spec.end_with_parent)
+        impl->job.emplace(win::KillOnCloseJob());
+    else if (spec.kill_tree)
+        impl->job.emplace(win::TreeJob());
+    if (impl->job)
         flags |= CREATE_SUSPENDED;  // nothing runs outside the job
-    }
     std::wstring cmdline = win::build_command_line(spec.executable.native(), wide_args(spec.args));
     std::wstring env;
     if (spec.clean_environment)
@@ -196,11 +238,22 @@ void Process::close_stdin() {
 }
 
 std::optional<std::string> Process::read_some(std::size_t max) {
-    return read_pipe(impl_->out_read.get(), max);
+    return impl_->read(impl_->out, max);
 }
 
 std::optional<std::string> Process::read_some_stderr(std::size_t max) {
-    return read_pipe(impl_->err_read.get(), max);
+    return impl_->read(impl_->err, max);
+}
+
+void Process::finish_reading() {
+    impl_->finishing = true;
+    // A read that looked at `finishing` just before may not have started yet, so once is not enough.
+    while (impl_->waiting != 0) {
+        for (const ReadEnd* end : {&impl_->out, &impl_->err})
+            if (end->pipe)
+                ::CancelIoEx(end->pipe.get(), nullptr);
+        ::Sleep(1);
+    }
 }
 
 std::optional<int> Process::wait(std::chrono::milliseconds timeout) {
@@ -234,10 +287,7 @@ RunResult run_capture(const ProcessSpec& spec, std::chrono::milliseconds timeout
     s.end_with_parent = true;
     auto child = Process::spawn(s);
     RunResult r;
-    std::thread reader([&] {
-        while (auto chunk = child->read_some(64 * 1024))
-            r.out += *chunk;
-    });
+    OutputReader output(*child);
     if (const auto code = child->wait(timeout)) {
         r.exit_code = *code;
     } else {
@@ -245,7 +295,8 @@ RunResult run_capture(const ProcessSpec& spec, std::chrono::milliseconds timeout
         child->kill();
         child->wait(std::chrono::seconds(5));
     }
-    reader.join();
+    output.finish();
+    r.out = std::move(output.out);
     return r;
 }
 

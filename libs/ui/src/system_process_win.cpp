@@ -24,7 +24,8 @@ std::wstring to_wide(const std::string& s) {
     return out;
 }
 
-// What these tools start (curl, PowerShell relaunching the app) may outlive us: no job.
+// What these tools start (PowerShell relaunching the app, agentctl starting the new agent-host) may
+// outlive us, and must not end with a tool that is stopped halfway: no job.
 void prepare_tool(platform::ProcessSpec& spec) {
     spec.end_with_parent = false;
 }
