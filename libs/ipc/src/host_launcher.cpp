@@ -93,8 +93,10 @@ struct CommandTransport {
     std::mutex mu;
     std::shared_ptr<platform::Process> child;  // also held by the connection's stream
     ~CommandTransport() {
-        if (child)
+        if (child) {
             child->kill();
+            child->finish_reading();
+        }
         if (err_reader.joinable())
             err_reader.join();
     }

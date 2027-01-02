@@ -202,8 +202,10 @@ std::optional<std::filesystem::path> find_tool(const std::string& name) {
 }
 
 void prepare_tool(platform::ProcessSpec& spec) {
-    // git may leave work behind that must finish (gc, hooks): no kill-on-close job.
+    // git may leave work behind that must finish (gc, hooks): no kill-on-close job. One that takes
+    // too long is ended with everything it started: git.exe on PATH only starts the real git.
     spec.end_with_parent = false;
+    spec.kill_tree = true;
     // Files inside WSL belong to the Linux user, so Git for Windows refuses the repository as
     // "dubious ownership". They are the person's own distribution: trust it for this one call.
     if (is_wsl_path(spec.cwd.native()) && to_lower(spec.executable.stem().native()) == L"git")

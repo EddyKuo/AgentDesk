@@ -10,6 +10,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -121,7 +122,7 @@ Process::~Process() {
     impl_->err_read.reset();
     if (impl_->poll_exit())
         return;
-    if (impl_->own_group) {
+    if (impl_->end_with_parent) {
         impl_->signal(SIGKILL);
         wait(std::chrono::seconds(5));
         if (!impl_->exit_code)
@@ -136,8 +137,9 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
     auto impl = std::make_unique<Impl>();
     SpawnSetup setup;
     // A session of its own is a process group of its own too, so the group can be ended either way.
-    setup.set_flags(spec.own_session ? POSIX_SPAWN_SETSID : spec.end_with_parent ? POSIX_SPAWN_SETPGROUP : 0);
-    if (spec.end_with_parent && !spec.own_session)
+    const bool own_group = spec.end_with_parent || spec.kill_tree;
+    setup.set_flags(spec.own_session ? POSIX_SPAWN_SETSID : own_group ? POSIX_SPAWN_SETPGROUP : 0);
+    if (own_group && !spec.own_session)
         posix_spawnattr_setpgroup(&setup.attr, 0);
 
     UniqueFd child_in;
@@ -169,6 +171,11 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
     } else {
         posix_spawn_file_actions_addopen(&setup.actions, 2, "/dev/null", O_WRONLY, 0);
     }
+    if (spec.pipe_stdout || spec.pipe_stderr) {
+        auto [rd, wr] = posix::make_pipe();
+        impl->stop_read = std::move(rd);
+        impl->stop_write = std::move(wr);
+    }
     if (!spec.cwd.empty())
         posix_spawn_file_actions_addchdir_np(&setup.actions, spec.cwd.c_str());
 
@@ -176,7 +183,8 @@ std::unique_ptr<Process> Process::spawn(const ProcessSpec& spec) {
                          spec.clean_environment ? posix::environment_of(spec.env_overrides)
                                                 : posix::make_environment(spec.env_overrides),
                          setup);
-    impl->own_group = spec.end_with_parent;
+    impl->own_group = own_group;
+    impl->end_with_parent = spec.end_with_parent;
     return std::unique_ptr<Process>(new Process(std::move(impl)));
 }
 
@@ -190,16 +198,36 @@ void Process::close_stdin() {
     impl_->in_write.reset();
 }
 
-namespace {
-
-std::optional<std::string> read_fd(const UniqueFd& fd, std::size_t max) {
-    if (!fd.valid() || max == 0)
+std::optional<std::string> Process::Impl::read(int fd, std::optional<std::size_t>& left, std::size_t max) {
+    if (fd < 0 || max == 0)
         return std::nullopt;
-    std::string buf(max, '\0');
     for (;;) {
-        const ssize_t n = ::read(fd.get(), buf.data(), max);
+        std::array<pollfd, 2> p{{{fd, POLLIN, 0}, {stop_read.get(), POLLIN, 0}}};
+        if (!finishing) {
+            if (::poll(p.data(), p.size(), -1) < 0) {
+                if (errno == EINTR)
+                    continue;
+                return std::nullopt;
+            }
+            if (p[0].revents == 0)
+                continue;  // woken by finish_reading()
+        } else {
+            if (!left) {
+                int available = 0;
+                left = ::ioctl(fd, FIONREAD, &available) == 0 && available > 0
+                           ? static_cast<std::size_t>(available)
+                           : 0;
+            }
+            if (*left == 0)
+                return std::nullopt;
+            max = std::min(max, *left);
+        }
+        std::string buf(max, '\0');
+        const ssize_t n = ::read(fd, buf.data(), max);
         if (n > 0) {
             buf.resize(static_cast<std::size_t>(n));
+            if (left)
+                *left -= buf.size();
             return buf;
         }
         if (n < 0 && errno == EINTR)
@@ -208,14 +236,17 @@ std::optional<std::string> read_fd(const UniqueFd& fd, std::size_t max) {
     }
 }
 
-}  // namespace
-
 std::optional<std::string> Process::read_some(std::size_t max) {
-    return read_fd(impl_->out_read, max);
+    return impl_->read(impl_->out_read.get(), impl_->out_left, max);
 }
 
 std::optional<std::string> Process::read_some_stderr(std::size_t max) {
-    return read_fd(impl_->err_read, max);
+    return impl_->read(impl_->err_read.get(), impl_->err_left, max);
+}
+
+void Process::finish_reading() {
+    impl_->finishing = true;
+    impl_->stop_write.reset();
 }
 
 std::optional<int> Process::wait(std::chrono::milliseconds timeout) {

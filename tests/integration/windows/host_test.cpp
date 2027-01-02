@@ -1066,6 +1066,29 @@ TEST(GitTools, RunToolSeparatesStreamsAndKeepsLargeOutput) {
     EXPECT_EQ(big.output.size(), 4000u * 48u);
 }
 
+// git.exe on PATH only starts the real git: ending it alone left that one holding the pipes, and
+// the caller waited for as long as it lived.
+TEST(GitTools, RunToolReturnsSoonAfterTheTimeout) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto r = agentdesk::host::run_tool({L"cmd", L"/d", L"/c", L"ping -n 25 127.0.0.1"},
+                                             std::filesystem::temp_directory_path(), 1s);
+    EXPECT_TRUE(r.started);
+    EXPECT_TRUE(r.timed_out);
+    EXPECT_NE(r.exit_code, 0u);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 15s);
+}
+
+TEST(GitTools, RunToolDoesNotWaitForWhatTheToolLeftRunning) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto r =
+        agentdesk::host::run_tool({L"cmd", L"/d", L"/c", L"echo out& start /b ping -n 25 127.0.0.1"},
+                                  std::filesystem::temp_directory_path(), 30s);
+    EXPECT_FALSE(r.timed_out);
+    EXPECT_EQ(r.exit_code, 0u);
+    EXPECT_EQ(r.output.rfind("out\r\n", 0), 0u) << r.output;
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 15s);
+}
+
 TEST(GitTools, WorktreeSlugKeepsLettersDigitsAndDots) {
     using agentdesk::host::worktree_slug;
     EXPECT_EQ(worktree_slug("feature/x"), "feature-x");

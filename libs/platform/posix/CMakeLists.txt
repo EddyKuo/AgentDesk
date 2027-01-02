@@ -1,6 +1,7 @@
 # The macOS implementation of the platform interfaces in libs/platform/include (ADR-30,
 # docs/design/platform-abstraction.md 5).
 agentdesk_library(agentdesk_platform
+    ../src/output_reader.cpp
     src/posix_util.cpp
     src/text.cpp
     src/pty_posix.cpp

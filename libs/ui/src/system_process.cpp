@@ -33,14 +33,7 @@ ProcessResult run_process(const std::filesystem::path& exe, const std::vector<st
             child->write(input);
         child->close_stdin();
     });
-    std::thread reader([&] {
-        while (auto chunk = child->read_some(64 * 1024))
-            r.out += *chunk;
-    });
-    std::thread err_reader([&] {
-        while (auto chunk = child->read_some_stderr(64 * 1024))
-            r.err += *chunk;
-    });
+    platform::OutputReader output(*child);
     bool killed = false;
     std::optional<int> code;
     while (!(code = child->wait(std::chrono::milliseconds(50)))) {
@@ -52,8 +45,9 @@ ProcessResult run_process(const std::filesystem::path& exe, const std::vector<st
         }
     }
     writer.join();
-    reader.join();
-    err_reader.join();
+    output.finish();
+    r.out = std::move(output.out);
+    r.err = std::move(output.err);
     r.exit_code = killed ? 1ul : static_cast<std::uint32_t>(code.value_or(1));
     return r;
 }

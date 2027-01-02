@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace agentdesk::platform {
@@ -28,6 +29,9 @@ struct ProcessSpec {
     // ~Process ends it and what it started, and so does our own end (Windows: a kill-on-close job;
     // macOS: its own process group, ended by ~Process only). false: it may outlive us.
     bool end_with_parent = true;
+    // kill() ends what it started too, even when that may outlive us. Always so with
+    // end_with_parent; without either, kill() ends the child alone.
+    bool kill_tree = false;
     // Away from the terminal we were started in, so nothing it runs can prompt there or be stopped
     // by it (macOS: a session of its own; Windows children never share our console).
     bool own_session = false;
@@ -50,6 +54,10 @@ public:
     // Up to `max` bytes of stdout, blocking until some arrive; nullopt at end of stream.
     std::optional<std::string> read_some(std::size_t max);
     std::optional<std::string> read_some_stderr(std::size_t max);  // the same for pipe_stderr
+    // For after the child ended: from now on both give what is in the pipes at this moment, then
+    // the end of the stream, reads in progress too. A program the child left running may hold the
+    // pipes open for as long as it runs, and its output is not waited for.
+    void finish_reading();
 
     // Exit code (or 128 + signal) when the child exited within `timeout`.
     std::optional<int> wait(std::chrono::milliseconds timeout);
@@ -62,6 +70,29 @@ public:
 private:
     explicit Process(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
+};
+
+// Takes a child's stdout and stderr on threads of their own: a child blocked writing one would
+// never finish the other. Keeps up to `max` bytes of each and drops the rest.
+class OutputReader {
+public:
+    explicit OutputReader(Process& child, std::size_t max = static_cast<std::size_t>(-1));
+    ~OutputReader();
+    OutputReader(const OutputReader&) = delete;
+    OutputReader& operator=(const OutputReader&) = delete;
+    OutputReader(OutputReader&&) = delete;
+    OutputReader& operator=(OutputReader&&) = delete;
+
+    // For after the child ended: `out` and `err` hold all it wrote once this returns.
+    void finish();
+
+    std::string out;
+    std::string err;
+
+private:
+    Process& child_;
+    std::thread out_thread_;
+    std::thread err_thread_;
 };
 
 struct RunResult {

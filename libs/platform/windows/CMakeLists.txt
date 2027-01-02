@@ -1,6 +1,7 @@
 # The Windows implementation of the platform interfaces in libs/platform/include (ADR-30,
 # docs/design/platform-abstraction.md 5).
 agentdesk_library(agentdesk_platform
+    ../src/output_reader.cpp
     src/text.cpp
     src/unique_handle.cpp
     src/command_line.cpp
